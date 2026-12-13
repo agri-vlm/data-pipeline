@@ -1,0 +1,3 @@
+# Pipeline config: models per role, prompt versions and thresholds go here once the dataset scope is fixed.
+# Stages read these values through src/app_config.py instead of hardcoding them.
+{}

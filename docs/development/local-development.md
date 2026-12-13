@@ -1,0 +1,41 @@
+# Local development
+
+## Setup
+
+1. Install [uv](https://docs.astral.sh/uv/). It installs Python 3.12 from `.python-version` when missing.
+2. Run `uv sync`, then `uv run pre-commit install` to install the pre-commit, commit-msg and pre-push hooks.
+3. Copy `.env.example` to `.env`.
+
+## Settings
+
+`src/app_config.py` is the only place that reads settings:
+
+- Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
+- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH`, default `configs/default.yaml`.
+
+## Everyday commands
+
+| Command | Does |
+|---|---|
+| `uv run uvicorn src.main:app --reload` | Serve the app at `http://localhost:8000`; API docs at `/docs` |
+| `uv run pre-commit run --all-files` | Hygiene checks, Ruff fix and format on every tracked file |
+| `uv run pytest` | Run the tests |
+
+## Hooks
+
+- **pre-commit:** whitespace and YAML hygiene, private-key detection, Ruff fix and format.
+- **commit-msg:** Conventional Commits.
+- **pre-push:** the test suite.
+
+## Data and notebooks
+
+`data/` stays local and is ignored by git; its layout is in the README. Notebooks import from `src` and hold no pipeline logic, so every result they show can be rerun from the app.
+
+## Docker
+
+The image holds the locked dependencies, `src/` and `configs/`, and starts the app on port 8000 with the same `uv run uvicorn` command used locally. Mounting the local `data/` makes the browser show the same runs as a local server:
+
+```bash
+docker build -t data-pipeline .
+docker run --rm -p 8000:8000 --env-file .env -v "$PWD/data:/app/data" data-pipeline
+```

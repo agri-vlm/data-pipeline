@@ -1,0 +1,27 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Python caches and environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# Pipeline data stays local; the code creates data/raw, data/cache and data/runs/<run_id>/ on first use
+data/*
+!data/.gitkeep
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# CodeGraph generated index
+.codegraph/
+
+# OS files
+.DS_Store
+
+# Per-source notes name datasets and their counts; the repository is public, so they stay local
+docs/private/

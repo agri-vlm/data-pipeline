@@ -19,7 +19,7 @@ Never push directly to `main` and never force-push it.
 Use `<type>/<short-description>`, lowercase and hyphen-separated, with the same types as commits.
 
 ```text
-feat/translation-cache
+feat/generation-cache
 fix/glossary-reverse-match
 docs/pipeline-overview
 ```
@@ -29,7 +29,7 @@ docs/pipeline-overview
 Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`.
 
 - English, imperative, lowercase, no trailing period, at most 72 characters in the subject.
-- Scope is the package or area: `generation`, `validation`, `inference`, `runs`, `config`, `docs`, `docker`.
+- Scope is the package or area: `generation`, `validation`, `calibration`, `inference`, `runs`, `config`, `docs`, `docker`.
 - One logical change per commit. Add a body when the why is not obvious.
 - Mark a breaking change with `!` after the scope and a `BREAKING CHANGE:` footer.
 - Reference issues in a footer: `Refs: #12`, `Closes: #12`.
@@ -46,8 +46,8 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope
 | `chore` | Tooling, dependencies, config housekeeping |
 
 ```text
-feat(translation): add glossary lookup
-fix(translation)!: key the cache on glossary version
+feat(generation): add glossary lookup
+fix(generation)!: key the cache on glossary version
 
 BREAKING CHANGE: existing cache entries no longer match and are recomputed.
 ```

@@ -1,94 +1,145 @@
 # Pipeline overview
 
-The pipeline prepares an English–Vietnamese VQA dataset for plant diseases and releases it in batches.
+This pipeline builds an English–Vietnamese visual question answering (VQA) dataset for plant diseases and releases it in verified batches.
 
-## Stages
+## Phases and stages
 
-1. **Data generation** prepares and translates the source pairs. Records that share an image stay in the same split.
-2. **Validation** checks translated pairs and routes them to acceptance, repair, or human review. The results determine whether the batch can be released.
-3. **Offline calibration** (`C1`–`C4`) evaluates the judge, Jev, and planted-error smoke tests on a held-out audited subset whenever models or prompts change, locking `decide()` rules and gate thresholds in `configs/default.yaml`.
+The dataset is built in two phases:
+
+- **Phase 1 (English build):** ingests the primary source into Bronze, deduplicates images, links same-leaf photos, scores label and image quality, prunes to the target QA budget, and releases **Gold EN** after automated checks pass. [Ingestion](ingestion.md) specifies this flow in detail.
+- **Phase 2 (Vietnamese build):** translates Gold EN into Vietnamese (`lang = vi`), validates every pair, runs blind audits, and releases **Gold VI**.
+
+Across Phase 2, three workflows run:
+
+1. **Data generation** loads the Gold EN handoff, optionally adds train-only synthetic pairs, and translates each pair into Vietnamese with a versioned glossary.
+2. **Validation** scores each translated pair, routes it to `PASS`, `REPAIR`, or `HUMAN`, and gates the batch before release.
+3. **Offline calibration** (`C1`–`C4`) re-measures the judges and Jev on a held-out audited sample whenever a model or prompt changes, then locks `decide()` rules and gate thresholds in `configs/default.yaml`. Linker thresholds are calibrated separately from blind-audit results (see [Ingestion](ingestion.md#linking)).
+
+Calibration follows four steps:
+
+- `C1` — audited sample with images, split into a tuning set and a held-out check set.
+- `C2` — prompt trials and planted-error cases for the validators.
+- `C3` — judge and Jev metrics measured on the labelled cases.
+- `C4` — locked prompt versions, `decide()` rules, and gate thresholds re-checked on the held-out set.
 
 The step numbers below are the ones the code and reports use.
 
 ### Data generation (steps 1–3)
 
-1. **Source pairs.** English question–answer pairs come from the sources' question templates. Optional synthetic pairs (`1b`, switched on in config) go to train only.
-2. **Groups and split.** Images that show the same leaf are grouped across sources, and whole groups go to train, val or test in a 7:2:1 ratio. The split is stored per image, and every QA pair takes its image's split. [Ingestion](ingestion.md) specifies how groups and splits are made; [ADR 0001](../adr/0001-data-ingestion-groups-and-split-ledger.md) records why.
-3. **Translation.** Machine translation EN→VI uses the versioned glossary, which maps the canonical crop and disease labels of every source to Vietnamese. It flags `rare_disease`, `low_conf` and `unseen_term`.
+1. **Source pairs.** English question–answer pairs come from the Phase 1 Gold EN release. Optional synthetic pairs (`1b`, enabled in config) are generated for the train split only, after split assignment.
+2. **Groups and split.** Same-leaf images are grouped and assigned to splits as whole groups; every QA pair inherits its image's split. [Ingestion](ingestion.md) owns the split ratio and linking rules, and [ADR 0001](../adr/0001-data-ingestion-groups-and-split-ledger.md) records why.
+3. **Translation.** Machine translation (EN→VI) uses the versioned glossary mapping canonical crop and disease labels to Vietnamese. It flags `rare_disease`, `low_conf`, and `unseen_term` and writes outputs to Silver.
 
-Each step records its model, prompt, glossary version and raw output, so a run can be repeated.
+Every step records its model, prompt, glossary version, and raw output so runs stay reproducible.
 
 ### Validation (steps 4–8)
 
-4. **Batch.** A batch holds N pairs, each with its English source and Vietnamese translation, a `pair_id` and the `run_id`.
+4. **Batch.** A batch holds `N` pairs, each carrying its English source, Vietnamese translation, `pair_id`, `run_id`, and `batch_id`.
 5. **Pair signals**, computed for every pair:
-   - 5.1 Rule checks: a diagnosis answer that differs from the reviewed label, mismatched numbers, leftover English, wrong answer type.
-   - 5.2 k LLM judges score the pair and vote.
-   - 5.3 Jev reads the image, both texts, the rule flags, the votes and the translation flags, and decides whether to escalate. Visual evidence can escalate a pair but never pass it. Jev requires a valid image and structured verdict output; a missing image or malformed output escalates to `HUMAN` rather than `PASS`.
+   - `5.1` **Rule checks:** diagnosis answer disagrees with the reviewed label, mismatched numbers, leftover English, or wrong answer type.
+   - `5.2` **LLM judges:** three independent judges on distinct models score the pair and cast votes.
+   - `5.3` **Jev** (the vision-capable escalation reviewer) reads the image, both texts, the rule flags, the three judge votes, and the translation flags, then decides whether to escalate. Visual evidence can escalate a pair, never pass it. Missing images or malformed structured verdicts escalate to `HUMAN`.
 6. **`decide()`** applies hard rules first, then follows Jev:
-   - `PASS` (terminal) when rules are clean, judge votes pass, and Jev does not escalate.
-   - `REPAIR` (transient, max 1 retry) when Jev judges the pair fixable: translate once more and return to step 5.
-   - `HUMAN` (`pending` until reviewed) for a mandatory flag, a pair still failing after its one repair, a missing image / malformed Jev output, or Jev asking for a person. Human review resolves `pending` to a terminal outcome (`accepted` or `rejected`).
-7. **Batch gate.** Automated Phase 1 gates (`7.1`, `7.3`) check batch integrity and consistency; passing them is distinct from final release eligibility. See the table below.
-8. **Output.** A batch that passes the gate and satisfies final release requirements goes to release; a blocked batch gets a report by `group_id`. Final release requires `7.6` human audit, per-asset rights, no group spanning two splits, no frozen test image moved, and passing linker metrics and audit ([Ingestion](ingestion.md)).
+   - `PASS` (terminal): no mandatory rule flag triggered and Jev does not escalate. Judge votes act through Jev rather than as a separate hard veto.
+   - `REPAIR` (transient, max 1 retry): Jev marks the pair fixable; re-translate the same `pair_id` once and return to step 5.
+   - `HUMAN` (`pending` until reviewed): triggered by any of:
+     - a mandatory rule flag,
+     - a pair still failing after its single repair attempt,
+     - a missing image or malformed Jev verdict,
+     - Jev requesting human review.
+     Reviewers resolve `pending` to `accepted` or `rejected`.
+7. **Batch gate.** Automated checks verify batch integrity and translation quality before blind audit and release (see the table below).
+8. **Output and release.** Passing batches move to release; blocked batches produce a failure report grouped by `pair_id` and `group_id`. Reviewers inspect the report and evidence, fix or reject failing pairs, and re-run from `7.1` (upstream input faults route back to calibration or data preparation).
 
-| Gate | Question | Phase |
+Final release requires:
+
+- every asset has a verified rights basis for its release form,
+- zero known image groups span two splits,
+- no frozen test image changed split,
+- linker metrics pass their pre-fixed thresholds ([Ingestion](ingestion.md#linker-measurement)),
+- batch gates and blind audits (`7.6`, `7.8`) pass.
+
+Each release writes a Gold snapshot, a SHA-256 manifest, and a dataset card derived from the manifest (source-by-source overlap against the ledger, rights basis per release form, foundation-model exposure marked `unknown` when unverifiable, and group/QA counts by source, capture setting, crop–disease, and question type).
+
+| Gate | Check | Automation |
 |---|---|---|
-| 7.1 | Has every English pair from step 4 reached a terminal outcome (`PASS`, `accepted`, or `rejected`)? Reconciles against the original N `pair_id`s so dropped rows cannot pass; any `pending` pair blocks the batch, and `rejected` pairs are not released. | 1 |
-| 7.2 | Do English or Vietnamese aliases leak the answer? Zero leaks on the diagnosis slice; ΔPMI as indicator. | 2 |
-| 7.3 | Does one English answer always get the same translation, evaluated over release-eligible pairs (`PASS` and human-`accepted`)? | 1 |
-| 7.4 | Do English and Vietnamese question templates map one to one? Warning only. | not scheduled |
-| 7.5 | Does a text-only model guess Vietnamese answers more easily than English ones, on the same samples? | 2 |
-| 7.6 | Error rate of a human-audited sample after repair, with a Wilson interval. Required for release even while done by hand. | not scheduled |
-| 7.7 | Do answers need the image? Same question with the correct image versus a shuffled one. | 2 |
-| 7.8 | Does any leaf appear in two splits? Blind audit, reported as missed over audited with a 95% interval. | 2 |
+| 7.1 | Has every pair from step 4 reached a terminal outcome? | Initial |
+| 7.2 | Does any diagnosis `q_vi` contain an alias of its own answer? Zero leaks required; ΔPMI reported as an indicator only. | Later |
+| 7.3 | Is the share of normalized `a_en` values with multiple `a_vi` translations at or below threshold? | Initial |
+| 7.4 | Do English and Vietnamese question templates map one-to-one (crop/disease masked)? Warning only. | Not scheduled |
+| 7.5 | Is the text-only accuracy gap `VI − EN` at or below threshold on the same sample? | Later |
+| 7.6 | Does the Wilson upper bound on post-repair human-audited error rate stay at or below threshold? | Manual |
+| 7.7 | Does a vision model beat a shuffled-image baseline (`correct − shuffled ≥ threshold`)? | Later |
+| 7.8 | Does the 95% CI upper bound on cross-split same-leaf leakage stay at or below threshold? | Later |
 
-The Phase column is when a gate gets automated, not whether release needs it.
+Notes on the gates:
+
+- **7.1 reconciliation:** compares all `N` original `pair_id`s against current states (`PASS`, `accepted`, `rejected`, `pending`) and blocks if any pair is pending, missing, or duplicated. `rejected` pairs are excluded from release.
+- **7.3 scope:** evaluated over release-eligible pairs (`PASS` and human-`accepted`).
+- **7.6 and 7.8 blind audit:** seeded random samples (repaired QA with and without alias flags for `7.6`; cross-split image pairs for `7.8`) are stripped of model scores, judge votes, Jev verdicts, statuses, splits, and IDs, shuffled, and graded by reviewers who did not review those pairs earlier.
+- The **Automation** column tracks when a check gets automated, not whether release needs it.
 
 ## Rules for every stage
 
-- Pipeline configuration defines models, prompts, and thresholds in `configs/default.yaml` and will be validated through typed models in `src/app_config.py` once populated.
-- The pipeline caches model calls to reuse results on repeat runs. The canonical cache key hashes the sample and image bytes/hash, provider/model revision, rendered prompt, generation options, glossary version, and rules version, while preserving local run provenance on cache hits.
-- Observability uses MLflow tracing: `src/inference/factory.py` wraps caching and call capture, and `src/validation/service.py` publishes non-cached pair traces after `decide()` (5% of `PASS`, 100% of `REPAIR`/`HUMAN`, one run per batch; viewed on Databricks Free or self-hosted via `MLFLOW_TRACKING_URI`), while git remains the source of truth for prompts.
-- Each run stores its outputs in a separate folder.
+- **Configuration:** models, prompts, and thresholds live in `configs/default.yaml`. `src/app_config.py` locates the file today; typed validation through Pydantic models is planned once keys are populated.
+- **Caching:** model calls are cached so repeat runs reuse results. The canonical LLM cache key hashes the sample, image hash/bytes, provider/model revision, rendered prompt, generation options, glossary version, and rules version; a cache hit still records which run used it. Image embeddings and match results are cached separately in Silver.
+- **Tracing and observability (planned):** every call, cache hit, retry, review, and gate event is logged locally by `run_id`, `batch_id`, `pair_id`, and `call_id`. For MLflow export, `src/inference/factory.py` will capture call metadata while `src/validation/service.py` publishes sampled non-cached pair traces after `decide()` (5% of `PASS`, 100% of `REPAIR` and `HUMAN`, one run per batch). Git remains the source of truth for prompts.
+- **Run isolation:** each run writes its outputs to its own folder under `data/runs/<run_id>/`.
 
 ## Infrastructure
 
-The FastAPI app runs locally, with Uvicorn or in a container. The stages exchange data through local files. See the [local development guide](../development/local-development.md).
+Status: proposed. The app currently runs locally with Uvicorn or a standalone Docker container; no MLflow, Databricks, Kaggle, or Docker Compose wiring exists in code yet. See the [local development guide](../development/local-development.md).
 
 ### Where each part runs
 
-Status: proposed. The code has no MLflow, Databricks or Kaggle dependency yet.
+| Part | Local default | Cloud candidate | Notes |
+|---|---|---|---|
+| FastAPI pipeline orchestrator | Local CPU (Docker Compose planned) | VPS | Stages share on-disk caches and exchange Parquet/JSONL files. |
+| Image models (SSCD, DINOv2-B, XFeat) | Local CPU on small samples | Cloud GPU (e.g. Kaggle GPU, internet off) | For offline GPU jobs, weights attach as datasets/models and `metrics.json` is logged back locally. |
+| LLM calls (generation, translation, judges, Jev) | Local machine calling provider APIs | VPS | Responses cached on disk; sampled traces go to MLflow (5% of `PASS`, 100% of `REPAIR`/`HUMAN`). |
+| Non-model data steps | Local CPU | — | Medallion Parquet layers queried with DuckDB; see [Ingestion](ingestion.md#data-layers-and-storage). |
+| Split ledger and review queue | Local PostgreSQL | Neon | Shared state across runs; see [Ingestion](ingestion.md#data-layers-and-storage). |
+| Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Switchable via `MLFLOW_TRACKING_URI` with no code change. |
 
-| Part | Runs on | Notes |
+Databricks Free, if used, is a view rather than the system of record:
+
+- Prompts come from `configs/default.yaml` and git.
+- `metrics.json` and linker metrics live in `data/runs/<run_id>/` and the release manifest, so past metrics can always be re-logged elsewhere.
+
+Open questions from the [Databricks Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations):
+
+- Free Edition is for non-commercial use only; confirm the project qualifies.
+- An account is capped at one workspace with no stated user limit; confirm whether the four-person team can share one workspace.
+- Free Edition carries no SLA and inactive accounts may be deleted; decide whether that risk is acceptable for tracking history.
+
+## Phase 1 → Phase 2 handoff contract
+
+Phase 1 (Gold EN) and Phase 2 (Gold VI) share one release schema, where Phase 2 changes only `lang`, `question`, and `answer`. When Phase 2 loads Gold EN into a translation/validation run, fields map as follows:
+
+| Gold EN field | Run handoff field | Purpose |
 |---|---|---|
-| Image models: SSCD, DINOv2-B and XFeat for linking | Kaggle GPU, internet off | The local machine submits a job with `kaggle kernels push` and fetches results with `kaggle kernels output`. Weights and wheels are attached beforehand as Kaggle Models or Datasets. The local machine then logs the job's `metrics.json` to MLflow on Databricks Free (`MLFLOW_TRACKING_URI=databricks`). |
-| LLM calls: QA generation, translation, judges, Jev | Local machine or a VPS, calling provider APIs | Responses are cached on disk. Each batch is one MLflow run; it traces 5% of pairs and every `REPAIR` and `HUMAN` pair. |
-| Steps that need no model | Local CPU | Data layers are Parquet queried with DuckDB, see [Ingestion](ingestion.md#data-layers-and-storage). |
-| Split ledger and review queue | PostgreSQL on Neon | See [Ingestion](ingestion.md#data-layers-and-storage). |
+| `qa_id` | `pair_id` | Stable pair identifier across retries and gates |
+| `image_id` | `image_id` | Links to the image record and split ledger |
+| *(resolved from Bronze/Silver)* | `image_ref` | Local path or URI to image bytes |
+| `split_group_id` | `group_id` | Same-leaf group identifier |
+| `split` | `split` | Assigned split (`train`, `val`, `test`) |
+| `question_category` | `q_type` | Needed by `rules.py` and diagnosis alias checks (`7.2`) |
+| `question`, `answer` | `q_en`, `a_en` | Source English text |
+| `crop`, `disease`, `category`, `severity` | `labels` | Canonical labels for glossary and rule checks |
 
-Traces, the prompt registry and metrics are all viewed in one Databricks Free workspace through MLflow. Databricks is a view, not the record:
+Run records add `run_id`, `batch_id`, `q_vi`, `a_vi`, `mt_flags`, `attempt`, and `status`, while preserving Phase 1 flags (`orig_split`, `label_suspect`, `quality_flags`, `low_res`, `cognitive_level`, `q_mentions_label`) for audit and ablation.
 
-- Prompts still come from `configs/default.yaml` and git.
-- `metrics.json` and the linker metrics stay in `data/runs/<run_id>/` and in the release manifest, which are the source of truth.
+## Module layout (current scaffold)
 
-Pointing `MLFLOW_TRACKING_URI` at a self-hosted MLflow server moves tracking off Databricks with no code change, and past metrics can be logged again from those files.
+Status: scaffold. `src/main.py` loads the YAML config and serves `/health`; the modules below hold docstrings defining their planned responsibilities and are not yet implemented.
 
-Open questions, from the [Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations):
+- `src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
+- `src/validation/service.py` — runs rule checks (`rules.py`), three judges, Jev (requiring a valid image and structured verdict), `decision.py`, single-pass repair, `gate.py`, and sampled MLflow trace export.
+  - `src/validation/rules.py` — pure pair-level rule checks (`5.1`).
+  - `src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.
+  - `src/validation/gate.py` — batch-level gates (`7`), starting with completeness (`7.1`) and translation consistency (`7.3`).
+- `src/inference/` — `factory.py` builds provider adapters from `llm.py` and wraps each in `cache.py`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.
+- `src/calibration/` — offline calibration (`service.py`, `metrics.py`; no HTTP router) reusing validation parsing and `decision.py` on `C1`/`C2` to compute `C3` and lock `C4` thresholds without leaking tuning data into the held-out check set.
+- `src/runs/` — endpoints to browse runs, rejected rows, and batch reports.
 
-- Free Edition is for non-commercial use only. Does this project qualify?
-- The page caps an account at one workspace but states no user limit. Can the four-person team share one workspace?
-- Free Edition has no SLA, and Databricks may delete accounts inactive for a prolonged period, with no period stated. Is that acceptable for the tracking history?
-
-## Module layout (Phase 1)
-
-- `src/generation/service.py` — Stage 1 orchestration: loads the Phase 1 ingestion handoff artifact (local Parquet/JSONL providing `pair_id`, `image_id`, `image_ref`, `group_id`, `split`, `q_en`, `a_en`, `labels`; fails fast on missing or conflicting assignments), translates with glossary via `TextModel`, and writes the run batch.
-- `src/validation/service.py` — Stage 2 orchestration: enforces required image and output validation for Jev (`5.3`), runs `rules.py`, judge (`5.2`) and Jev (`5.3`) via `TextModel`, `decision.py`, single-pass repair, `gate.py`, and publishes sampled MLflow traces after `decide()`.
-  - `src/validation/rules.py` — pure pair-level rule checks (5.1).
-  - `src/validation/decision.py` — pure routing policy (6) into `PASS`, `REPAIR`, or `HUMAN`.
-  - `src/validation/gate.py` — batch-level release gate (7), starting with completeness (7.1) and translation consistency (7.3).
-- `src/inference/` — `factory.py` builds provider adapters from `llm.py` and wraps every client in `cache.py` (canonical key + cache-hit tracking). Stages depend only on `text_model.py` (`TextModel` and `CallContext`, supporting optional image and cache/trace metadata).
-- `src/calibration/` — offline calibration (`service.py`, `metrics.py`; no HTTP router) that reuses `src/validation` parsing and `decision.py` with factory-built clients on `C1`/`C2` to compute `C3` and lock `C4` thresholds, keeping threshold-tuning data separate from the held-out verification set.
-- `src/runs/` — endpoints to browse runs, rejected rows, and reports.
-
-Deferred to Phase 2: `src/ingestion/` (source adapters, union-find linker, PostgreSQL split ledger and review queue), synthetic QA generation (`1b`), statistical batch gates (`7.2`, `7.5`, `7.7`, `7.8`), and a review UI. `notebooks/` can call `src/calibration/` for EDA and prompt exploration.
+Planned next: `src/ingestion/` (source adapters, union-find linker, PostgreSQL split ledger and review queue), Phase 1 curation jobs, synthetic QA generation (`1b`), automated statistical gates (`7.2`, `7.5`, `7.7`, `7.8`), and a review UI. `notebooks/` will import from `src/` for EDA and prompt exploration.

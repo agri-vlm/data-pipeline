@@ -8,10 +8,10 @@
 
 ## Settings
 
-`src/app_config.py` is the only place that reads settings:
+`src/app_config.py` is the only place that reads environment settings:
 
 - Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
-- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH`, default `configs/default.yaml`.
+- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). Currently `src/main.py` loads the YAML as a dict at startup; typed validation in `src/app_config.py` is planned once config keys are populated.
 
 ## Everyday commands
 
@@ -29,11 +29,11 @@
 
 ## Data and notebooks
 
-`data/` stays local and is ignored by git; its layout is in the README. Notebooks import from `src` and hold no pipeline logic, so every result they show can be rerun from the app.
+`data/` stays local and is ignored by git; see [Data layers and storage](../architecture/ingestion.md#data-layers-and-storage) for its planned Medallion layout. Notebooks import from `src` and hold no pipeline logic, so every result they show can be rerun from the app.
 
 ## Docker
 
-The image holds the locked dependencies, `src/` and `configs/`, and starts the app on port 8000 with the same `uv run uvicorn` command used locally. Mounting the local `data/` makes the browser show the same runs as a local server:
+The image holds the locked dependencies, `src/`, and `configs/`, and starts the app on port 8000 with the same `uv run uvicorn` command used locally. Mount your local `data/` directory to share files with the container (a Docker Compose setup adding local PostgreSQL is planned):
 
 ```bash
 docker build -t data-pipeline .

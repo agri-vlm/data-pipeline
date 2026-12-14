@@ -1,101 +1,145 @@
 # Ingestion: image records, linking and splits
 
-This page specifies how images enter the pipeline, how they are grouped, and how groups get a split: step 2 of the [pipeline overview](pipeline-overview.md). [ADR 0001](../adr/0001-data-ingestion-groups-and-split-ledger.md) records why it works this way; change this page when the details change, and the ADR only when the decision does.
+This page specifies how images enter the pipeline, how they are deduplicated and grouped by leaf, how Phase 1 curates the English release, and how splits are assigned and protected. [ADR 0001](../adr/0001-data-ingestion-groups-and-split-ledger.md) records why grouping and the split ledger work this way; update this page when details change, and update the ADR only when the decision itself changes.
 
 ## Image record
 
-Every source adapter maps its records to one shared image record:
+Every source adapter maps its input rows to one shared image record:
 
 | Field | Meaning |
 |---|---|
 | `image_id` | Assigned by the pipeline from source and source reference |
-| `source`, `source_ref` | Source name and the image's id in that source |
+| `source`, `source_ref` | Source name and the image's ID in that source |
 | `content_hash` | Hash of the image bytes |
-| `license` | Licence of the image, see [Adapters](#adapters) |
-| `labels` | Canonical crop and disease labels, through the versioned glossary |
-| `group_key` | Best grouping key the source offers, such as a leaf id; `None` if it has none |
-| `group_method` | How `group_key` was derived: `metadata`, `filename`, `content` or `none` |
+| `license` | Licence and rights basis of the image; see [Adapters](#adapters) |
+| `labels` | Canonical crop and disease labels, mapped through the versioned glossary |
+| `group_key` | Best grouping key the source offers (such as a leaf ID), or `None` |
+| `group_method` | How `group_key` was derived: `metadata`, `filename`, `content`, or `none` |
 | `parent_id` | Original image of an augmented copy, else `None` |
-| `group_id` | Group assigned by linking |
-| `capture_setting` | `lab`, `field` or `unknown`; decides which images can form the field test slice and is reported in the dataset card |
-| `acquisition` | How the photo was collected, such as web or field survey; optional |
+| `group_id` | Same-leaf group assigned by linking (`split_group_id` in Phase 1 exports) |
+| `capture_setting` | `lab`, `field`, or `unknown`; controls eligibility for a field test slice and is reported in the dataset card |
+| `acquisition` | How the photo was collected (such as web or field survey); optional |
 
 ## Adapters
 
-- Only an adapter knows a source's quirks, such as a `leaf_id` column or files numbered by capture order. Code after the adapter reads `group_key` and `group_method` only.
-- Each source's config entry states its licence and the basis for using it. The adapter copies that into `license` and overrides it only for a source that licenses images one by one.
-- Per-source notes are kept outside the repository.
-- Labels are fixed at ingest, before QA generation. `unknown` labels are ignored when checking whether an image's labels conflict; a conflict goes to review.
+- Only an adapter knows a source's quirks (such as a `leaf_id` column or capture-order filenames). Everything downstream reads `group_key` and `group_method` only.
+- Each source's config entry states its licence and rights basis. The adapter copies that into `license` and overrides it only when a source licenses images individually.
+- Per-source notes (dataset names and raw counts) stay outside this public repository under `docs/private/`.
+- Labels are resolved at ingest, before QA generation. `unknown` labels are ignored when checking for conflicts; unresolved label conflicts go to review and block generation until resolved.
 
 ## Linking
 
-Identical bytes share one stored image by content hash. Then, for every image:
+Exact duplicates are collapsed before visual linking: identical bytes or identical decoded pixels (MD5 and pixel hash in Phase 1) merge their QA onto one representative image, while duplicates with conflicting labels are quarantined.
 
-1. **Retrieve candidates:** the union of the top `sscd_k` SSCD neighbours and the top `dino_k` DINOv2-B neighbours.
-2. **Verify each candidate pair:** XFeat counts matching keypoints on the leaf area only.
-3. **Decide:**
-   - at least `auto_merge_inliers` matches: same leaf, merged automatically;
-   - from `review_min_inliers` up to that: undecided, sent to review only when the two images sit in different splits;
-   - fewer than `review_min_inliers`: different leaves, dropped.
-4. **Join** accepted pairs into groups by union-find.
+Visual linking then groups same-leaf photos in four steps:
 
-The keys live in `configs/default.yaml` under `link`, together with the pinned embedding model revisions. Proposed starting values are `sscd_k: 5`, `dino_k: 20`, `review_min_inliers: 40` and `auto_merge_inliers: 160`; none is in the file yet, and none is validated. They are retuned from what the blind audit finds merged wrongly or missed.
+1. **Retrieve candidates:** union of the top `sscd_k` SSCD neighbours and the top `dino_k` DINOv2-B neighbours by cosine similarity.
+2. **Verify each candidate pair:** XFeat counts matching keypoints on the leaf region only.
+3. **Decide** whether two images show the same leaf, using the regime below.
+4. **Join** accepted pairs into groups with union-find.
+
+### Phase 1 (single-source automated build)
+
+Phase 1 runs on the primary source without multi-source linking or manual review:
+
+- **Retrieval:** top-5 cosine neighbours from DINOv2 and SSCD (embeddings stored in Silver, sharded and resumable).
+- **Verification:** XFeat across 8 orientations; pairs with `≥ 60` matching keypoints merge automatically into one group.
+- **Conflicts:** same-leaf images with conflicting labels are quarantined.
+- **Leakage gate:** automated same-leaf leakage check must stay `≤ 1%`.
+- Near-duplicate `pHash + cosine` rules are not used (if `phash` is stored on the image record, it is metadata only).
+
+### Multi-source linking (proposed starting values)
+
+When combining multiple sources, a three-band policy separates confident merges from borderline pairs:
+
+- `≥ auto_merge_inliers`: same leaf, merged automatically.
+- `review_min_inliers` to `auto_merge_inliers - 1`: borderline; sent to human review when the two images sit in different splits (same-split handling is still open).
+- `< review_min_inliers`: different leaves, dropped.
+
+Proposed starting values (not yet in `configs/default.yaml` or validated): `sscd_k: 5`, `dino_k: 20`, `review_min_inliers: 40`, `auto_merge_inliers: 160`. These keys will live under `link` alongside pinned model revisions and are retuned from blind-audit false merges and misses—separately from generation/validation calibration.
 
 ## Linker measurement
 
-Before release, the linker reports, each as numerator over denominator:
+Before release, the linker reports each metric as numerator over denominator:
 
-- retrieval recall;
-- wrong merges at or above `auto_merge_inliers`;
-- misses below `review_min_inliers` or outside the top k.
+- retrieval recall,
+- false merges at or above the auto-merge threshold,
+- misses below the lower threshold or outside top-k.
 
-The test set covers augmented copies and re-photographs of one leaf, with other leaves of the same crop and disease as controls. Pass thresholds are fixed before the measurement runs on the held-out set.
+The held-out evaluation set covers both augmented copies and re-photographs of the same leaf, with other leaves of the same crop and disease as negative controls. Pass thresholds are fixed before running the measurement.
+
+## Phase 1 curation (Bronze → Gold EN)
+
+Before Phase 2 translation, Phase 1 curates the primary source down to the target English QA budget (±1%):
+
+1. **Clean and normalize (Silver):** verify schema and IDs, drop empty rows, normalize labels through the versioned glossary, and exclude any whole source block that is out of scope (images duplicating an excluded block are kept out of test).
+2. **Score every image** on four signals (sanity-checked with 2% planted label errors):
+   - **same-leaf group** (linker above),
+   - **suspected label error** (cleanlab and KNN agreement),
+   - **image quality** (`median ± 3·MAD` within cluster, plus low-resolution flags),
+   - **typicality**.
+3. **Budget selection:** drop whole images in priority order `T1` sure error → `T2` low quality → `T3` redundant → `T4` too easy until reaching the target QA count (±1%). Retention scales as `n^0.8` with a floor of 200 images per class and a 50% removal cap per class. `T3` and `T4` never touch the test split.
+4. **Automated gate and release:** verify automated checks (including same-leaf leakage `≤ 1%`). If a check fails, adjust selection and re-run; otherwise publish the three splits with a SHA-256 manifest, a drop/merge ledger recording each removed or merged item's step and reason, and a datasheet.
 
 ## Splits
 
-- Splits are train, val and test in a 7:2:1 ratio, assigned by group: a whole group goes to one split.
-- On the **initial build**, all images are linked first, 7:2:1 splits are assigned per group, and the initial split ledger is written.
-- On **incremental updates**, new images are linked against existing groups and inherit their group's split; any link bridging two different splits is held in `4.2` quarantine.
-- The split ledger stores one row per `image_id`: its split and whether it is frozen. It persists across runs and is never rebuilt from scratch.
-- An augmented image takes its parent's group and split.
-- Test images are frozen once released.
-- Every QA pair takes its image's split.
+- Splits are **70/10/20** (`train` / `val` / `test`), assigned by whole same-leaf group and stratified by crop and disease. Given the same input and config seed, assignment is deterministic.
+- **Initial build:** link all images first, assign 70/10/20 splits per group, and write the initial split ledger.
+- **Incremental updates:** link new images against existing groups so they inherit their group's split; any image that bridges two different splits is held in quarantine.
+- **Split ledger:** stores one row per `image_id` with its `split` (`train`, `val`, `test`), whether it is `frozen`, and whether it is `held` (not yet in any split). It persists across runs and is never rebuilt from scratch.
+- **Augmentations and QA:** an augmented image inherits its parent's group and split; every QA pair inherits its image's split.
+- **Frozen test:** released test images never change split.
 
 ## Held images and review
 
-An image is held, in no split, when:
+An image is `held` (assigned to no split) when:
 
-- it links groups that already sit in different splits; or
-- its licence is unclear.
+- it bridges groups that already sit in different splits, or
+- its licence or rights basis is unclear.
 
-Review works from a queue of items, each with a kind (`link_pair`, `quarantine`, `label_conflict`, `leakage_audit` or `qa_validation`), the ids it concerns and a reference to its evidence. For a held image that links two splits, the reviewer either separates the images, which releases the held image into a split, or records the group as spanning two splits and decides where the held image goes. Released test images never move; whether a train image may move to test between releases remains open in [ADR 0001](../adr/0001-data-ingestion-groups-and-split-ledger.md#open-questions).
+All manual work flows through one shared review queue, with a view per `ReviewItem.kind`:
+
+- `link_pair` — borderline visual match between splits,
+- `quarantine` — held image bridging two splits,
+- `label_conflict` — conflicting labels on one image or same-leaf group,
+- `qa_validation` — translated pair escalated to `HUMAN`,
+- `qa_audit` — blind audit sample for gate `7.6`,
+- `leakage_audit` — blind audit sample for gate `7.8`.
+
+Each item stores the relevant IDs and a reference to its evidence.
+
+**Example of a quarantined bridge:** suppose image `a` is in `train` and released image `b` is in `test`. New image `c` matches both `a` and `b`. Neither `a` nor `b` changes split (`b` is frozen), and `c` stays held. A reviewer inspects the pair:
+
+- If they are **different leaves**, the reviewer splits the link and releases `c` into its split.
+- If they are the **same leaf**, the reviewer records the cross-split group and decides where `c` goes. Release remains blocked while any known group spans two splits; how to resolve `a` (drop from train vs move to test) remains open in [ADR 0001](../adr/0001-data-ingestion-groups-and-split-ledger.md#open-questions).
 
 ## Leakage
 
 "No leakage" has two parts:
 
-- zero known groups span two splits; release is blocked otherwise;
-- leakage the linker missed is estimated from a random blind audit and reported with a 95% interval.
+- **Zero known cross-split groups:** release is blocked if any confirmed group spans two splits.
+- **Measured residual leakage:** leakage missed by the linker is estimated from a random blind audit and reported with a 95% confidence interval.
 
 ## Data layers and storage
 
-Status: proposed. The reasons for these technologies are not recorded yet.
+Status: proposed. Technology choices are not yet finalized in an ADR.
 
 | Layer | Content | When written |
 |---|---|---|
-| raw | Source data and images by content hash; never modified | Ingest |
-| staged | Per `run_id`: image pairs, groups, splits, QA | Each run |
-| curated | Released images, QA and splits, with a release manifest | Only after the release gate |
+| **Bronze** | Original source records and images stored once by content hash; never modified | Ingest |
+| **Silver** | Per-`run_id` cleaned tables, embeddings, candidate pairs, groups, splits, and translations | Each run |
+| **Gold** | Released snapshots (Gold EN, Gold VI), SHA-256 manifest, and dataset card | Only after the release gate |
 
-Layers are Parquet files, queried with DuckDB. The split ledger and the review queue live in PostgreSQL (Neon), outside any run. A release manifest pins the source versions, the config (thresholds and model revisions) and the snapshot.
+Data layers are Parquet files queried with DuckDB. The split ledger and review queue live in PostgreSQL—run locally during development (Docker Compose planned), with Neon as a cloud candidate—outside any single run folder. A release manifest pins source versions, config (thresholds and model revisions), and the snapshot hashes.
 
 ## Open questions
 
-- Data scale, which decides exact brute-force search versus an approximate index.
-- Whether licences of candidate sources allow publishing translated pairs.
-- A field-photo test slice waits for a source with verified provenance; until then test covers lab photos only. When one arrives, it is linked against every source, reposts included, and only field groups that share nothing with train or val are kept.
-- What ceiling on residual leakage, as estimated by the audit, is acceptable for release.
-- Whether augmenting test images is forbidden.
-- Which algorithm `content_hash` uses (SHA-256?).
-- Which record wins when two sources hold identical bytes with different licences or labels.
-- Whether the data may go to cloud services, such as R2 storage or a hosted VLM API.
+- **Scale:** whether data size calls for exact brute-force search or an approximate vector index.
+- **Publishing rights:** whether candidate source licences permit publishing translated QA pairs.
+- **Field-photo test slice:** Phase 1 test comes from the primary source's non-excluded portion; a dedicated field-photo test slice waits for a source with verified provenance. Once available, it will be linked against every source (reposts included), keeping only field groups disjoint from train and val.
+- **Residual leakage ceiling:** acceptable upper bound on audit-estimated leakage for general multi-source releases (Phase 1 uses `≤ 1%`).
+- **Same-split mid-band pairs:** what to do with `40–159` XFeat matches when both images already sit in the same split.
+- **Test augmentation:** whether augmenting test images is forbidden.
+- **Content hash algorithm:** Phase 1 uses MD5 + pixel hash for exact dedup; confirm whether multi-source Bronze `content_hash` standardizes on SHA-256.
+- **Byte-identical conflicts:** which record wins when two sources hold identical bytes with different licences or labels.
+- **Cloud transfer:** whether dataset images or text may be sent to cloud storage (such as R2) or hosted VLM APIs.

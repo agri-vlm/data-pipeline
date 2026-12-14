@@ -2,7 +2,7 @@
 
 Builds an English–Vietnamese visual question answering (VQA) dataset for plant diseases.
 
-Data generation prepares English question–answer pairs and translates them into Vietnamese. Validation checks the translated pairs and decides whether each batch can be released. The pipeline runs locally as a FastAPI app. See the [pipeline overview](docs/architecture/pipeline-overview.md).
+Phase 1 builds a curated English VQA release (Bronze → Silver → Gold EN); Phase 2 translates it into Vietnamese, validates every pair, and gates each batch before releasing Gold VI. The repository currently holds the FastAPI scaffold and architecture docs for the local-first pipeline; see the [pipeline overview](docs/architecture/pipeline-overview.md).
 
 ## Project layout
 
@@ -13,7 +13,6 @@ Data generation prepares English question–answer pairs and translates them int
 | `data/` | Local datasets and pipeline outputs |
 | `tests/` | Automated tests |
 | `notebooks/` | Data exploration |
-| `prototypes/` | Static UI prototypes, not part of the pipeline |
 | `docs/` | Project documentation |
 | `.okf/` | Documentation metadata |
 

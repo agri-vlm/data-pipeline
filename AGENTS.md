@@ -17,4 +17,4 @@ This repository builds and validates an EN→VI plant-disease VQA dataset. [READ
 
 ## Git
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md): trunk-based, Conventional Commits, PR description from `.github/pull_request_template.md`, and a `PROGRESS.md` entry for landed work.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md): trunk-based, Conventional Commits, PR description from `.github/pull_request_template.md`, and a `PROGRESS.md` entry for landed work. Write issues and PRs in Vietnamese; keep commits and repository files in English.

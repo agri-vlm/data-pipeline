@@ -1,5 +1,9 @@
 # Contributing
 
+## Language
+
+Write issues and PRs in Vietnamese, both title and description. Everything in the repository is in English: code, documentation, branch names and commits, including the squash commit.
+
 ## Workflow
 
 The repository is trunk-based. `main` is the only long-lived branch and stays releasable.
@@ -54,9 +58,22 @@ BREAKING CHANGE: existing cache entries no longer match and are recomputed.
 
 The `commit-msg` hook enforces the format.
 
+## Issues
+
+Open an issue from a template in [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE). Write it so that a business analyst can read it, in the style of ASD-STE100:
+
+1. Use short sentences with one idea each, and say who does what.
+2. Use one word for one meaning.
+3. Put code names only in the technical notes.
+4. Write acceptance criteria as a table of situations and expected results. The PR records the result of each one.
+5. Use a numbered list for more than three items.
+6. Split an issue that does not fit in one PR into sub-issues.
+
+When a requirement changes during the work, edit the issue and comment the reason before the PR merges.
+
 ## Pull requests
 
-Fill in [.github/pull_request_template.md](.github/pull_request_template.md). Mark each validation claim Verified, Inferred or Not verified. A PR that changes a threshold, model or prompt version states it under config changes, because it invalidates cached signals and calibration.
+Fill in [.github/pull_request_template.md](.github/pull_request_template.md). Follow the same writing rules as issues, and title the PR `<type>(<scope>): <mô tả tiếng Việt>`. GitHub may propose that title as the squash commit subject; replace it with an English one when merging. Give each check one of the three statuses the template defines. A PR that changes a threshold, model or prompt version states it under "Cấu hình và dữ liệu", because it invalidates cached signals and calibration.
 
 ## Progress log
 

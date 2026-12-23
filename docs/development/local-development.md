@@ -25,10 +25,10 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 
 ## Frontend
 
-`frontend/` is the review console in plain HTML, CSS and JavaScript, with no build step. It holds no sample data: the lists stay empty, and buttons that need a missing endpoint are disabled. The only call it makes is `GET /health` on `http://127.0.0.1:8000`, to show whether the API answers; the other endpoints it shows are proposals. From the repository root:
+`frontend/` is the review console in plain HTML, CSS and JavaScript, with no build step. It holds no sample data: the lists stay empty, and buttons that need a missing endpoint are disabled. The only call it makes is `GET /health` on `http://127.0.0.1:8000`, to show whether the API answers; the other endpoints it shows are proposals. The command below serves it at `http://localhost:5173` with Python, so there is nothing to install. From the repository root:
 
 ```bash
-python3 -m http.server 4178 --bind 127.0.0.1 --directory frontend
+npm --prefix frontend run dev
 ```
 
 ## Hooks

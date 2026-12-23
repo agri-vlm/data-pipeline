@@ -6,7 +6,6 @@ function runRows() {
 }
 // The last known state shows at once; a check updates each service when that service answers.
 const HEALTH = { at: '14:28', waiting: new Set() };
-ACTIONS.health_open = () => { SCREENS.dashboard.close(); go('dashboard'); };
 ACTIONS.health_check = () => {
   SERVICES.forEach((s) => {
     HEALTH.waiting.add(s);

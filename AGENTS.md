@@ -13,7 +13,7 @@ This repository builds and validates an EN→VI plant-disease VQA dataset. [READ
 
 ## Documentation
 
-- Human docs carry no frontmatter; their metadata lives in `.okf/`, edited by hand. When you add, rename or retitle a doc, update its concept file and the `index.md` that lists it in the same commit, following [docs/README.md](docs/README.md).
+- Human docs carry no frontmatter. When you add, rename or retitle a doc, update the reading map in [docs/README.md](docs/README.md) in the same commit.
 
 ## Git
 

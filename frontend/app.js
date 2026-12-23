@@ -10,7 +10,7 @@ const S = {};         // per-screen UI state, kept across navigation
 
 // A count may be a function so the sidebar follows the sample data as it changes.
 const NAV = [
-  { items: [['dashboard', 'Dashboard', 'ph-squares-four', () => (RUNS.some((r) => r.state === 'RUNNING') ? 'run' : '')]] },
+  { items: [['dashboard', 'Dashboard', 'ph-squares-four', () => (RUNS.some((r) => r.state === 'RUNNING') ? 'run' : '')], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
   { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => SOURCES.length], ['dryrun', 'Dry run', 'ph-flask']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => QUEUE.length], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack']] },
   { title: 'Release', items: [['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] }
@@ -79,7 +79,7 @@ function toast(msg, undo) {
   setTimeout(() => el.remove(), 5000);
 }
 
-// Every change goes through record(). Entries are only ever added.
+// Every change goes through record(), so the Activity screen misses none. Entries are only ever added.
 function record(entry) { ACTIVITY.unshift({ day: 'This session', t: now(), by: 'reviewer-02', from: '', why: '', ...entry, seq: ACTIVITY.length + 1 }); }
 function change(entry, msg, undo) {
   record(entry);

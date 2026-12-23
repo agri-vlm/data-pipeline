@@ -350,6 +350,13 @@ section > h2 { font-size: 18px; margin-bottom: 4px; }
 .act[data-s="bad"] .act-side { color: var(--bad); }
 .act[data-s="person"] .act-side, .act[data-s="repair"] .act-side { color: var(--warn); }
 
+/* Activity screen: who acted, a person icon or the step's colour, takes the same width. */
+.log > i.ph, .hist > i.ph { width: 14px; font-size: 14px; color: var(--muted); }
+.log > .hue, .hist > .hue { margin: 0 3px; }
+.hist { width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 6px; background: none; font-size: 13px; text-align: left; cursor: pointer; }
+.hist:hover { background: var(--surface-2); }
+.hist[aria-pressed="true"] { background: var(--flow-soft); }
+.hist > span:nth-child(2) { flex: 1; min-width: 0; }
 
 /* Branches: where a step's rules send its items. Height matches FORK_H. */
 .fork { width: 100%; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font-size: 13px; text-align: left; white-space: nowrap; cursor: pointer; }

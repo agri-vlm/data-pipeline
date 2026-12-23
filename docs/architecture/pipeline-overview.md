@@ -131,7 +131,7 @@ Run records add `run_id`, `batch_id`, `question_vi`, `answer_vi`, `translation_f
 
 ## Module layout (current scaffold)
 
-Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the feature routers under `/api/v1`, and serves `/health` outside the version because probes must not change with the API; `backend/src/inference/` builds the model clients but has no provider adapter yet. `backend/src/generation/question_table.py` exports the question table. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
+Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the feature routers under `/api/v1`, and serves `/health` outside the version because probes must not change with the API; `backend/src/inference/` builds the model clients, so far for OpenAI only; no stage calls them yet. `backend/src/generation/question_table.py` exports the question table. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
 
 - `backend/src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
 - `backend/src/generation/question_table.py` — exports the unique `train` questions with their counts as a CSV for translators to fill in, plus a manifest naming the source release. Importing the filled table is not implemented.
@@ -139,7 +139,7 @@ Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the featur
   - `backend/src/validation/rules.py` — pure pair-level rule checks (`5.1`).
   - `backend/src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.
   - `backend/src/validation/gate.py` — batch-level gates (`7`), starting with completeness (`7.1`) and translation consistency (`7.3`).
-- `backend/src/inference/` — `factory.py` builds one client per configured role from the provider registry in `llm.py` and wraps it in `cache.py`; the lifespan stores the clients in `app.state.models`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.
+- `backend/src/inference/` — `factory.py` builds one client per configured role from its provider registry and wraps it in `cache.py`; `openai.py` is the OpenAI adapter and `llm.py` holds the settings of a role; the lifespan stores the clients in `app.state.models`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.
 - `backend/src/calibration/` — offline calibration (`service.py`, `metrics.py`; no HTTP router) reusing validation parsing and `decision.py` on `C1`/`C2` to compute `C3` and lock `C4` thresholds without leaking tuning data into the held-out check set.
 - `backend/src/runs/` — endpoints to browse runs, rejected rows, and batch reports.
 

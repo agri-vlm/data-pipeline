@@ -8,11 +8,14 @@ from src.app_config import AppConfig, PipelineConfig, load_pipeline_config
 def test_nested_env_overrides_settings(monkeypatch):
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
     monkeypatch.setenv("PIPELINE_CONFIG_PATH", "configs/other.yaml")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
 
     configuration = AppConfig(_env_file=None)
 
     assert configuration.log.level == "DEBUG"
     assert configuration.pipeline.config_path == Path("configs/other.yaml")
+    assert configuration.openai.api_key.get_secret_value() == "test-key"
+    assert "test-key" not in repr(configuration)
 
 
 @pytest.fixture

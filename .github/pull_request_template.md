@@ -27,7 +27,7 @@ Chưa kiểm tra: ghi lý do trong cột "Kết quả".
 
 | Nội dung | Lệnh hoặc cách thử | Trạng thái | Kết quả |
 |---|---|---|---|
-| Hook và test | `uv run pre-commit run --all-files` và `uv run pytest` |  |  |
+| Hook và test | `uv run pre-commit run --all-files` và `uv run pytest` trong `backend/` |  |  |
 | AC 1 |  |  |  |
 
 ## Cấu hình và dữ liệu

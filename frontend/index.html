@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VQA review console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/@phosphor-icons/web@2.1.1"></script>
+<link rel="stylesheet" href="styles.css">
+<script>
+  // Set before the first paint so a dark page never flashes white. No saved choice follows the system.
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const savedTheme = () => { try { return localStorage.getItem('theme'); } catch (_) { return null; } };
+  function applyTheme() { document.documentElement.dataset.theme = savedTheme() || (systemDark.matches ? 'dark' : 'light'); }
+  applyTheme();
+</script>
+</head>
+<body>
+<div class="shell" id="shell">
+  <header class="bar-top">
+    <div class="bar-start"><button class="ib" id="back" aria-label="Back"><i class="ph ph-caret-left"></i></button>
+    <button class="ib" id="forward" aria-label="Forward"><i class="ph ph-caret-right"></i></button>
+    <nav class="crumbs" aria-label="Breadcrumb" id="crumbs"></nav></div>
+    <label class="find"><i class="ph ph-magnifying-glass"></i><span class="sr">Search</span>
+      <input id="find" placeholder="Search pair, image, group or run"><span class="kbd">⌘K</span></label>
+    <button class="ib" id="theme" aria-label="Dark mode"><i class="ph"></i></button>
+  </header>
+  <aside class="side" aria-label="Main navigation" id="side"></aside>
+  <main class="panes" id="page"></main>
+</div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="runs-data.js"></script>
+<script src="activity-data.js"></script>
+<script src="app.js"></script>
+<script src="screens/shared.js"></script>
+<script src="screens/runs.js"></script>
+<script src="screens/eda.js"></script>
+<script src="screens/dashboard.js"></script>
+<script src="screens/activity.js"></script>
+<script src="screens/sources.js"></script>
+<script src="screens/add-source.js"></script>
+<script src="screens/review.js"></script>
+<script src="screens/release.js"></script>
+<script src="screens/new-batch.js"></script>
+<script>render();</script>
+</body>
+</html>

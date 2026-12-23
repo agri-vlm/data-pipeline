@@ -1,8 +1,29 @@
-"""Builds a model client for each pipeline role from its "<provider>/<model-id>" string in the pipeline config.
+"""Builds the cached model client of a pipeline role from its "<provider>/<model-id>" settings.
 
-The factory instantiates provider adapters from `src/inference/llm.py` and wraps every client in
-`src/inference/cache.py` (recording call metadata and cache-hit state), while the validation workflow selects
-which non-cached pair traces to publish to MLflow (5% of PASS, 100% of REPAIR/HUMAN, one run per batch via
-`MLFLOW_TRACKING_URI`). Stages receive a `TextModel` and never see a provider name.
-The lifespan in src/main.py calls it once per role.
+The provider adapter comes from the registry in src/inference/llm.py and is wrapped by src/inference/cache.py.
+Stages receive a `TextModel` and never see a provider name. The lifespan in src/main.py calls this once per role.
 """
+
+from src.inference.cache import CachedTextModel
+from src.inference.llm import PROVIDERS, ModelSettings
+from src.inference.text_model import TextModel
+
+
+def build_text_model(settings: ModelSettings) -> TextModel:
+    """Builds the provider adapter named by `settings.model` and wraps it in the cache.
+
+    Args:
+        settings: Model settings of one role.
+
+    Returns:
+        The cached model client.
+
+    Raises:
+        ValueError: The model name is malformed, the provider is unknown, or the adapter rejects a setting.
+    """
+    provider, _, model_id = settings.model.partition("/")
+    if not provider or not model_id:
+        raise ValueError(f"model must be '<provider>/<model-id>', got '{settings.model}'")
+    if provider not in PROVIDERS:
+        raise ValueError(f"unknown provider '{provider}'")
+    return CachedTextModel(PROVIDERS[provider](model_id, settings), settings)

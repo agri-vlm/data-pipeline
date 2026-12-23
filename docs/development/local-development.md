@@ -11,7 +11,7 @@
 `src/app_config.py` is the only place that reads environment settings:
 
 - Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
-- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). Currently `src/main.py` loads the YAML as a dict at startup; typed validation in `src/app_config.py` is planned once config keys are populated.
+- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the role, such as `models.translation`, when a `models` entry is invalid. No provider adapter exists yet, so any configured model stops startup with `unknown provider`.
 
 ## Everyday commands
 

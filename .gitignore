@@ -11,8 +11,10 @@ __pycache__/
 .venv/
 
 # Pipeline data stays local; the code creates data/raw, data/cache and data/runs/<run_id>/ on first use
-data/*
-!data/.gitkeep
+backend/data/*
+!backend/data/.gitkeep
+# A checkout from before the move to backend/ can still hold datasets here
+data/
 
 # Notebook checkpoints
 .ipynb_checkpoints/

@@ -8,11 +8,12 @@ Phase 1 builds a curated English VQA release (Bronze → Silver → Gold EN); Ph
 
 | Folder | Purpose |
 |---|---|
-| `src/` | Pipeline stages and FastAPI app |
-| `configs/` | Pipeline configuration |
-| `data/` | Local datasets and pipeline outputs |
-| `tests/` | Automated tests |
-| `notebooks/` | Data exploration |
+| `backend/src/` | Pipeline stages and FastAPI app |
+| `backend/configs/` | Pipeline configuration |
+| `backend/data/` | Local datasets and pipeline outputs |
+| `backend/tests/` | Automated tests |
+| `backend/notebooks/` | Data exploration |
+| `frontend/` | Review console; its lists stay empty until the API has endpoints |
 | `docs/` | Project documentation |
 | `.okf/` | Documentation metadata |
 

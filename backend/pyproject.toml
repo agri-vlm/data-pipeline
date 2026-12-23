@@ -2,7 +2,6 @@
 name = "data-pipeline"
 version = "0.1.0"
 description = "Builds and validates an English-Vietnamese plant-disease VQA dataset"
-readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",

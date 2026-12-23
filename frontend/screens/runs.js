@@ -92,7 +92,7 @@ ACTIONS.run_refresh = () => {
     toast(`${run.id}: SUCCESS`);
   });
 };
-const refreshButton = (cls = '') => `<button class="btn ${cls}" data-act="run_refresh"><i class="ph ph-arrow-clockwise"></i>Refresh</button>`;
+const refreshButton = (cls = '', act = 'run_refresh', busy = false) => `<button class="btn ${cls}" data-act="${act}" ${busy ? 'disabled' : ''}><i class="ph ph-arrow-clockwise"></i>Refresh</button>`;
 
 // ---------- replay ----------
 function replay(from) {
@@ -338,7 +338,7 @@ function runPanes(run) {
   const story = `
     ${backTo('Dashboard')}
     ${head(esc(run.name), `${run.id}, started ${run.startAt} by ${run.by}`, `<div class="row">
-      ${run.state === 'RUNNING' ? `<span class="small muted">Read ${READ.at}</span>${refreshButton('steady')}` : ''}
+      ${run.state === 'RUNNING' ? `<span class="small muted">Updated ${READ.at}</span>${refreshButton('steady')}` : ''}
       ${run.state === 'RUNNING' ? '<button class="btn steady" data-act="run_cancel"><i class="ph ph-stop"></i>Cancel</button>' : ''}
       ${stopped ? '<button class="btn primary steady" data-act="run_resume"><i class="ph ph-play-circle"></i>Resume</button>' : ''}
       <button class="btn steady" data-act="run_play"><i class="ph ph-${R.playing ? 'pause' : 'play'}"></i>${R.playing ? 'Pause' : R.cursor === null ? 'Replay' : 'Play'}</button></div>`)}

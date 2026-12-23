@@ -1,7 +1,7 @@
 # Pipeline config: models per role, prompt versions and thresholds go here once the dataset scope is fixed.
 # Stages read these values through src/app_config.py instead of hardcoding them.
 # Each role under `models` gets one cached client; `model` is "<provider>/<model-id>".
-# To configure roles, replace the `{}` below, for example with:
+# To configure roles, add a section such as:
 # models:
 #   translation:
 #     model: openai/gpt-6-luna
@@ -13,4 +13,17 @@
 #   google/gemini-4-hydrogen          text and image; effort low, medium, high, xhigh
 #   opencode-go/deepseek-v4.1-flash   text and image; effort low, high, max
 #   opencode-go/deepseek-v4-pro       text only; effort high, max
-{}
+
+# Question table for translators: the keys are what the code needs, the values are the column names in the files.
+question_table:
+  source_columns:
+    split: split
+    question: question
+    question_category: question_category
+    answer: answer
+  table_columns:
+    question: question_en
+    question_category: question_category
+    train_pair_count: train_pair_count
+    unique_answer_count: unique_train_answer_count
+    translation: question_vi

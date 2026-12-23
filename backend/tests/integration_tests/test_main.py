@@ -8,4 +8,5 @@ def test_lifespan_loads_pipeline_config_and_health_answers():
         response = client.get("/health")
 
         assert response.json() == {"status": "ok"}
-        assert client.app.state.pipeline_config == {}
+        assert client.app.state.pipeline_config.question_table is not None
+        assert client.app.state.models == {}

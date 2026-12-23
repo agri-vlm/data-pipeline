@@ -13,7 +13,7 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 `backend/src/app_config.py` is the only place that reads environment settings:
 
 - Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
-- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the role, such as `models.translation`, when a `models` entry is invalid. No provider adapter exists yet, so any configured model stops startup with `unknown provider`.
+- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the location, such as `models.translation`, when a section is unknown or a value is invalid. No provider adapter exists yet, so any configured model stops startup with `unknown provider`.
 
 ## Everyday commands
 
@@ -22,6 +22,32 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 | `uv run uvicorn src.main:app --reload` | Serve the app at `http://localhost:8000`; feature endpoints under `/api/v1`, API docs at `/docs` |
 | `uv run pre-commit run --all-files` | Hygiene checks, Ruff fix and format on every tracked file |
 | `uv run pytest` | Run the tests |
+
+## Export the question table
+
+Translators review each unique training question once instead of every pair. The source is an English question and answer file in CSV; `question_table` in `configs/default.yaml` names its columns and those of the exported table. Replace the two placeholders and run:
+
+```bash
+mkdir -p data/runs/question-table
+uv run python - <source.csv> <release-id> data/runs/question-table <<'PYTHON'
+import sys
+from pathlib import Path
+
+from src.app_config import app_config, load_pipeline_config
+from src.generation.question_table import export_question_table
+
+source_path, release_id, output_directory = sys.argv[1:]
+settings = load_pipeline_config(app_config.pipeline.config_path).question_table
+if settings is None:
+    sys.exit("question_table is missing from the pipeline config")
+export_question_table(Path(source_path), release_id, Path(output_directory), settings)
+PYTHON
+```
+
+- `questions.csv` lists the most frequent questions first. Translators fill in the empty `question_vi` column and save the file as UTF-8 CSV.
+- `manifest.json` records the release ID, the SHA-256 of the source file, and the counts.
+
+The export refuses to run when either file is already there, so filled-in translations are never overwritten. Use a new directory for each export.
 
 ## Frontend
 

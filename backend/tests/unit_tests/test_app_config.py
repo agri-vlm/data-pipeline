@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from src.app_config import AppConfig
+import pytest
+
+from src.app_config import AppConfig, PipelineConfig, load_pipeline_config
 
 
 def test_nested_env_overrides_settings(monkeypatch):
@@ -11,3 +13,42 @@ def test_nested_env_overrides_settings(monkeypatch):
 
     assert configuration.log.level == "DEBUG"
     assert configuration.pipeline.config_path == Path("configs/other.yaml")
+
+
+@pytest.fixture
+def write_config(tmp_path):
+    def write(text: str) -> Path:
+        config_path = tmp_path / "pipeline.yaml"
+        config_path.write_text(text, encoding="utf-8")
+        return config_path
+
+    return write
+
+
+def test_pipeline_config_gives_typed_sections(write_config):
+    config = load_pipeline_config(write_config("models: {translation: {model: demo/model-a, effort: low}}"))
+
+    assert config.models["translation"].model == "demo/model-a"
+    assert config.models["translation"].effort == "low"
+    assert config.question_table is None
+
+
+@pytest.mark.parametrize("config_text", ["", "{}", "models:", "models: {}"])
+def test_pipeline_config_without_sections_uses_the_defaults(write_config, config_text):
+    assert load_pipeline_config(write_config(config_text)) == PipelineConfig()
+
+
+@pytest.mark.parametrize(
+    ("config_text", "location"),
+    [
+        pytest.param("model: {}", "model\n", id="misspelled_section"),
+        pytest.param("question_table: {source_columns: {split: split}}", "question_table.table_columns", id="section"),
+        pytest.param("models: {judge: null}", "models.judge", id="role"),
+        pytest.param("[models]", "PipelineConfig", id="not_a_mapping"),
+    ],
+)
+def test_invalid_pipeline_config_names_the_location(write_config, config_text, location):
+    with pytest.raises(ValueError) as error:
+        load_pipeline_config(write_config(config_text))
+
+    assert location in str(error.value)

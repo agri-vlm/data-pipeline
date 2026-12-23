@@ -11,5 +11,6 @@
 | `58a5574` feat(frontend): add source flow from file to schema | A new file is mapped to the label schema before ingestion |
 | `6912d12` refactor(frontend): name runs after the lld v10 stages | Run names match the blocks of the design board |
 | `77ebbf5` feat(frontend): start runs from selected data | No run starts until a person selects the data and the number of pairs |
+| `ed827ea` feat(frontend): center search and group menu by data and review | Service health shows on the dashboard only; batches and glossary sit under Data, blind audit under Review |
 
 Check: every screen renders at each commit in a script with a stubbed page; the final version was used in a browser at 1440 px and 420 px. All data are samples and the backend is unchanged.

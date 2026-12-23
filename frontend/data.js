@@ -115,6 +115,17 @@ const UNSEEN = [
   { term: 'downy mildew', n: 3, src: 'LabLeafVQA' }
 ];
 
+// `ms` is the time of the last answer. A check stops at SERVICE_TIMEOUT, so one silent service cannot hold up the page.
+const SERVICE_TIMEOUT = 3000;
+const SERVICES = [
+  { name: 'Pipeline API', state: 'HEALTHY', ms: 120 },
+  { name: 'Postgres', state: 'HEALTHY', ms: 38 },
+  { name: 'Inference cache', state: 'HEALTHY', ms: 6 },
+  { name: 'Kaggle GPU', state: 'HEALTHY', ms: 640 },
+  { name: 'LLM provider', state: 'DEGRADED', ms: 2400, note: '4% errors' },
+  { name: 'MLflow', state: 'DOWN', ms: SERVICE_TIMEOUT }
+];
+
 const GROUP = {
   id: 'grp_0412', split: 'TRAIN', method: 'hash + SSCD + reviewer',
   images: [

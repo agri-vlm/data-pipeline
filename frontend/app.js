@@ -19,9 +19,9 @@ const NAV = [
 const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel' };
 
 const STATE_TAG = {
-  PASS: 'ok', SUCCESS: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
-  PENDING: 'warn', HELD: 'warn', 'NEEDS REVIEW': 'warn', ESCALATE: 'warn', CONFLICT: 'warn', UNKNOWN: 'warn',
-  REJECTED: 'bad', FAILED: 'bad', FAIL: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
+  PASS: 'ok', SUCCESS: 'ok', HEALTHY: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
+  PENDING: 'warn', DEGRADED: 'warn', HELD: 'warn', 'NEEDS REVIEW': 'warn', ESCALATE: 'warn', CONFLICT: 'warn', UNKNOWN: 'warn',
+  REJECTED: 'bad', FAILED: 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
   QUEUED: 'mute', CANCELLED: 'mute', 'NOT RUN': 'mute', LOCKED: 'mute', UNSURE: 'mute', TRAIN: 'mute', VAL: 'mute', TEST: 'info', INGESTED: 'ok',
   'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', READY: 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
@@ -103,6 +103,13 @@ function renderSide(active, first) {
   if (here && first) side.scrollLeft = here.offsetLeft - 16;
 }
 
+// The worst service state stays in the top bar on every screen.
+function renderHealth() {
+  const n = (state) => SERVICES.filter((s) => s.state === state).length, down = n('DOWN'), slow = n('DEGRADED');
+  const text = [down && `${down} down`, slow && `${slow} degraded`].filter(Boolean).join(', ') || 'All healthy', intent = down ? 'bad' : slow ? 'warn' : 'ok';
+  document.getElementById('health').innerHTML = `<span class="t-${intent}"><i class="ph-fill ${STATE_ICON[intent]}"></i></span><span class="health-text">${text}</span>`;
+}
+
 // Redraws a part of the page without moving the reader: open sections stay open and focus stays put.
 function redraw(root, draw) {
   const open = new Set([...root.querySelectorAll('details[open] > summary')].map((el) => el.textContent));
@@ -120,6 +127,7 @@ function render() {
   const first = current !== r;
   current = r;
   renderSide(r, first);
+  renderHealth();
   const sep = '<i class="ph ph-caret-right" style="font-size:12px"></i>';
   const nav = NAV_PARENT[r] || r;
   const group = NAV.find((g) => g.items.some(([id]) => id === nav))?.title;

@@ -269,6 +269,13 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 /* Decision bar */
 .decide { position: sticky; bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 6px 20px var(--shadow); }
 
+/* Services */
+.health { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-left: 8px; padding: 0 10px; border: 0; border-radius: 6px; background: none; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.health:hover { background: var(--hover); }
+.health span { display: inline-flex; background: none; } .health i { font-size: 17px; }
+.services { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 8px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.services li { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; box-shadow: -1px -1px 0 var(--line); }
+.services li[data-s="DOWN"], .services li[data-s="DEGRADED"] { background: var(--surface-2); }
 
 /* Dashboard */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; }
@@ -422,6 +429,7 @@ summary + * { margin-top: 8px; }
 @media (max-width: 1240px) {
   .panes:has(.p-step) { display: grid; grid-template: minmax(0, 1fr) minmax(0, 32%) / minmax(0, 1fr); }
   .p-step { border-top: 1px solid var(--line); }
+  .services { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .eda-cols { grid-template-columns: minmax(0, 1fr); }
   .eda-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 }
@@ -429,6 +437,9 @@ summary + * { margin-top: 8px; }
   .shell { display: block; height: auto; }
   .bar-top { height: 48px; }
   .crumbs { display: none; }
+  .health-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .health { position: relative; }
+  .services { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .side { position: relative; flex-direction: row; gap: 4px; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .nav-group { flex-direction: row; gap: 4px; }
   .nav-i { white-space: nowrap; }

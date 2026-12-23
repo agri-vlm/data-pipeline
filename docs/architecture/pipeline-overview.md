@@ -81,8 +81,8 @@ Notes on the gates:
 
 ## Rules for every stage
 
-- **Configuration:** models, prompts, and thresholds live in `configs/default.yaml`. `src/app_config.py` locates the file today; typed validation through Pydantic models is planned once keys are populated.
-- **Caching:** model calls are cached so repeat runs reuse results. The canonical LLM cache key hashes the sample, image hash/bytes, provider/model revision, rendered prompt, generation options, glossary version, and rules version; a cache hit still records which run used it. Image embeddings and match results are cached separately in Silver.
+- **Configuration:** models, prompts, and thresholds live in `configs/default.yaml`. `src/app_config.py` locates the file. The `models` section maps each role to its model and settings; `src/main.py` validates it at startup and refuses to start on an invalid role. Typed validation of the other sections is planned once their keys are populated.
+- **Caching:** model calls are cached so repeat runs reuse results. The canonical LLM cache key hashes the sample, image hash/bytes, provider/model revision, rendered prompt, generation options, glossary version, and rules version; a cache hit still records which run used it. Today `src/inference/cache.py` keeps responses in memory for the life of the process; persistence and hit records are planned. Image embeddings and match results are cached separately in Silver.
 - **Tracing and observability (planned):** every call, cache hit, retry, review, and gate event is logged locally by `run_id`, `batch_id`, `pair_id`, and `call_id`. For MLflow export, `src/inference/factory.py` will capture call metadata while `src/validation/service.py` publishes sampled non-cached pair traces after `decide()` (5% of `PASS`, 100% of `REPAIR` and `HUMAN`, one run per batch). Git remains the source of truth for prompts.
 - **Run isolation:** each run writes its outputs to its own folder under `data/runs/<run_id>/`.
 
@@ -96,7 +96,7 @@ Status: proposed. The app currently runs locally with Uvicorn or a standalone Do
 |---|---|---|---|
 | FastAPI pipeline orchestrator | Local CPU (Docker Compose planned) | VPS | Stages share on-disk caches and exchange Parquet/JSONL files. |
 | Image models (SSCD, DINOv2-B, XFeat) | Local CPU on small samples | Cloud GPU (e.g. Kaggle GPU, internet off) | For offline GPU jobs, weights attach as datasets/models and `metrics.json` is logged back locally. |
-| LLM calls (generation, translation, judges, Jev) | Local machine calling provider APIs | VPS | Responses cached on disk; sampled traces go to MLflow (5% of `PASS`, 100% of `REPAIR`/`HUMAN`). |
+| LLM calls (generation, translation, judges, Jev) | Local machine calling provider APIs | VPS | Responses cached on disk (planned; in memory today); sampled traces go to MLflow (5% of `PASS`, 100% of `REPAIR`/`HUMAN`). |
 | Non-model data steps | Local CPU | — | Medallion Parquet layers queried with DuckDB; see [Ingestion](ingestion.md#data-layers-and-storage). |
 | Split ledger and review queue | Local PostgreSQL | Neon | Shared state across runs; see [Ingestion](ingestion.md#data-layers-and-storage). |
 | Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Switchable via `MLFLOW_TRACKING_URI` with no code change. |
@@ -131,14 +131,14 @@ Run records add `run_id`, `batch_id`, `q_vi`, `a_vi`, `mt_flags`, `attempt`, and
 
 ## Module layout (current scaffold)
 
-Status: scaffold. `src/main.py` loads the YAML config and serves `/health`; the modules below hold docstrings defining their planned responsibilities and are not yet implemented.
+Status: scaffold. `src/main.py` loads the YAML config and serves `/health`; `src/inference/` builds the model clients but has no provider adapter yet. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
 
 - `src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
 - `src/validation/service.py` — runs rule checks (`rules.py`), three judges, Jev (requiring a valid image and structured verdict), `decision.py`, single-pass repair, `gate.py`, and sampled MLflow trace export.
   - `src/validation/rules.py` — pure pair-level rule checks (`5.1`).
   - `src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.
   - `src/validation/gate.py` — batch-level gates (`7`), starting with completeness (`7.1`) and translation consistency (`7.3`).
-- `src/inference/` — `factory.py` builds provider adapters from `llm.py` and wraps each in `cache.py`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.
+- `src/inference/` — `factory.py` builds one client per configured role from the provider registry in `llm.py` and wraps it in `cache.py`; the lifespan stores the clients in `app.state.models`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.
 - `src/calibration/` — offline calibration (`service.py`, `metrics.py`; no HTTP router) reusing validation parsing and `decision.py` on `C1`/`C2` to compute `C3` and lock `C4` thresholds without leaking tuning data into the held-out check set.
 - `src/runs/` — endpoints to browse runs, rejected rows, and batch reports.
 

@@ -77,6 +77,7 @@ ACTIONS.as_start = () => {
   st.queued.push(d);
   UNSEEN.push(...terms);
   change({ did: 'added', on: d.name, from: '', to: 'Queued', why: `${fmt(m.unique.length)} images, ${fmt(m.pairs)} pairs` }, `${d.name} is in the queue`, () => {
+    if (d.run) { toast(`${d.run.id} uses ${d.name}`); return; }
     d.queued = false;
     st.queued.splice(st.queued.indexOf(d), 1);
     st.draft = d;

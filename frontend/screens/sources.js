@@ -27,13 +27,20 @@ function sourceProps(s) {
   const split = [0, 1, 2].map((i) => Math.round((sum(classes.map((c) => c.split[i])) / s.images) * 100)).join(' / ');
   return `${propList([['Pairs', fmt(s.pairs)], ['Labels', `${labels('crop')} crops, ${labels('disease')} diseases`], ['Split', split], ['License', s.license], ['Bad rows', `<span ${s.err > 3 ? 'class="urgent"' : ''}>${s.err}%</span>`]])}`;
 }
+// Sources wait in the queue until a person starts Image Verification.
+const waitingSources = () => addState().queued.filter((d) => !d.run);
+ACTIONS.src_run = () => {
+  const list = waitingSources(), n = sum(list.map((d) => mapFile(d).unique.length));
+  const run = startRun({ name: 'Image Verification', size: `${fmt(n)} images`, steps: imageSteps(n, list.map((d) => d.name).join(', ')) });
+  list.forEach((d) => { d.run = run; });
+};
 function queuedCard(d) {
-  const m = mapFile(d), count = (i) => new Set(m.classes.map((c) => c.value.split('.')[i]).filter((v) => v !== 'unknown' && v !== 'healthy')).size;
-  return square(d.name, `<span><b class="big">${fmt(m.unique.length)}</b> images</span>${propList([['Pairs', fmt(m.pairs)], ['Labels', `${count(0)} crops, ${count(1)} diseases`], ['Split', 'After ingestion'], ['License', d.license],
-    ['Bad rows', pct(SAMPLE_FILE.length - m.pairs, SAMPLE_FILE.length)]])}`, status('QUEUED'), `data-act="as_open" data-id="${d.name}"`);
+  const done = d.run?.state === 'SUCCESS', m = mapFile(d), count = (i) => new Set(m.classes.map((c) => c.value.split('.')[i]).filter((v) => v !== 'unknown' && v !== 'healthy')).size;
+  return square(d.name, `<span><b class="big">${fmt(m.unique.length)}</b> images</span>${propList([['Pairs', fmt(m.pairs)], ['Labels', `${count(0)} crops, ${count(1)} diseases`], ['Split', done ? '70 / 10 / 20' : 'After ingestion'], ['License', d.license],
+    ['Bad rows', pct(SAMPLE_FILE.length - m.pairs, SAMPLE_FILE.length)]])}`, status(done ? 'INGESTED' : d.run?.state || 'QUEUED'), `data-act="as_open" data-id="${d.name}"`);
 }
 function sourceList() {
-  return `${head('Sources', '', '<button class="btn primary" data-act="as_new"><i class="ph ph-plus"></i>Add source</button>')}
+  return `${head('Sources', '', `<div class="row"><button class="btn" data-act="src_run" ${waitingSources().length ? '' : 'disabled'}><i class="ph ph-play"></i>Run Image Verification</button><button class="btn primary" data-act="as_new"><i class="ph ph-plus"></i>Add source</button></div>`)}
     <div class="sqs roomy">${SOURCES.map((s) => square(s.name, `<span><b class="big">${fmt(s.images)}</b> images</span>${sourceProps(s)}`,
       status(s.status), `data-act="src_open" data-id="${s.name}"`)).join('')}${addState().queued.map(queuedCard).join('')}</div>`;
 }
@@ -57,6 +64,7 @@ SCREENS.sources = {
 // ================= Dry run =================
 function dryState() { return (S.dry ||= { src: 'ExpertLeafVQA', n: '50', cfg: 'configs/default.yaml', result: null, busy: false }); }
 // Pairs per step in run_1208b, in the order of DRY_STEPS.
+const COST_PER_PAIR = 0.0118;   // dollars, sample value
 const DRY_PREV = { id: 'run_1208b', n: 50, steps: [50, 44, 40, 7] };
 const DRY_STEPS = ['Translated', 'Passed by the judges', 'Passed by Jev', 'To repair'];
 ACTIONS.dry_src = (el) => { dryState().src = el.value; };
@@ -67,7 +75,7 @@ ACTIONS.dry_run = () => {
   d.busy = true;
   setTimeout(() => {
     const pass = (r) => Math.round(n * r);
-    d.result = { n, src: d.src, steps: [n, pass(0.9), pass(0.84), pass(0.1)], hit: 0.71, cost: +(n * 0.0118).toFixed(2), at: now() };
+    d.result = { n, src: d.src, steps: [n, pass(0.9), pass(0.84), pass(0.1)], hit: 0.71, cost: +(n * COST_PER_PAIR).toFixed(2), at: now() };
     d.busy = false;
     if (route() === 'dryrun') render();
   }, 900);

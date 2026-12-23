@@ -6,7 +6,15 @@ function reportState() { return (S.report ||= { sel: null, state: '', note: '', 
 const gatesMissing = () => GATES.map(gateView).filter((g) => RELEASE_GATES.includes(g.id) && g.state !== 'PASS');
 // A reviewer's decision wins; before that the gates decide.
 const batchState = () => reportState().state || (gatesMissing().length ? 'NEEDS REVIEW' : 'READY');
-ACTIONS.batch_open = (el) => { reportState().sel = el.dataset.id; go('report'); };
+// Only the sample batch has reached its gates; the others open on their run.
+const batchRuns = () => RUNS.filter((r) => r.batch);
+const newBatchButton = () => '<button class="btn primary" data-go="newbatch"><i class="ph ph-plus"></i>New batch</button>';
+ACTIONS.batch_open = (el) => {
+  const { id } = el.dataset;
+  if (id !== BATCH_ID) return ACTIONS.run_open({ dataset: { id: batchRuns().find((r) => r.batch === id).id } });
+  reportState().sel = id;
+  go('report');
+};
 ACTIONS.rp_note = (el) => { reportState().note = el.value; };
 function decideBatch(did, to, why = '') {
   const r = reportState();
@@ -20,10 +28,14 @@ ACTIONS.rp_release = () => decideBatch('released', 'RELEASED');
 
 const gatesPassed = () => progress(RELEASE_GATES.length - gatesMissing().length, RELEASE_GATES.length, 'required gates passed', '--s-pass');
 function batchList() {
-  return `${head('Batches')}
-    ${table(['Batch', 'State', 'Outcomes', 'Gates', ['Pairs', 'num']], `<tr data-act="batch_open" data-id="${BATCH_ID}">
-      <td><button class="linkbtn" data-act="batch_open" data-id="${BATCH_ID}">${BATCH_ID}</button></td>
-      <td>${status(batchState())}</td><td>${outcomeBar()}</td><td>${gatesPassed()}</td><td class="num"><b>${fmt(PAIRS_TOTAL)}</b></td></tr>`, { cls: 'batches' })}`;
+  const row = (run) => {
+    const gated = run.batch === BATCH_ID;
+    return `<tr data-act="batch_open" data-id="${run.batch}">
+      <td><button class="linkbtn" data-act="batch_open" data-id="${run.batch}">${run.batch}</button><div class="small muted">${run.id}</div></td>
+      <td>${status(gated ? batchState() : run.state)}</td><td>${gated ? outcomeBar() : runResult(run)}</td><td>${gated ? gatesPassed() : '<span class="muted">Not run</span>'}</td><td class="num"><b>${run.size.split(' ')[0]}</b></td></tr>`;
+  };
+  return `${head('Batches', '', newBatchButton())}
+    ${table(['Batch', 'State', 'Outcomes', 'Gates', ['Pairs', 'num']], batchRuns().map(row).join(''), { cls: 'batches' })}`;
 }
 function batchReport() {
   const r = reportState(), state = batchState(), missing = gatesMissing(), run = RUNS.find((x) => x.batch === r.sel);

@@ -21,13 +21,13 @@ function serviceStrip() {
 function overview() {
   const stat = (value, label, to) => `<a class="stat" href="#/${to}"><b>${value}</b><span>${label}</span></a>`;
   const body = `
-    ${head('Dashboard')}
+    ${head('Dashboard', '', newBatchButton())}
     ${serviceStrip()}
     <div class="stats">
       ${stat(sum(backlog().map((k) => k[1])), 'items to review', 'queue')}
       ${stat(fmt(sum(SOURCES.map((s) => s.images))), `images from ${SOURCES.length} sources`, 'sources')}
       ${stat(fmt(sum(SOURCES.map((s) => s.pairs))), 'English pairs', 'sources')}
-      ${stat(`${batchState() === 'RELEASED' ? 1 : 0} / 1`, 'batches released', 'report')}
+      ${stat(`${batchState() === 'RELEASED' ? 1 : 0} / ${batchRuns().length}`, 'batches released', 'report')}
     </div>
     <section><div class="head"><h2>Runs</h2><span class="small muted">Read ${READ.at}</span>${refreshButton('sm')}</div>${table(['Run', 'State', 'Input', 'Result', ['Open reviews', 'num'], 'Started'], runRows(), { cls: 'runs', id: 'runs-body' })}</section>
     ${edaSection(false)}

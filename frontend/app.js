@@ -16,7 +16,7 @@ const NAV = [
   { title: 'Release', items: [['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
-const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources' };
+const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources', newbatch: 'report' };
 
 const STATE_TAG = {
   PASS: 'ok', SUCCESS: 'ok', HEALTHY: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',

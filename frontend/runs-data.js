@@ -236,3 +236,46 @@ const RUNS = [
       { phase: 'Confirmation', actor: 'Lock', did: 'locked', ref: 'policy_v3', on: 'local', start: 5515, end: 5520, in: '1 combination', out: 'policy_v3 locked' }
     ], follow: [] }
 ];
+
+// ---------- runs a person starts ----------
+// The steps of a new run. Counts follow the rates of the sample runs, so every total adds up for any size.
+const share = (n, rate) => Math.round(n * rate);
+function inOrder(steps) {
+  let t = 0;
+  return steps.flatMap((group) => {
+    const start = t, set = [group].flat();
+    t += Math.max(...set.map((s) => s.time));
+    return set.map(({ time, ...s }) => ({ ...s, start, end: start + time }));
+  });
+}
+function pairSteps(n) {
+  const flagged = share(n, 0.027), noVerdict = share(n, 0.004), asked = share(n, 0.042), fix = share(n, 0.05), passed = n - flagged - noVerdict - asked - fix;
+  const m = n - flagged, failed = share(fix, 0.3), pairs = (k) => `${fmt(k)} pairs`, review = flagged + noVerdict + asked;
+  const vote = (actor, no, time) => ({ phase: 'Validation', actor, did: 'voted on', ref: pairs(m), on: 'LLM API', par: 'check', time: Math.max(2, m * time), in: pairs(m), out: `${fmt(m - share(m, no))} yes, ${fmt(share(m, no))} no` });
+  return inOrder([
+    { phase: 'Generation', actor: 'Pipeline', did: 'loaded', ref: `${fmt(n)} English pairs`, on: 'local', time: 12, in: 'Gold EN release', out: pairs(n) },
+    { phase: 'Generation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', time: Math.max(5, n), in: pairs(n), out: `${fmt(n)} translations` },
+    { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: pairs(n), on: 'local', time: 8, in: pairs(n), out: `${fmt(m)} clean, ${fmt(flagged)} flagged` },
+    [vote('Judge A', 0.048, 1), vote('Judge B', 0.065, 1.3), vote('Judge C', 0.054, 0.9)],
+    { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: pairs(m), on: 'LLM API', time: Math.max(3, m * 0.4), in: `${pairs(m)}, 3 votes each`, out: `${fmt(fix)} fixable, ${fmt(noVerdict + asked)} to review` },
+    { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: pairs(n), on: 'local', time: 2, in: pairs(n), out: `${fmt(passed)} passed, ${fmt(fix)} repair, ${fmt(review)} to review`, route: { rules: DECIDE, n: [flagged, noVerdict, asked, fix, 0, passed] } },
+    ...(fix ? [
+      { phase: 'Repair once', actor: 'Translator', did: 'translated again', ref: pairs(fix), on: 'LLM API', time: Math.max(3, fix * 2), in: `${pairs(fix)} with Jev’s notes`, out: `${fmt(fix)} new translations` },
+      { phase: 'Repair once', actor: 'Jev', did: 'reviewed again, after rules and judges,', ref: pairs(fix), on: 'LLM API', time: Math.max(3, fix * 3), in: `${fmt(fix)} new translations`, out: `${fmt(fix - failed)} clear, ${fmt(failed)} still failing` },
+      { phase: 'Repair once', actor: 'Decision', did: 'closed the batch with', ref: `${fmt(passed + fix - failed)} passed`, on: 'local', time: 2, in: pairs(fix), out: `${fmt(fix - failed)} passed, ${fmt(failed)} to review`, route: { rules: DECIDE, n: [0, 0, 0, 0, failed, fix - failed] } }
+    ] : [])
+  ]);
+}
+function imageSteps(n, sources) {
+  const copies = share(n, 0.16), similar = share(n, 0.13), pairs = share(n, 0.245), links = share(n, 0.04), unsure = share(n, 0.003), groups = share(links, 0.4);
+  const images = `${fmt(n)} images`, find = { phase: 'Find candidates', on: 'Kaggle', par: 'find', ref: images, in: images };
+  return inOrder([
+    { phase: 'Read', actor: 'Pipeline', did: 'read images from', ref: sources, on: 'local', time: 20, in: sources, out: images },
+    [{ ...find, actor: 'SSCD', did: 'searched for copies in', time: 60 + n * 0.004, out: `${fmt(copies)} candidate pairs` },
+      { ...find, actor: 'DINOv2', did: 'searched for similar images in', time: 80 + n * 0.005, out: `${fmt(similar)} candidate pairs` }],
+    { phase: 'Find candidates', actor: 'Linker', did: 'merged both lists into', ref: `${fmt(pairs)} pairs`, on: 'local', time: 5, in: `${fmt(copies)} + ${fmt(similar)} pairs`, out: `${fmt(pairs)} unique pairs` },
+    { phase: 'Match', actor: 'XFeat', did: 'compared leaf details in', ref: `${fmt(pairs)} pairs`, on: 'Kaggle', time: 80 + pairs * 0.13, chunks: 8, in: `${fmt(pairs)} pairs`, out: `${fmt(links)} links`, route: { rules: LINK, n: [pairs - links - unsure, unsure, 0, links] } },
+    { phase: 'Group and split', actor: 'Linker', did: 'put linked images into', ref: 'leaf groups', on: 'local', time: 10, in: `${fmt(links)} links`, out: `${fmt(groups)} groups` },
+    { phase: 'Group and split', actor: 'Ledger', did: 'assigned splits to', ref: 'whole groups', on: 'Neon', time: 4, in: `${fmt(groups)} groups`, out: `${fmt(groups)} groups with a split`, route: { rules: SPLIT, n: [0, groups] } }
+  ]);
+}

@@ -112,6 +112,17 @@ function replay(from) {
   requestAnimationFrame(frame);
 }
 
+// A run starts only when a person asks for it.
+function startRun(fields) {
+  const run = { id: `run_1210${String.fromCharCode(98 + RUNS.filter((r) => r.id.startsWith('run_1210')).length)}`, state: 'RUNNING', when: 'today', by: 'reviewer-02', startAt: now().slice(0, 5), head: 0, follow: [], ...fields };
+  RUNS.unshift(run);
+  record({ did: 'started', on: run.id, run: run.id, from: '', to: 'RUNNING', why: `${run.name}, ${run.size}` });
+  READ.at = run.startAt;
+  toast(`${run.id}: RUNNING`);
+  ACTIONS.run_open({ dataset: { id: run.id } });
+  return run;
+}
+
 ACTIONS.run_open = (el) => {
   Object.assign(runsState(), { sel: el.dataset.id, cursor: null, playing: false });
   go('dashboard');

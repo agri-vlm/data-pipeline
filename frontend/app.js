@@ -2,7 +2,8 @@
 // Screens live in screens/ and register into SCREENS, ACTIONS and KEYS.
 
 // A screen with `panes` lays out its own panes; the others are placed in a single one.
-const SCREENS = {};   // route -> { title, parent, panes?, render(), mount?(), unmount?() }
+// A screen that lists runs, batches or groups starts on the list: opened() names the one on screen, close() goes back.
+const SCREENS = {};   // route -> { title, parent, panes?, render(), mount?(), unmount?(), opened?(), close?() }
 const ACTIONS = {};   // data-act name -> handler(el, event)
 const KEYS = {};      // route -> { key: handler }
 const S = {};         // per-screen UI state, kept across navigation
@@ -10,20 +11,20 @@ const S = {};         // per-screen UI state, kept across navigation
 // A count may be a function so the sidebar follows the sample data as it changes.
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four', () => (RUNS.some((r) => r.state === 'RUNNING') ? 'run' : '')]] },
-  { title: 'Data', items: [['sources', 'Sources', 'ph-database', '3'], ['dryrun', 'Dry run', 'ph-flask']] },
+  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => SOURCES.length], ['dryrun', 'Dry run', 'ph-flask']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => QUEUE.length], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack']] },
-  { title: 'Release', items: [['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()], ['report', 'Batch report', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] }
+  { title: 'Release', items: [['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
 const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel' };
 
 const STATE_TAG = {
-  PASS: 'ok', SUCCESS: 'ok', UP: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
-  PENDING: 'warn', DEGRADED: 'warn', HELD: 'warn', 'NEEDS REVIEW': 'warn', ESCALATE: 'warn', CONFLICT: 'warn', UNKNOWN: 'warn',
-  REJECTED: 'bad', FAILED: 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
+  PASS: 'ok', SUCCESS: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
+  PENDING: 'warn', HELD: 'warn', 'NEEDS REVIEW': 'warn', ESCALATE: 'warn', CONFLICT: 'warn', UNKNOWN: 'warn',
+  REJECTED: 'bad', FAILED: 'bad', FAIL: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
   QUEUED: 'mute', CANCELLED: 'mute', 'NOT RUN': 'mute', LOCKED: 'mute', UNSURE: 'mute', TRAIN: 'mute', VAL: 'mute', TEST: 'info', INGESTED: 'ok',
-  'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
+  'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', READY: 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
 };
 const STATE_ICON = { ok: 'ph-check-circle', info: 'ph-info', warn: 'ph-warning', bad: 'ph-x-circle', gold: 'ph-wrench', mute: 'ph-circle' };
 const KIND_ICON = { link_pair: 'ph-link', quarantine: 'ph-lock-simple', qa_validation: 'ph-translate', label_conflict: 'ph-tag', leakage_audit: 'ph-eye-slash', relabel: 'ph-pencil-simple-line', unknown: 'ph-question', human_flag: 'ph-flag' };
@@ -36,11 +37,17 @@ function tag(state, icon = true) {
   const intent = STATE_TAG[state] || 'mute';
   return `<span class="tag t-${intent}">${icon ? `<i class="ph-fill ${STATE_ICON[intent]}"></i>` : ''}${esc(state)}</span>`;
 }
-function kind(k) { return `<span class="kind"><i class="ph ${KIND_ICON[k] || 'ph-dot'}"></i>${esc(k)}</span>`; }
+// A state in a table or a header: a large word, with colour on the icon.
+function status(state) {
+  const intent = STATE_TAG[state] || 'mute', word = state === 'OK' ? 'OK' : state === 'EMPTY Q/A' ? 'Empty Q/A' : state.charAt(0) + state.slice(1).toLowerCase();
+  return `<span class="state t-${intent}">${state === 'RUNNING' ? stIcon('run') : `<i class="ph-fill ${STATE_ICON[intent]}"></i>`}${esc(word)}</span>`;
+}
+const kindName = (k) => (REVIEW_LABEL[k] ? REVIEW_LABEL[k].replace(/s$/, '') : k.replaceAll('_', ' '));
+function kind(k) { return `<span class="kind"><i class="ph ${KIND_ICON[k] || 'ph-dot'}"></i>${esc(kindName(k))}</span>`; }
 // An id reads like a Roam page link: icon plus text, no brackets.
 function ref(id, go, icon) {
   const ic = icon || (id.startsWith('pair') ? 'ph-chat-text' : id.startsWith('grp') ? 'ph-stack' : id.startsWith('run') ? 'ph-flow-arrow' : 'ph-image');
-  return `<button class="ref" ${go ? `data-go="${go}"` : ''}><i class="ph ${ic}"></i>${esc(id)}</button>`;
+  return `<button class="ref" ${id.startsWith('grp') ? `data-act="group_open" data-id="${esc(id)}"` : go ? `data-go="${go}"` : ''}><i class="ph ${ic}"></i>${esc(id)}</button>`;
 }
 // Grey stand-in for a leaf photo; only the match points carry colour.
 function leaf(size = 160, opts = {}) {
@@ -72,12 +79,20 @@ function toast(msg, undo) {
   setTimeout(() => el.remove(), 5000);
 }
 
+// Every change goes through record(). Entries are only ever added.
+function record(entry) { ACTIVITY.unshift({ day: 'This session', t: now(), by: 'reviewer-02', from: '', why: '', ...entry, seq: ACTIVITY.length + 1 }); }
+function change(entry, msg, undo) {
+  record(entry);
+  const { seq } = ACTIVITY[0];
+  toast(msg, undo && (() => { undo(); record({ ...entry, did: 'reverted', from: entry.to, to: entry.from, why: `Undoes entry ${seq}.` }); }));
+}
+
 // ---------- router ----------
 let current = null;
 function route() { const r = location.hash.replace(/^#\/?/, '').split('?')[0]; return SCREENS[r] ? r : 'dashboard'; }
 function go(r) { location.hash = '#/' + r; }
 
-function renderSide(active) {
+function renderSide(active, first) {
   const nav = NAV_PARENT[active] || active;
   const groups = NAV.map((g) => `<div class="nav-group">${g.title ? `<div class="nav-title">${g.title}</div>` : ''}${g.items.map(([id, label, icon, count]) => { const n = typeof count === 'function' ? count() : count; return `<a class="nav-i" href="#/${id}" ${id === nav ? 'aria-current="page"' : ''}><i class="ph ${icon}"></i>${label}${n === 'run' ? '<span class="dot" title="Running"></span>' : n ? `<span class="n">${n}</span>` : ''}</a>`; }).join('')}</div>`).join('');
   document.getElementById('side').innerHTML = `
@@ -85,7 +100,17 @@ function renderSide(active) {
     <div class="side-foot"><i class="ph ph-user-circle"></i>reviewer-02</div>`;
   // On a narrow window the sidebar is one scrolling row; keep the open screen in sight.
   const side = document.getElementById('side'), here = side.querySelector('[aria-current]');
-  if (here) side.scrollLeft = here.offsetLeft - 16;
+  if (here && first) side.scrollLeft = here.offsetLeft - 16;
+}
+
+// Redraws a part of the page without moving the reader: open sections stay open and focus stays put.
+function redraw(root, draw) {
+  const open = new Set([...root.querySelectorAll('details[open] > summary')].map((el) => el.textContent));
+  const active = root.contains(document.activeElement) ? document.activeElement : null;
+  const same = active && [...active.attributes].filter((a) => /^data-(act|go|change|input|id|key|kind|step|fork|v)$/.test(a.name)).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  draw();
+  root.querySelectorAll('details > summary').forEach((el) => { if (open.has(el.textContent)) el.parentElement.open = true; });
+  if (same && !root.contains(document.activeElement)) root.querySelector(same)?.focus({ preventScroll: true });
 }
 
 function render() {
@@ -94,21 +119,25 @@ function render() {
   if (current && current !== r && SCREENS[current]?.unmount) SCREENS[current].unmount();
   const first = current !== r;
   current = r;
-  renderSide(r);
-  // Crumbs read as the flow: batch, then the role's step, then the screen.
+  renderSide(r, first);
   const sep = '<i class="ph ph-caret-right" style="font-size:12px"></i>';
   const nav = NAV_PARENT[r] || r;
   const group = NAV.find((g) => g.items.some(([id]) => id === nav))?.title;
-  const trail = ['<span>batch_2026-12</span>', group && `<span>${group}</span>`, screen.parent && `<a href="#/${screen.parent[0]}">${screen.parent[1]}</a>`].filter(Boolean);
-  document.getElementById('crumbs').innerHTML = trail.join(sep) + sep + `<b>${esc(screen.title)}</b>`;
+  const opened = screen.opened?.();
+  const trail = [group && `<span>${group}</span>`, screen.parent && `<a href="#/${screen.parent[0]}">${screen.parent[1]}</a>`,
+    opened && `<button class="linkbtn" data-act="close">${esc(screen.title)}</button>`, `<b>${esc(opened || screen.title)}</b>`].filter(Boolean);
+  document.getElementById('crumbs').innerHTML = trail.join(sep);
   const page = document.getElementById('page');
   // A pane keeps its scroll position only while it shows the same thing.
   const paneScrolls = () => [...page.querySelectorAll('.pane')].map((el) => [el.getAttribute('aria-label'), el.querySelector('.pane-scroll')]);
   const scrolled = new Map(paneScrolls().map(([label, el]) => [label, el.scrollTop]));
-  page.innerHTML = screen.panes ? screen.render() : pane(screen.title, screen.render());
+  const draw = () => {
+    page.innerHTML = screen.panes ? screen.render() : pane(screen.title, screen.render());
+    if (screen.mount) screen.mount(page, first);
+  };
+  if (first) draw(); else redraw(page, draw);
   if (!first) paneScrolls().forEach(([label, el]) => { el.scrollTop = scrolled.get(label) || 0; });
   if (first) { document.title = screen.title + ' · review console'; }
-  if (screen.mount) screen.mount(page, first);
 }
 
 // ---------- events ----------
@@ -128,7 +157,11 @@ systemDark.addEventListener('change', () => { applyTheme(); paintTheme(); });
 paintTheme();
 document.getElementById('back').addEventListener('click', () => history.back());
 document.getElementById('forward').addEventListener('click', () => history.forward());
+ACTIONS.close = () => SCREENS[route()].close();
 document.addEventListener('click', (e) => {
+  // A click in the menu always starts at the list, also when the screen is already open.
+  const menu = e.target.closest('.nav-i')?.hash.slice(2);
+  if (menu) { SCREENS[menu].close?.(); if (menu === route()) render(); return; }
   const g = e.target.closest('[data-go]');
   if (g) { e.preventDefault(); go(g.dataset.go); return; }
   const a = e.target.closest('[data-act]');
@@ -166,11 +199,12 @@ document.getElementById('find').addEventListener('keydown', (e) => {
   const hitQ = QUEUE.find((x) => x.id.toLowerCase().includes(q));
   const hitR = RELABEL.find((x) => x.id === q);
   if (q.startsWith('run')) { if (RUNS.some((r) => r.id === q)) runsState().sel = q; go('dashboard'); }
-  else if (q.startsWith('grp')) go('group');
+  else if (q.startsWith('grp')) { SCREENS.group.close(); if (q === GROUP.id) S.group = q; go('group'); }
   else if (hitR) { relabelState().sel = hitR.id; go('relabel'); }
   else if (hitQ) go(hitQ.kind);
   else toast(`No match for “${e.target.value}”`);
   e.target.value = '';
   e.target.blur();
+  render();   // the match can be on the screen that is already open
 });
 window.addEventListener('hashchange', render);

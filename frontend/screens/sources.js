@@ -1,59 +1,68 @@
-// ================= Sources + row preview =================
-function srcState() { return (S.src ||= { sel: 'ExpertLeafVQA', flag: '' }); }
-ACTIONS.src_sel = (el) => { srcState().sel = el.dataset.id; };
+// ================= Sources: the list, then sample rows of one source =================
+// `sel` is the source on screen; null shows the list.
+function srcState() { return (S.src ||= { sel: null, flag: '' }); }
+ACTIONS.src_open = (el) => { Object.assign(srcState(), { sel: el.dataset.id, flag: '' }); };
 ACTIONS.src_flag = (el) => { srcState().flag = el.dataset.id; };
 ACTIONS.src_send = (el) => {
   const r = SOURCE_ROWS.find((x) => x.row === +el.dataset.id), sel = srcState().sel, id = `row_${r.row}`;
   const [crop, disease] = r.label.split(' · ');
-  const q = r.flag === 'EMPTY Q/A' ? { p: 'P2', kind: 'qa_validation', id, why: `EMPTY Q/A · ${sel} row ${r.row}`, run: 'run_1210b', age: 0 } : null;
+  const q = r.flag === 'EMPTY Q/A' ? { p: 'P2', kind: 'qa_validation', id, why: `No question or answer in ${sel}, row ${r.row}`, run: 'run_1210b', age: 0 } : null;
   const rl = r.flag !== 'EMPTY Q/A' ? { id, why: r.flag === 'CONFLICT' ? 'label_conflict' : 'unknown', from: `${sel} row ${r.row}: ${r.raw}`,
     current: { crop, disease, capture_setting: 'unknown', acquisition: '', group_key: 'none', license: SOURCES.find((s) => s.name === sel).license },
     sources: [[sel, r.label]], suggest: null } : null;
   if (q) QUEUE.push(q);
   if (rl) RELABEL.push(rl);
   r.sent = true;
-  toast(`Row ${r.row} sent to ${q ? 'queue' : 'relabel'}`, () => {
+  change({ did: 'sent to review', on: id, run: 'run_1210b', from: r.flag, to: q ? 'Queue' : 'Relabel', why: `${sel}: ${r.raw}` }, `Row ${r.row} sent to ${q ? 'queue' : 'relabel'}`, () => {
     if (q) QUEUE.splice(QUEUE.indexOf(q), 1);
     if (rl) RELABEL.splice(RELABEL.indexOf(rl), 1);
     r.sent = false;
   });
 };
 
+const propList = (rows) => `<dl class="props">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+function sourceProps(s) {
+  const classes = classStats(s.name);
+  const labels = (key) => new Set(classes.map((c) => c[key]).filter((v) => v !== 'unknown' && v !== 'healthy')).size;
+  const split = [0, 1, 2].map((i) => Math.round((sum(classes.map((c) => c.split[i])) / s.images) * 100)).join(' / ');
+  return `${propList([['Pairs', fmt(s.pairs)], ['Labels', `${labels('crop')} crops, ${labels('disease')} diseases`], ['Split', split], ['License', s.license], ['Bad rows', `<span ${s.err > 3 ? 'class="urgent"' : ''}>${s.err}%</span>`]])}`;
+}
+function sourceList() {
+  return `${head('Sources')}
+    <div class="sqs roomy">${SOURCES.map((s) => square(s.name, `<span><b class="big">${fmt(s.images)}</b> images</span>${sourceProps(s)}`,
+      status(s.status), `data-act="src_open" data-id="${s.name}"`)).join('')}</div>`;
+}
+function sourceRows(s) {
+  const st = srcState(), rows = SOURCE_ROWS.filter((r) => !st.flag || r.flag === st.flag);
+  const action = (r) => (r.sent ? 'Sent' : r.flag ? `<button class="btn sm" data-act="src_send" data-id="${r.row}">Send to review</button>` : '');
+  return `${backTo('Sources')}
+    ${head(s.name, `${s.license}, sample rows`)}
+    ${hero(status(s.status), `<span class="res figs"><span><b>${fmt(s.images)}</b> images</span><span><b>${fmt(s.pairs)}</b> pairs</span><span><b>${s.err}%</b> bad rows</span></span>`, '')}
+    <div class="chips">${['', 'UNKNOWN', 'CONFLICT', 'EMPTY Q/A'].map((f) => `<button class="chip" data-act="src_flag" data-id="${f}" aria-pressed="${st.flag === f}">${f ? f.charAt(0) + f.slice(1).toLowerCase().replace('q/a', 'Q/A') : 'All'}<span class="n">${SOURCE_ROWS.filter((r) => !f || r.flag === f).length}</span></button>`).join('')}</div>
+    ${table([['Row', 'num'], 'State', 'Source text', 'Question', 'Label', ['<span class="sr">Actions</span>', 'act']], rows.map((r) => `<tr><td class="num">${r.row}</td><td>${status(r.flag || 'OK')}</td>
+      <td>${esc(r.raw)}</td><td>${r.q ? esc(r.q) : '<span class="muted">Empty</span>'}</td><td>${esc(r.label)}</td><td class="num">${action(r)}</td></tr>`).join(''), { cls: 'fixed rows' })}`;
+}
 SCREENS.sources = {
   title: 'Sources',
-  render() {
-    const st = srcState();
-    const flags = ['', 'UNKNOWN', 'CONFLICT', 'EMPTY Q/A'];
-    const rows = SOURCE_ROWS.filter((r) => !st.flag || r.flag === st.flag);
-    return `
-      ${head('Sources', '', '<button class="btn" data-go="dryrun"><i class="ph ph-flask"></i>Dry run</button>')}
-      <div class="sqs">${SOURCES.map((s) => square(s.name, `
-        <dl class="props"><dt>images</dt><dd>${fmt(s.images)}</dd><dt>pairs</dt><dd>${fmt(s.pairs)}</dd><dt>crops</dt><dd>${s.crops}</dd><dt>diseases</dt><dd>${s.diseases}</dd>
-        <dt>split</dt><dd>${s.split.join(' / ')}</dd><dt>license</dt><dd>${s.license}</dd></dl>`,
-        `<span>${s.status.toLowerCase()}</span><span class="spacer"></span><span ${s.err > 3 ? 'style="color:var(--bad)"' : ''}>${s.err}% bad rows</span>`,
-        `data-act="src_sel" data-id="${s.name}" aria-pressed="${s.name === st.sel}"`)).join('')}</div>
-      ${card(`Rows · ${st.sel}`, `
-        <div class="card-b" style="border-bottom:1px solid var(--line)"><div class="chips">${flags.map((f) => `<button class="chip" data-act="src_flag" data-id="${f}" aria-pressed="${st.flag === f}">${f || 'All'}<span class="n">${SOURCE_ROWS.filter((r) => !f || r.flag === f).length}</span></button>`).join('')}</div></div>
-        <div class="tbl-wrap"><table class="t"><thead><tr><th class="num">Row</th><th>Raw</th><th>Question</th><th>Label</th><th>Flag</th><th></th></tr></thead><tbody>
-        ${rows.map((r) => `<tr><td class="num muted">${r.row}</td><td>${esc(r.raw)}</td><td>${r.q ? esc(r.q) : '<span class="muted">(empty)</span>'}</td><td>${esc(r.label)}</td><td>${r.flag ? tag(r.flag) : ''}</td>
-          <td class="num">${r.sent ? tag('QUEUED') : r.flag ? `<button class="btn sm" data-act="src_send" data-id="${r.row}"><i class="ph ph-paper-plane-tilt"></i>Send to review</button>` : ''}</td></tr>`).join('')}
-        </tbody></table></div>`, '<span class="small muted">sample rows</span>', false)}`;
-  }
+  render() { const s = SOURCES.find((x) => x.name === srcState().sel); return s ? sourceRows(s) : sourceList(); },
+  opened: () => srcState().sel,
+  close() { srcState().sel = null; }
 };
 
 // ================= Dry run =================
-function dryState() { return (S.dry ||= { src: 'ExpertLeafVQA', n: '50', cfg: 'configs/default.yaml', result: null, cmp: false, busy: false }); }
-const DRY_PREV = { n: 50, steps: [44, 41, 40, 3], hit: 0.58, cost: 0.61 };
+function dryState() { return (S.dry ||= { src: 'ExpertLeafVQA', n: '50', cfg: 'configs/default.yaml', result: null, busy: false }); }
+// Pairs per step in run_1208b, in the order of DRY_STEPS.
+const DRY_PREV = { id: 'run_1208b', n: 50, steps: [50, 44, 40, 7] };
+const DRY_STEPS = ['Translated', 'Passed by the judges', 'Passed by Jev', 'To repair'];
 ACTIONS.dry_src = (el) => { dryState().src = el.value; };
 ACTIONS.dry_cfg = (el) => { dryState().cfg = el.value; };
 ACTIONS.dry_n = (el) => { dryState().n = el.value; };
-ACTIONS.dry_cmp = () => { dryState().cmp = !dryState().cmp; };
 ACTIONS.dry_run = () => {
   const d = dryState(), n = +d.n;
   d.busy = true;
   setTimeout(() => {
     const pass = (r) => Math.round(n * r);
-    d.result = { n, src: d.src, steps: [pass(0.9), pass(0.84), pass(0.82), pass(0.06)], hit: 0.71, cost: +(n * 0.0118).toFixed(2), at: now() };
+    d.result = { n, src: d.src, steps: [n, pass(0.9), pass(0.84), pass(0.1)], hit: 0.71, cost: +(n * 0.0118).toFixed(2), at: now() };
     d.busy = false;
     if (route() === 'dryrun') render();
   }, 900);
@@ -64,29 +73,25 @@ SCREENS.dryrun = {
   render() {
     const d = dryState(), n = Number(d.n);
     const bad = !Number.isInteger(n) || n < 1 || n > 500;
-    const r = d.result;
-    const names = ['Translate EN → VI', 'Judge (3 models)', 'Jev (terms)', 'Needs REPAIR'];
-    const delta = (v, prev) => { const x = v - prev; return `<span class="small ${x > 0 ? '' : 'muted'}">${x > 0 ? '+' : ''}${x}</span>`; };
+    const r = d.result, none = '<span class="muted">–</span>';
+    // Points between two pass rates, because the sample sizes can differ.
+    const points = (i) => { const x = Math.round((r.steps[i] / r.n - DRY_PREV.steps[i] / DRY_PREV.n) * 100); return `${x > 0 ? '+' : ''}${x} points`; };
+    const stat = (value, label) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`;
     return `
-      ${head('Dry run', 'Generation + Validation on a sample · cached')}
+      ${head('Dry run', 'A test of translation and validation on a small sample')}
       <div class="cols">
-        <div class="narrow">${card('Config', `
+        <div class="narrow">${card('Settings', `
           <form data-submit="dry_run" style="display:flex;flex-direction:column;gap:12px">
             <label class="field">Source<select class="input" data-change="dry_src">${SOURCES.map((s) => opt(s.name, d.src)).join('')}</select></label>
-            <label class="field">Samples <span class="muted">(1–500)</span><input class="input" type="number" min="1" max="500" value="${esc(d.n)}" data-input="dry_n" data-live aria-invalid="${bad}">${bad ? '<span class="small" style="color:var(--bad)">Whole number, 1–500</span>' : ''}</label>
+            <label class="field">Pairs<input class="input" type="number" min="1" max="500" value="${esc(d.n)}" data-input="dry_n" data-live aria-invalid="${bad}"><span class="${bad ? 'msg' : 'hint'}">A whole number from 1 to 500</span></label>
             <label class="field">Config<select class="input" data-change="dry_cfg">${['configs/default.yaml', 'configs/default.yaml + prompt v4'].map((c) => opt(c, d.cfg)).join('')}</select></label>
-            <div class="row"><button class="btn primary" ${bad || d.busy ? 'disabled' : ''}>${d.busy ? '<span class="st run"></span>Running' : '<i class="ph ph-play"></i>Run'}</button>
-            <button type="button" class="btn" data-act="dry_cmp" aria-pressed="${d.cmp}" ${r ? '' : 'disabled'}><i class="ph ph-git-diff"></i>Compare</button></div>
+            <div><button class="btn primary steady" ${bad || d.busy ? 'disabled' : ''}>${d.busy ? '<span class="st run"></span>Running' : '<i class="ph ph-play"></i>Run'}</button></div>
           </form>`)}</div>
-        <div class="wide">${r ? `
-          <div class="grid g3">
-            <div class="tile"><div class="lbl">PASS after Jev</div><div class="v">${r.steps[2]} / ${r.n}</div><div class="small muted">${pct(r.steps[2], r.n)}</div></div>
-            <div class="tile"><div class="lbl">Cache hit</div><div class="v">${pct(r.hit, 1, 0)}</div><div class="small muted">${d.cmp ? `prev ${pct(DRY_PREV.hit, 1, 0)}` : 'local disk'}</div></div>
-            <div class="tile"><div class="lbl">Est. cost</div><div class="v">$${r.cost}</div><div class="small muted">${d.cmp ? `prev $${DRY_PREV.cost} / ${DRY_PREV.n}` : `≈ $${((r.cost / r.n) * 1000).toFixed(1)} per 1k`}</div></div>
-          </div>
-          ${card(`Steps · ${esc(r.src)} · ${r.at}`, `<table class="t"><thead><tr><th>Step</th><th class="num">Pass</th><th class="num">Rate</th>${d.cmp ? '<th class="num">vs run_1208b</th>' : ''}</tr></thead><tbody>
-            ${names.map((nm, i) => `<tr><td>${nm}</td><td class="num">${r.steps[i]} / ${r.n}</td><td class="num">${pct(r.steps[i], r.n)}</td>${d.cmp ? `<td class="num">${delta(r.steps[i], DRY_PREV.steps[i])}</td>` : ''}</tr>`).join('')}
-          </tbody></table>`, '', false)}` : '<div class="card card-b" style="text-align:center;padding:48px 16px"><i class="ph ph-flask" style="font-size:32px;color:var(--faint)"></i><p class="muted">No results yet.</p></div>'}
+        <div class="wide">
+          <div class="stats three">${stat(r ? `${r.steps[2]} / ${r.n}` : '–', 'pairs passed')}${stat(r ? pct(r.hit, 1, 0) : '–', 'calls from the cache')}${stat(r ? `$${r.cost}` : '–', 'estimated cost')}</div>
+          <section><h2>Steps</h2>${table(['Step', ['Pairs', 'num'], ['Rate', 'num'], [`Change from ${DRY_PREV.id}`, 'num']], DRY_STEPS.map((name, i) => `<tr><td>${name}</td>
+            <td class="num">${r ? `<b>${r.steps[i]}</b>` : none}</td><td class="num">${r ? pct(r.steps[i], r.n, 0) : none}</td><td class="num">${r ? points(i) : none}</td></tr>`).join(''))}</section>
+          <p class="sub">${r ? `${esc(r.src)}, ${r.at}` : 'No results'}</p>
         </div>
       </div>`;
   }

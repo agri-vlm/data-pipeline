@@ -1,8 +1,10 @@
 // ================= Dashboard: the whole project. A run or a batch shows only after the reader opens it =================
+// Rows follow the order of the pipeline; runs of one stage stay newest first.
+const STAGES = ['Image Verification', 'Calibration', 'Dry run', 'Translation', 'Validation'];
 function runRows() {
-  return RUNS.map((r) => `<tr data-act="run_open" data-id="${r.id}">
+  return [...RUNS].sort((a, b) => STAGES.indexOf(a.name) - STAGES.indexOf(b.name)).map((r) => `<tr data-act="run_open" data-id="${r.id}">
     <td><button class="linkbtn" data-act="run_open" data-id="${r.id}">${esc(r.name)}</button><div class="small muted">${r.id}</div></td>
-    <td>${status(r.state)}</td><td>${figures(r.size)}</td><td>${runResult(r)}</td><td class="num"><b>${openReview(r).length}</b></td><td class="muted">${esc(r.when)}, ${r.startAt}</td></tr>`).join('');
+    <td>${status(r.state)}</td><td>${figures(r.size)}${r.batch ? `<div class="small muted">${r.batch}</div>` : ''}</td><td>${runResult(r)}</td><td class="num"><b>${openReview(r).length}</b></td><td class="muted">${esc(r.when)}, ${r.startAt}</td></tr>`).join('');
 }
 // The last known state shows at once; a check updates each service when that service answers.
 const HEALTH = { at: '14:28', waiting: new Set() };

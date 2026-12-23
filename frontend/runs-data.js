@@ -1,7 +1,7 @@
 // Sample runs. A run is a list of steps on one clock, in seconds from its start; every state on
 // screen is derived from that clock (screens/runs.js). Step order follows
 // docs/architecture/pipeline-overview.md, and runs carry the stage names of LLD v10: Image Verification, Calibration,
-// Generation, Validation, Batch Gate. Numbers are samples, not pipeline output.
+// Translation, Validation, Batch Gate. A batch has one Translation run, then one Validation run. Numbers are samples, not pipeline output.
 //
 // step: actor + did (+ ref) read as one sentence.
 //   par     steps sharing a value ran in parallel
@@ -42,7 +42,7 @@ const hueOf = (step) => HUE[step.actor] || 'blue';
 const VOTES = 'One of three models. Each model votes alone. Jev uses the votes.';
 const ROLE = {
   Pipeline: 'Reads the input.',
-  Translator: 'Translates each pair with the glossary. Repairs a pair one time only.',
+  Translator: 'Translates each pair with the glossary. In validation, repairs a pair one time only.',
   Rules: 'Finds wrong labels, changed numbers, English words and wrong answer types.',
   'Judge A': VOTES, 'Judge B': VOTES, 'Judge C': VOTES,
   Jev: 'Reads the image, the text, the rule flags and the votes. Then gives a verdict.',
@@ -82,7 +82,7 @@ const CALLS = {
 // The version prefix is real: backend/src/main.py mounts every feature router under it.
 const API = '/api/v1';
 // Calibration is offline and has no route.
-const START_PATH = { 'Image Verification': '/ingestion/runs', 'Generation and Validation': '/generation/runs', 'Dry run': '/generation/runs?limit=50' };
+const START_PATH = { 'Image Verification': '/ingestion/runs', Translation: '/generation/runs', Validation: '/validation/runs', 'Dry run': '/generation/runs?limit=50' };
 const endpoints = (run) => [
   ...(START_PATH[run.name] ? [['POST', `${API}${START_PATH[run.name]}`, 'Start this kind of run']] : []),
   ['GET', `${API}/runs/${run.id}`, 'Steps, times and counts on this screen'],
@@ -127,94 +127,103 @@ const RUNS = [
         6: ['wait', 'Waits for the reviewer'] } }
     ] },
 
-  { id: 'run_1209a', batch: 'batch_2026-12', size: '812 pairs', name: 'Generation and Validation', state: 'SUCCESS', when: 'yesterday', by: 'reviewer-01', startAt: '09:10', head: 2442,
+  { id: 'run_1209b', batch: 'batch_2026-12', size: '812 pairs', name: 'Validation', state: 'SUCCESS', when: 'yesterday', by: 'Pipeline', startAt: '09:24', head: 1594,
     steps: [
-      { phase: 'Generation', actor: 'Pipeline', did: 'loaded', ref: '812 English pairs', on: 'local', start: 0, end: 12,
-        in: 'Gold EN release', out: '812 pairs' },
-      { phase: 'Generation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 12, end: 852,
-        in: '812 pairs', out: '812 translations', cached: '503 of 812' },
-      { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '812 pairs', on: 'local', start: 852, end: 860,
+      { phase: 'Read', actor: 'Pipeline', did: 'loaded', ref: '812 translations', on: 'local', start: 0, end: 4,
+        in: 'Translation run', out: '812 pairs' },
+      { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '812 pairs', on: 'local', start: 4, end: 12,
         in: '812 pairs', out: '790 clean, 22 flagged' },
-      { phase: 'Validation', actor: 'Judge A', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1700,
+      { phase: 'Validation', actor: 'Judge A', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 12, end: 852,
         in: '790 pairs', out: '752 yes, 38 no' },
-      { phase: 'Validation', actor: 'Judge B', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1880,
+      { phase: 'Validation', actor: 'Judge B', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 12, end: 1032,
         in: '790 pairs', out: '739 yes, 51 no' },
-      { phase: 'Validation', actor: 'Judge C', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1620,
+      { phase: 'Validation', actor: 'Judge C', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 12, end: 772,
         in: '790 pairs', out: '747 yes, 43 no' },
-      { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: '790 pairs', on: 'LLM API', start: 1880, end: 2200,
+      { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: '790 pairs', on: 'LLM API', start: 1032, end: 1352,
         in: '790 pairs, 3 votes each', out: '41 fixable, 37 to review' },
-      { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: '812 pairs', on: 'local', start: 2200, end: 2202,
+      { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: '812 pairs', on: 'local', start: 1352, end: 1354,
         in: '812 pairs', out: '712 passed, 41 repair, 59 to review', route: { rules: DECIDE, n: [22, 3, 34, 41, 0, 712] } },
-      { phase: 'Repair once', actor: 'Translator', did: 'translated again', ref: '41 pairs', on: 'LLM API', start: 2202, end: 2300,
+      { phase: 'Repair once', actor: 'Translator', did: 'translated again', ref: '41 pairs', on: 'LLM API', start: 1354, end: 1452,
         in: '41 pairs with Jev’s notes', out: '41 new translations' },
-      { phase: 'Repair once', actor: 'Jev', did: 'reviewed again, after rules and judges,', ref: '41 pairs', on: 'LLM API', start: 2300, end: 2440,
+      { phase: 'Repair once', actor: 'Jev', did: 'reviewed again, after rules and judges,', ref: '41 pairs', on: 'LLM API', start: 1452, end: 1592,
         in: '41 new translations', out: '29 clear, 12 still failing' },
-      { phase: 'Repair once', actor: 'Decision', did: 'closed the batch with', ref: '741 passed', on: 'local', start: 2440, end: 2442,
+      { phase: 'Repair once', actor: 'Decision', did: 'closed the batch with', ref: '741 passed', on: 'local', start: 1592, end: 1594,
         in: '41 pairs', out: '29 passed, 12 to review', route: { rules: DECIDE, n: [4, 0, 1, 0, 7, 29] }, review: ['qa_validation'] }
     ],
     follow: [
-      { id: 'pair_8f2c1b', kind: 'qa_validation', took: { 7: 3, 10: 0 }, path: {
-        0: ['ok', 'Answer: “Early blight, caused by the fungus Alternaria.”'],
-        1: ['ok', '“Bệnh cháy sớm, do nấm Alternaria gây ra.”'],
-        2: ['ok', 'No rule flag'],
-        3: ['ok', 'Yes: meaning matches'],
+      { id: 'pair_8f2c1b', kind: 'qa_validation', took: { 6: 3, 9: 0 }, path: {
+        0: ['ok', '“Bệnh cháy sớm, do nấm Alternaria gây ra.”'],
+        1: ['ok', 'No rule flag'],
+        2: ['ok', 'Yes: meaning matches'],
+        3: ['repair', 'No: disease name is not the glossary term'],
         4: ['repair', 'No: disease name is not the glossary term'],
-        5: ['repair', 'No: disease name is not the glossary term'],
-        6: ['repair', '“Bệnh cháy sớm” is not the glossary term: fixable'],
-        7: ['repair', 'Sent to repair'],
-        8: ['ok', '“Bệnh đốm vòng (leaf spot), do nấm Alternaria gây ra.”'],
-        9: ['person', 'Rule 5.1: English “leaf spot” left in. Judges 2 of 3'],
-        10: ['person', 'Rule 5.1 is set, so a reviewer decides'] } },
-      { id: 'pair_93d0e4', kind: 'qa_validation', took: { 7: 3, 10: 4 }, path: {
-        0: ['ok', 'Answer: “No. It shows late blight lesions with pale green margins.”'],
-        1: ['ok', '“Không. Lá có vết bệnh muộn với mép xanh nhạt.”'],
-        2: ['ok', 'No rule flag'],
-        3: ['repair', 'No: “bệnh muộn” reads as “late illness”'],
-        4: ['ok', 'Yes: meaning is close enough'],
-        5: ['repair', 'No: disease name is missing'],
-        6: ['repair', '“vết bệnh muộn” is a word-for-word translation: fixable'],
-        7: ['repair', 'Sent to repair'],
-        8: ['ok', '“Không. Lá có vết mốc sương với viền xanh nhạt.”'],
-        9: ['person', 'Judges 1 of 3: “viền” or “mép” for margin'],
-        10: ['person', 'The repair failed, so a reviewer decides'] } },
-      { id: 'pair_a17c55', kind: 'qa_validation', took: { 7: 1 }, path: {
-        0: ['ok', 'Loaded without an image'],
-        1: ['ok', '“Bệnh đốm nâu, do nấm Bipolaris oryzae gây ra.”'],
-        2: ['ok', 'No rule flag'],
-        6: ['person', 'Rule 5.3: no image to look at'],
-        7: ['person', 'No image, so a reviewer decides'] } }
+        5: ['repair', '“Bệnh cháy sớm” is not the glossary term: fixable'],
+        6: ['repair', 'Sent to repair'],
+        7: ['ok', '“Bệnh đốm vòng (leaf spot), do nấm Alternaria gây ra.”'],
+        8: ['person', 'Rule 5.1: English “leaf spot” left in. Judges 2 of 3'],
+        9: ['person', 'Rule 5.1 is set, so a reviewer decides'] } },
+      { id: 'pair_93d0e4', kind: 'qa_validation', took: { 6: 3, 9: 4 }, path: {
+        0: ['ok', '“Không. Lá có vết bệnh muộn với mép xanh nhạt.”'],
+        1: ['ok', 'No rule flag'],
+        2: ['repair', 'No: “bệnh muộn” reads as “late illness”'],
+        3: ['ok', 'Yes: meaning is close enough'],
+        4: ['repair', 'No: disease name is missing'],
+        5: ['repair', '“vết bệnh muộn” is a word-for-word translation: fixable'],
+        6: ['repair', 'Sent to repair'],
+        7: ['ok', '“Không. Lá có vết mốc sương với viền xanh nhạt.”'],
+        8: ['person', 'Judges 1 of 3: “viền” or “mép” for margin'],
+        9: ['person', 'The repair failed, so a reviewer decides'] } },
+      { id: 'pair_a17c55', kind: 'qa_validation', took: { 6: 1 }, path: {
+        0: ['ok', '“Bệnh đốm nâu, do nấm Bipolaris oryzae gây ra.”'],
+        1: ['ok', 'No rule flag'],
+        5: ['person', 'Rule 5.3: no image to look at'],
+        6: ['person', 'No image, so a reviewer decides'] } }
     ] },
 
-  { id: 'run_1208c', batch: 'batch_2026-11', size: '64 pairs', name: 'Generation and Validation', state: 'FAILED', when: '2 days ago', by: 'reviewer-02', startAt: '16:40', head: 600,
+  { id: 'run_1209a', batch: 'batch_2026-12', size: '812 pairs', name: 'Translation', state: 'SUCCESS', when: 'yesterday', by: 'reviewer-01', startAt: '09:10', head: 852,
     steps: [
-      { phase: 'Generation', actor: 'Pipeline', did: 'loaded', ref: '64 English pairs', on: 'local', start: 0, end: 1,
-        in: 'Gold EN release', out: '64 pairs' },
-      { phase: 'Generation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 1, end: 361,
-        in: '64 pairs', out: '64 translations' },
-      { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '64 pairs', on: 'local', start: 361, end: 362,
+      { phase: 'Translation', actor: 'Pipeline', did: 'loaded', ref: '812 English pairs', on: 'local', start: 0, end: 12,
+        in: 'Gold EN release', out: '812 pairs' },
+      { phase: 'Translation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 12, end: 852,
+        in: '812 pairs', out: '812 translations', cached: '503 of 812' }
+    ], follow: [] },
+
+  { id: 'run_1208d', batch: 'batch_2026-11', size: '64 pairs', name: 'Validation', state: 'FAILED', when: '2 days ago', by: 'Pipeline', startAt: '16:46', head: 240,
+    steps: [
+      { phase: 'Read', actor: 'Pipeline', did: 'loaded', ref: '64 translations', on: 'local', start: 0, end: 1,
+        in: 'Translation run', out: '64 pairs' },
+      { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '64 pairs', on: 'local', start: 1, end: 2,
         in: '64 pairs', out: '62 clean, 2 flagged' },
-      { phase: 'Validation', actor: 'Judge A', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 540,
+      { phase: 'Validation', actor: 'Judge A', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 2, end: 180,
         in: '62 pairs', out: '58 yes, 4 no' },
-      { phase: 'Validation', actor: 'Judge B', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 735,
-        fail: { at: 600, done: 41, total: 62, error: 'The provider refused the calls (HTTP 429) after 3 retries. Resume starts at pair 42.' },
+      { phase: 'Validation', actor: 'Judge B', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 2, end: 375,
+        fail: { at: 240, done: 41, total: 62, error: 'The provider refused the calls (HTTP 429) after 3 retries. Resume starts at pair 42.' },
         in: '62 pairs', out: '56 yes, 6 no' },
-      { phase: 'Validation', actor: 'Judge C', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 555,
+      { phase: 'Validation', actor: 'Judge C', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 2, end: 195,
         in: '62 pairs', out: '57 yes, 5 no' },
-      { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: '62 pairs', on: 'LLM API', start: 735, end: 800,
+      { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: '62 pairs', on: 'LLM API', start: 375, end: 440,
         in: '62 pairs, 3 votes each', out: '51 clear, 8 fixable, 3 to review' },
-      { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: '64 pairs', on: 'local', start: 800, end: 802,
+      { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: '64 pairs', on: 'local', start: 440, end: 442,
         in: '64 pairs', out: '51 passed, 8 repair, 5 to review', route: { rules: DECIDE, n: [2, 0, 3, 8, 0, 51] } },
-      { phase: 'Repair once', actor: 'Translator', did: 'translated again', ref: '8 pairs', on: 'LLM API', start: 802, end: 822,
+      { phase: 'Repair once', actor: 'Translator', did: 'translated again', ref: '8 pairs', on: 'LLM API', start: 442, end: 462,
         in: '8 pairs with Jev’s notes', out: '8 new translations' },
-      { phase: 'Repair once', actor: 'Jev', did: 'reviewed again, after rules and judges,', ref: '8 pairs', on: 'LLM API', start: 822, end: 850,
+      { phase: 'Repair once', actor: 'Jev', did: 'reviewed again, after rules and judges,', ref: '8 pairs', on: 'LLM API', start: 462, end: 490,
         in: '8 new translations', out: '6 clear, 2 still failing' },
-      { phase: 'Repair once', actor: 'Decision', did: 'closed the batch with', ref: '57 passed', on: 'local', start: 850, end: 852,
+      { phase: 'Repair once', actor: 'Decision', did: 'closed the batch with', ref: '57 passed', on: 'local', start: 490, end: 492,
         in: '8 pairs', out: '6 passed, 2 to review', route: { rules: DECIDE, n: [0, 0, 0, 0, 2, 6] } }
+    ], follow: [] },
+
+  { id: 'run_1208c', batch: 'batch_2026-11', size: '64 pairs', name: 'Translation', state: 'SUCCESS', when: '2 days ago', by: 'reviewer-02', startAt: '16:40', head: 361,
+    steps: [
+      { phase: 'Translation', actor: 'Pipeline', did: 'loaded', ref: '64 English pairs', on: 'local', start: 0, end: 1,
+        in: 'Gold EN release', out: '64 pairs' },
+      { phase: 'Translation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 1, end: 361,
+        in: '64 pairs', out: '64 translations' }
     ], follow: [] },
 
   { id: 'run_1208b', size: '50 pairs', name: 'Dry run', state: 'SUCCESS', when: '2 days ago', by: 'reviewer-02', startAt: '11:02', head: 182,
     steps: [
-      { phase: 'Generation', actor: 'Translator', did: 'translated', ref: '50 pairs', on: 'LLM API', start: 0, end: 60,
+      { phase: 'Translation', actor: 'Translator', did: 'translated', ref: '50 pairs', on: 'LLM API', start: 0, end: 60,
         in: '50 pairs', out: '50 translations' },
       { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '50 pairs', on: 'local', start: 60, end: 61,
         in: '50 pairs', out: '49 clean, 1 flagged' },
@@ -248,13 +257,18 @@ function inOrder(steps) {
     return set.map(({ time, ...s }) => ({ ...s, start, end: start + time }));
   });
 }
-function pairSteps(n) {
+function translationSteps(n) {
+  return inOrder([
+    { phase: 'Translation', actor: 'Pipeline', did: 'loaded', ref: `${fmt(n)} English pairs`, on: 'local', time: 12, in: 'Gold EN release', out: `${fmt(n)} pairs` },
+    { phase: 'Translation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', time: Math.max(5, n), in: `${fmt(n)} pairs`, out: `${fmt(n)} translations` }
+  ]);
+}
+function validationSteps(n) {
   const flagged = share(n, 0.027), noVerdict = share(n, 0.004), asked = share(n, 0.042), fix = share(n, 0.05), passed = n - flagged - noVerdict - asked - fix;
   const m = n - flagged, failed = share(fix, 0.3), pairs = (k) => `${fmt(k)} pairs`, review = flagged + noVerdict + asked;
   const vote = (actor, no, time) => ({ phase: 'Validation', actor, did: 'voted on', ref: pairs(m), on: 'LLM API', par: 'check', time: Math.max(2, m * time), in: pairs(m), out: `${fmt(m - share(m, no))} yes, ${fmt(share(m, no))} no` });
   return inOrder([
-    { phase: 'Generation', actor: 'Pipeline', did: 'loaded', ref: `${fmt(n)} English pairs`, on: 'local', time: 12, in: 'Gold EN release', out: pairs(n) },
-    { phase: 'Generation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', time: Math.max(5, n), in: pairs(n), out: `${fmt(n)} translations` },
+    { phase: 'Read', actor: 'Pipeline', did: 'loaded', ref: `${fmt(n)} translations`, on: 'local', time: 4, in: 'Translation run', out: pairs(n) },
     { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: pairs(n), on: 'local', time: 8, in: pairs(n), out: `${fmt(m)} clean, ${fmt(flagged)} flagged` },
     [vote('Judge A', 0.048, 1), vote('Judge B', 0.065, 1.3), vote('Judge C', 0.054, 0.9)],
     { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: pairs(m), on: 'LLM API', time: Math.max(3, m * 0.4), in: `${pairs(m)}, 3 votes each`, out: `${fmt(fix)} fixable, ${fmt(noVerdict + asked)} to review` },

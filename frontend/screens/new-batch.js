@@ -14,8 +14,8 @@ const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) :
 ACTIONS.nb_toggle = (el) => { const st = newBatchState(), { key, id } = el.dataset; st[key] = toggle(st[key], id); };
 ACTIONS.nb_n = (el) => { newBatchState().n = el.value; };
 ACTIONS.nb_start = () => {
-  const n = Number(newBatchState().n), id = `batch_2026-12_${RUNS.filter((r) => r.batch?.startsWith(BATCH_ID)).length + 1}`;
-  startRun({ name: 'Generation and Validation', batch: id, size: `${fmt(n)} pairs`, steps: pairSteps(n) });
+  const n = Number(newBatchState().n), id = `batch_2026-12_${batchRuns().filter((r) => r.batch.startsWith(BATCH_ID)).length + 1}`;
+  startRun({ name: 'Translation', batch: id, size: `${fmt(n)} pairs`, steps: translationSteps(n), then: () => ({ name: 'Validation', batch: id, size: `${fmt(n)} pairs`, steps: validationSteps(n) }) });
 };
 
 SCREENS.newbatch = {
@@ -41,6 +41,6 @@ SCREENS.newbatch = {
           return `<div><span class="ln"><span>${words(c)}</span><b>${on ? fmt(Math.round((n * k) / found)) : none}</b></span><span class="dist-bar" style="width:${(k / max) * 100}%"><i style="flex:1;background:var(${on ? '--blue' : '--line-2'})"></i></span></div>`;
         }).join('')}</div>`)}</div>
       </div>
-      ${endpointList([['GET', `${API}/pairs/count`, 'Pairs that match the sources and crops'], ['POST', `${API}/generation/runs`, 'Start a batch: sources, crops, number of pairs, policy_version']])}`;
+      ${endpointList([['GET', `${API}/pairs/count`, 'Pairs that match the sources and crops'], ['POST', `${API}/generation/runs`, 'Translate a batch: sources, crops, number of pairs, policy_version'], ['POST', `${API}/validation/runs`, 'Validate the batch when its translation ends']])}`;
   }
 };

@@ -316,7 +316,7 @@ section > h2 { font-size: 18px; margin-bottom: 12px; }
 .find-i span { color: var(--muted); }
 .find-i:hover { background: var(--surface-2); }
 .find-i[aria-pressed="true"] { background: var(--flow-soft); }
-.facts.wide-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.facts.wide-facts { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 
 /* Runs */
 [data-hue="blue"] { --hue: var(--blue); }

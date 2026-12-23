@@ -7,7 +7,8 @@ const gatesMissing = () => GATES.map(gateView).filter((g) => RELEASE_GATES.inclu
 // A reviewer's decision wins; before that the gates decide.
 const batchState = () => reportState().state || (gatesMissing().length ? 'NEEDS REVIEW' : 'READY');
 // Only the sample batch has reached its gates; the others open on their run.
-const batchRuns = () => RUNS.filter((r) => r.batch);
+// A batch has several runs; its latest run speaks for it.
+const batchRuns = () => RUNS.filter((r, i) => r.batch && RUNS.findIndex((x) => x.batch === r.batch) === i);
 const newBatchButton = () => '<button class="btn primary" data-go="newbatch"><i class="ph ph-plus"></i>New batch</button>';
 ACTIONS.batch_open = (el) => {
   const { id } = el.dataset;

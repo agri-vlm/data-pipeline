@@ -41,12 +41,12 @@ const RELABEL = [
 
 const QUEUE = [
   { p: 'P0', kind: 'quarantine', id: 'img_5521', why: 'Matches TRAIN and TEST', run: 'run_1210b', age: 26 },
-  { p: 'P1', kind: 'qa_validation', id: 'pair_8f2c1b', why: 'Rule 5.1: English words in the answer', run: 'run_1209a', age: 3 },
+  { p: 'P1', kind: 'qa_validation', id: 'pair_8f2c1b', why: 'Rule 5.1: English words in the answer', run: 'run_1209b', age: 3 },
   { p: 'P1', kind: 'link_pair', id: 'img_2204 ↔ img_7810', why: '41 matches, TRAIN and VAL', run: 'run_1210b', age: 5 },
-  { p: 'P1', kind: 'qa_validation', id: 'pair_93d0e4', why: 'The repair failed. Judges 1 of 3', run: 'run_1209a', age: 2 },
+  { p: 'P1', kind: 'qa_validation', id: 'pair_93d0e4', why: 'The repair failed. Judges 1 of 3', run: 'run_1209b', age: 2 },
   { p: 'P2', kind: 'label_conflict', id: 'img_3310', why: 'early_blight vs target_spot', run: 'run_1210b', age: 30 },
   { p: 'P2', kind: 'link_pair', id: 'img_0098 ↔ img_4471', why: '57 matches, TRAIN', run: 'run_1210b', age: 6 },
-  { p: 'P2', kind: 'qa_validation', id: 'pair_a17c55', why: 'Rule 5.3: no image', run: 'run_1209a', age: 1 },
+  { p: 'P2', kind: 'qa_validation', id: 'pair_a17c55', why: 'Rule 5.3: no image', run: 'run_1209b', age: 1 },
   { p: 'P2', kind: 'label_conflict', id: 'img_6012', why: 'healthy vs powdery mildew', run: 'run_1210b', age: 28 }
 ];
 

@@ -90,6 +90,7 @@ ACTIONS.run_refresh = () => {
     Object.assign(run, { state: 'SUCCESS', when: 'today' });
     record({ by: 'Pipeline', did: 'finished', on: run.id, run: run.id, from: 'RUNNING', to: 'SUCCESS' });
     toast(`${run.id}: SUCCESS`);
+    if (run.then) addRun({ by: 'Pipeline', ...run.then() });
   });
 };
 const refreshButton = (cls = '', act = 'run_refresh', busy = false) => `<button class="btn ${cls}" data-act="${act}" ${busy ? 'disabled' : ''}><i class="ph ph-arrow-clockwise"></i>Refresh</button>`;
@@ -112,13 +113,18 @@ function replay(from) {
   requestAnimationFrame(frame);
 }
 
-// A run starts only when a person asks for it.
-function startRun(fields) {
+// `then` gives the run that follows in the same batch; the pipeline starts it when this one succeeds.
+function addRun(fields) {
   const run = { id: `run_1210${String.fromCharCode(98 + RUNS.filter((r) => r.id.startsWith('run_1210')).length)}`, state: 'RUNNING', when: 'today', by: 'reviewer-02', startAt: now().slice(0, 5), head: 0, follow: [], ...fields };
   RUNS.unshift(run);
-  record({ did: 'started', on: run.id, run: run.id, from: '', to: 'RUNNING', why: `${run.name}, ${run.size}` });
+  record({ by: run.by, did: 'started', on: run.id, run: run.id, from: '', to: 'RUNNING', why: `${run.name}, ${run.size}` });
   READ.at = run.startAt;
   toast(`${run.id}: RUNNING`);
+  return run;
+}
+// A batch or an image check starts only when a person asks for it.
+function startRun(fields) {
+  const run = addRun(fields);
   ACTIONS.run_open({ dataset: { id: run.id } });
   return run;
 }
@@ -333,6 +339,8 @@ function paintRun() {
 function runPanes(run) {
   const R = runsState(), item = followed(run);
   const stopped = run.state === 'FAILED' || run.state === 'CANCELLED';
+  // The other run of the same batch: a translation leads to its validation, and back.
+  const sibling = run.batch && RUNS.find((r) => r.batch === run.batch && r !== run);
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, waiting = openReview(run).length;
   // Replay stays last, so it does not move when the button before it changes.
   const story = `
@@ -343,7 +351,7 @@ function runPanes(run) {
       ${stopped ? '<button class="btn primary steady" data-act="run_resume"><i class="ph ph-play-circle"></i>Resume</button>' : ''}
       <button class="btn steady" data-act="run_play"><i class="ph ph-${R.playing ? 'pause' : 'play'}"></i>${R.playing ? 'Pause' : R.cursor === null ? 'Replay' : 'Play'}</button></div>`)}
     ${hero(status(run.state), '', '')}
-    <dl class="facts wide-facts">${fact('Input', figures(run.size))}${run.state === 'RUNNING' ? fact('Last record', `<b>${clockAt(run, run.head)}</b>`) : fact('Time', `<b>${duration(run.head)}</b>`)}${fact('Open reviews', waiting ? `<button class="linkbtn" data-act="run_review" data-id="${run.id}" data-kind=""><b>${waiting}</b></button>` : '<b>0</b>')}${fact('Batch', run.batch ? `<button class="linkbtn" data-act="batch_open" data-id="${run.batch}">${run.batch}</button>` : 'None')}</dl>
+    <dl class="facts wide-facts">${fact('Input', figures(run.size))}${run.state === 'RUNNING' ? fact('Last record', `<b>${clockAt(run, run.head)}</b>`) : fact('Time', `<b>${duration(run.head)}</b>`)}${fact('Open reviews', waiting ? `<button class="linkbtn" data-act="run_review" data-id="${run.id}" data-kind=""><b>${waiting}</b></button>` : '<b>0</b>')}${sibling ? fact(sibling.name, runRef(sibling.id)) : ''}${fact('Batch', run.batch ? `<button class="linkbtn" data-act="batch_open" data-id="${run.batch}">${run.batch}</button>` : 'None')}</dl>
     ${timeline(run)}
     ${run.follow.length ? `<div class="row follow"><span class="muted">Follow</span><div class="chips"><button class="chip" data-act="run_follow" data-id="" aria-pressed="${!item}">All items</button>${run.follow.map((f) => `<button class="chip" data-act="run_follow" data-id="${esc(f.id)}" aria-pressed="${f === item}">${esc(f.id)}</button>`).join('')}</div></div>` : ''}
     ${activity(run)}

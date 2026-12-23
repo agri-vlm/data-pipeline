@@ -21,10 +21,11 @@ logging.basicConfig(
 async def lifespan(app: FastAPI):
     # Read once per process so every run started from this app uses the same pipeline choices.
     app.state.pipeline_config = load_pipeline_config(app_config.pipeline.config_path)
+    api_keys = {"openai": app_config.openai.api_key}
     app.state.models = {}
     for role, settings in app.state.pipeline_config.models.items():
         try:
-            app.state.models[role] = build_text_model(settings)
+            app.state.models[role] = build_text_model(settings, api_keys)
         except ValueError as error:
             raise ValueError(f"models.{role}: {error}") from error
     yield

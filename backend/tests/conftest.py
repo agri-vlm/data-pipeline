@@ -25,7 +25,7 @@ class FakeProvider:
     def __init__(self):
         self.built = []
 
-    def __call__(self, model_id: str, settings) -> FakeTextModel:
+    def __call__(self, model_id: str, settings, api_key=None) -> FakeTextModel:
         if settings.priority is not None:
             raise ValueError("priority is not supported")
         self.built.append((model_id, settings))
@@ -40,7 +40,7 @@ def text_model() -> FakeTextModel:
 @pytest.fixture
 def demo_provider(monkeypatch) -> FakeProvider:
     # Imported here so that tests unrelated to inference do not depend on it.
-    from src.inference.llm import PROVIDERS
+    from src.inference.factory import PROVIDERS
 
     provider = FakeProvider()
     monkeypatch.setitem(PROVIDERS, "demo", provider)

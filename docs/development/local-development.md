@@ -13,7 +13,16 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 `backend/src/app_config.py` is the only place that reads environment settings:
 
 - Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
-- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the location, such as `models.translation`, when a section is unknown or a value is invalid. No provider adapter exists yet, so any configured model stops startup with `unknown provider`.
+- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the location, such as `models.translation`, when a section is unknown or a value is invalid.
+
+### Use an OpenAI model
+
+1. Set `OPENAI_API_KEY` in `.env`. Never commit the key.
+2. Add the role under `models` in the pipeline config, as the comment at the top of `configs/default.yaml` shows. `priority` takes an OpenAI service tier, such as `flex`.
+
+The app stops at startup when a role uses OpenAI and the key is missing. It does not call OpenAI at startup, so a wrong key or model name fails on the first request. Requests ask OpenAI not to store the response. When a role sets `base_url`, the key is sent to that address.
+
+OpenAI is the only provider with an adapter; any other stops startup with `unknown provider`.
 
 ## Everyday commands
 

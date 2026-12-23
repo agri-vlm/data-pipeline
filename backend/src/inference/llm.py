@@ -1,10 +1,6 @@
-"""Per-role model settings and the registry of provider adapters that src/inference/factory.py builds from."""
-
-from collections.abc import Callable
+"""Per-role model settings, read from the `models` section of the pipeline config."""
 
 from pydantic import BaseModel, ConfigDict
-
-from src.inference.text_model import TextModel
 
 
 class ModelSettings(BaseModel):
@@ -17,7 +13,3 @@ class ModelSettings(BaseModel):
     base_url: str | None = None
     effort: str | None = None
     priority: str | None = None
-
-
-# A builder receives the model ID and settings, and raises ValueError for a setting it does not support.
-PROVIDERS: dict[str, Callable[[str, ModelSettings], TextModel]] = {}

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.generation.question_table import QuestionTableSettings
@@ -24,10 +24,15 @@ class PipelineSettings(BaseModel):
     data_dir: Path = Path("data")
 
 
+class OpenAISettings(BaseModel):
+    api_key: SecretStr | None = None
+
+
 class AppConfig(BaseSettings):
     app_title: str = "data-pipeline"
     log: LogSettings = Field(default_factory=LogSettings)
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
+    openai: OpenAISettings = Field(default_factory=OpenAISettings)
 
     model_config = SettingsConfigDict(
         env_file=".env",

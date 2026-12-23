@@ -1,6 +1,7 @@
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from src.app_config import app_config
 from src.inference.llm import ModelSettings
@@ -83,3 +84,19 @@ def test_app_without_configured_models_starts(write_config, config_text):
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert client.app.state.models == {}
+
+
+def test_openai_role_starts_with_an_api_key(write_config, monkeypatch):
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+    write_config("models: {translation: {model: openai/gpt-6-luna, effort: low}}")
+
+    with TestClient(app) as client:
+        assert client.app.state.models.keys() == {"translation"}
+
+
+def test_openai_role_without_an_api_key_stops_startup(write_config, monkeypatch):
+    monkeypatch.setattr(app_config.openai, "api_key", None)
+    write_config("models: {translation: {model: openai/gpt-6-luna}}")
+
+    with pytest.raises(ValueError, match=r"models\.translation: OPENAI_API_KEY"), TestClient(app):
+        pass

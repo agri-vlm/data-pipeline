@@ -1,5 +1,14 @@
 # Progress
 
+### 2026-12-23 17:58 UTC+07:00 — Question table for translators
+
+| Commit | Change |
+|---|---|
+| `32461e4` feat(generation): export unique train questions for translator review | Translators review each unique training question once instead of every pair |
+| `6c1be6b` docs: remove the okf metadata bundle | No tool read the bundle; `docs/README.md` is the only reading map |
+
+Check: 72 tests and all hooks passed on `main`. The column names are not yet compared with the real source file.
+
 ### 2026-12-23 10:07 UTC+07:00 — Review console: start runs from selected data
 
 | Commit | Change |

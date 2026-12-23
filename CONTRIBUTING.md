@@ -11,10 +11,10 @@ The repository is trunk-based. `main` is the only long-lived branch and stays re
 1. Branch from an up-to-date `main`.
 2. Keep the branch short-lived: merge within a day or two, in one PR that does one thing.
 3. Rebase onto `main` to pick up changes. Force-push only your own branch, with `--force-with-lease`.
-4. Open a PR into `main` once the hooks and `uv run pytest` pass. Squash-merge it; the squash commit message follows the commit rules below.
+4. Open a PR into `main` once the hooks and, in `backend/`, `uv run pytest` pass. Squash-merge it; the squash commit message follows the commit rules below.
 5. Delete the branch after merging.
 
-There is no `staging` or `develop` branch and no shared environment: each team member runs the pipeline on their own machine, with their own `.env` and `data/`. What the team shares is the code and `configs/` in git; a released dataset records the commit and config it was built from in its dataset card.
+There is no `staging` or `develop` branch and no shared environment: each team member runs the pipeline on their own machine, with their own `backend/.env` and `backend/data/`. What the team shares is the code and `backend/configs/` in git; a released dataset records the commit and config it was built from in its dataset card.
 
 Never push directly to `main` and never force-push it.
 

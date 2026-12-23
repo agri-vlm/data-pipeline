@@ -13,7 +13,7 @@ Across Phase 2, three workflows run:
 
 1. **Data generation** loads the Gold EN handoff, optionally adds train-only synthetic pairs, and translates each pair into Vietnamese with a versioned glossary.
 2. **Validation** scores each translated pair, routes it to `PASS`, `REPAIR`, or `HUMAN`, and gates the batch before release.
-3. **Offline calibration** (`C1`–`C4`) re-measures the judges and Jev on a held-out audited sample whenever a model or prompt changes, then locks `decide()` rules and gate thresholds in `configs/default.yaml`. Linker thresholds are calibrated separately from blind-audit results (see [Ingestion](ingestion.md#linking)).
+3. **Offline calibration** (`C1`–`C4`) re-measures the judges and Jev on a held-out audited sample whenever a model or prompt changes, then locks `decide()` rules and gate thresholds in `backend/configs/default.yaml`. Linker thresholds are calibrated separately from blind-audit results (see [Ingestion](ingestion.md#linking)).
 
 Calibration follows four steps:
 
@@ -81,9 +81,9 @@ Notes on the gates:
 
 ## Rules for every stage
 
-- **Configuration:** models, prompts, and thresholds live in `configs/default.yaml`. `src/app_config.py` locates the file. The `models` section maps each role to its model and settings; `src/main.py` validates it at startup and refuses to start on an invalid role. Typed validation of the other sections is planned once their keys are populated.
-- **Caching:** model calls are cached so repeat runs reuse results. The canonical LLM cache key hashes the sample, image hash/bytes, provider/model revision, rendered prompt, generation options, glossary version, and rules version; a cache hit still records which run used it. Today `src/inference/cache.py` keeps responses in memory for the life of the process; persistence and hit records are planned. Image embeddings and match results are cached separately in Silver.
-- **Tracing and observability (planned):** every call, cache hit, retry, review, and gate event is logged locally by `run_id`, `batch_id`, `pair_id`, and `call_id`. For MLflow export, `src/inference/factory.py` will capture call metadata while `src/validation/service.py` publishes sampled non-cached pair traces after `decide()` (5% of `PASS`, 100% of `REPAIR` and `HUMAN`, one run per batch). Git remains the source of truth for prompts.
+- **Configuration:** models, prompts, and thresholds live in `backend/configs/default.yaml`. `backend/src/app_config.py` locates the file. The `models` section maps each role to its model and settings; `backend/src/main.py` validates it at startup and refuses to start on an invalid role. Typed validation of the other sections is planned once their keys are populated.
+- **Caching:** model calls are cached so repeat runs reuse results. The canonical LLM cache key hashes the sample, image hash/bytes, provider/model revision, rendered prompt, generation options, glossary version, and rules version; a cache hit still records which run used it. Today `backend/src/inference/cache.py` keeps responses in memory for the life of the process; persistence and hit records are planned. Image embeddings and match results are cached separately in Silver.
+- **Tracing and observability (planned):** every call, cache hit, retry, review, and gate event is logged locally by `run_id`, `batch_id`, `pair_id`, and `call_id`. For MLflow export, `backend/src/inference/factory.py` will capture call metadata while `backend/src/validation/service.py` publishes sampled non-cached pair traces after `decide()` (5% of `PASS`, 100% of `REPAIR` and `HUMAN`, one run per batch). Git remains the source of truth for prompts.
 - **Run isolation:** each run writes its outputs to its own folder under `data/runs/<run_id>/`.
 
 ## Infrastructure
@@ -103,7 +103,7 @@ Status: proposed. The app currently runs locally with Uvicorn or a standalone Do
 
 Databricks Free, if used, is a view rather than the system of record:
 
-- Prompts come from `configs/default.yaml` and git.
+- Prompts come from `backend/configs/default.yaml` and git.
 - `metrics.json` and linker metrics live in `data/runs/<run_id>/` and the release manifest, so past metrics can always be re-logged elsewhere.
 
 Open questions from the [Databricks Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations):
@@ -131,15 +131,15 @@ Run records add `run_id`, `batch_id`, `q_vi`, `a_vi`, `mt_flags`, `attempt`, and
 
 ## Module layout (current scaffold)
 
-Status: scaffold. `src/main.py` loads the YAML config and serves `/health`; `src/inference/` builds the model clients but has no provider adapter yet. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
+Status: scaffold. `backend/src/main.py` loads the YAML config and serves `/health`; `backend/src/inference/` builds the model clients but has no provider adapter yet. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
 
-- `src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
-- `src/validation/service.py` — runs rule checks (`rules.py`), three judges, Jev (requiring a valid image and structured verdict), `decision.py`, single-pass repair, `gate.py`, and sampled MLflow trace export.
-  - `src/validation/rules.py` — pure pair-level rule checks (`5.1`).
-  - `src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.
-  - `src/validation/gate.py` — batch-level gates (`7`), starting with completeness (`7.1`) and translation consistency (`7.3`).
-- `src/inference/` — `factory.py` builds one client per configured role from the provider registry in `llm.py` and wraps it in `cache.py`; the lifespan stores the clients in `app.state.models`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.
-- `src/calibration/` — offline calibration (`service.py`, `metrics.py`; no HTTP router) reusing validation parsing and `decision.py` on `C1`/`C2` to compute `C3` and lock `C4` thresholds without leaking tuning data into the held-out check set.
-- `src/runs/` — endpoints to browse runs, rejected rows, and batch reports.
+- `backend/src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
+- `backend/src/validation/service.py` — runs rule checks (`rules.py`), three judges, Jev (requiring a valid image and structured verdict), `decision.py`, single-pass repair, `gate.py`, and sampled MLflow trace export.
+  - `backend/src/validation/rules.py` — pure pair-level rule checks (`5.1`).
+  - `backend/src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.
+  - `backend/src/validation/gate.py` — batch-level gates (`7`), starting with completeness (`7.1`) and translation consistency (`7.3`).
+- `backend/src/inference/` — `factory.py` builds one client per configured role from the provider registry in `llm.py` and wraps it in `cache.py`; the lifespan stores the clients in `app.state.models`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.
+- `backend/src/calibration/` — offline calibration (`service.py`, `metrics.py`; no HTTP router) reusing validation parsing and `decision.py` on `C1`/`C2` to compute `C3` and lock `C4` thresholds without leaking tuning data into the held-out check set.
+- `backend/src/runs/` — endpoints to browse runs, rejected rows, and batch reports.
 
-Planned next: `src/ingestion/` (source adapters, union-find linker, PostgreSQL split ledger and review queue), Phase 1 curation jobs, synthetic QA generation (`1b`), automated statistical gates (`7.2`, `7.5`, `7.7`, `7.8`), and a review UI. `notebooks/` will import from `src/` for EDA and prompt exploration.
+Planned next: `backend/src/ingestion/` (source adapters, union-find linker, PostgreSQL split ledger and review queue), Phase 1 curation jobs, synthetic QA generation (`1b`), automated statistical gates (`7.2`, `7.5`, `7.7`, `7.8`), and a review UI. `backend/notebooks/` will import from `backend/src/` for EDA and prompt exploration.

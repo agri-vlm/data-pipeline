@@ -2,13 +2,15 @@
 
 ## Setup
 
+The Python project lives in `backend/`. Run every command on this page from that folder; paths in the settings are relative to it.
+
 1. Install [uv](https://docs.astral.sh/uv/). It installs Python 3.12 from `.python-version` when missing.
 2. Run `uv sync`, then `uv run pre-commit install` to install the pre-commit, commit-msg and pre-push hooks.
 3. Copy `.env.example` to `.env`.
 
 ## Settings
 
-`src/app_config.py` is the only place that reads environment settings:
+`backend/src/app_config.py` is the only place that reads environment settings:
 
 - Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
 - Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the role, such as `models.translation`, when a `models` entry is invalid. No provider adapter exists yet, so any configured model stops startup with `unknown provider`.
@@ -29,7 +31,7 @@
 
 ## Data and notebooks
 
-`data/` stays local and is ignored by git; see [Data layers and storage](../architecture/ingestion.md#data-layers-and-storage) for its planned Medallion layout. Notebooks import from `src` and hold no pipeline logic, so every result they show can be rerun from the app.
+`backend/data/` stays local and is ignored by git; see [Data layers and storage](../architecture/ingestion.md#data-layers-and-storage) for its planned Medallion layout. Notebooks import from `src` and hold no pipeline logic, so every result they show can be rerun from the app.
 
 ## Docker
 

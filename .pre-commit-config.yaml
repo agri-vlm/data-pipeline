@@ -18,22 +18,22 @@ repos:
         stages: [commit-msg]
         args: [--strict, feat, fix, refactor, docs, style, test, chore, perf]
 
-  # Local hooks run the Ruff pinned in uv.lock, so the hook and `uv run ruff` never disagree.
+  # Local hooks run the Ruff pinned in backend/uv.lock, so the hook and `uv run ruff` never disagree.
   - repo: local
     hooks:
       - id: ruff-check
         name: ruff check
-        entry: uv run ruff check --fix
+        entry: uv run --project backend ruff check --fix
         language: system
         types: [python]
       - id: ruff-format
         name: ruff format
-        entry: uv run ruff format
+        entry: uv run --project backend ruff format
         language: system
         types: [python]
       - id: pytest
         name: pytest
-        entry: uv run pytest -q
+        entry: uv run --directory backend pytest -q
         language: system
         pass_filenames: false
         stages: [pre-push]

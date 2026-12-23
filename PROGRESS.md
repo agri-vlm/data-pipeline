@@ -15,5 +15,6 @@
 | `e358c20` feat(frontend): group class tables by crop and frame every table | Crop and disease have their own columns; each crop shows its total |
 | `1599322` feat(frontend): split translation from validation runs | Runs follow the pipeline order; a batch has a translation run, then a validation run |
 | `76a7ce2` feat(frontend): add a source from an upload or a url | A person adds data with files or a Hugging Face link, not with a server path |
+| `8ef5647` refactor(frontend): remove sample data and simulated runs | Lists are empty until the backend has endpoints; only the health check calls the API |
 
-Check: every screen renders at each commit in a script with a stubbed page; the final version was used in a browser at 1440 px and 420 px. All data are samples and the backend is unchanged.
+Check: every screen renders at each commit in a script with a stubbed page; the final version was used in a browser at 1440 px and 420 px. The screens hold no sample data and the backend is unchanged.

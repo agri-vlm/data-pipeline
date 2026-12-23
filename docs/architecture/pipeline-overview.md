@@ -64,8 +64,8 @@ Each release writes a Gold snapshot, a SHA-256 manifest, and a dataset card deri
 | Gate | Check | Automation |
 |---|---|---|
 | 7.1 | Has every pair from step 4 reached a terminal outcome? | Initial |
-| 7.2 | Does any diagnosis `q_vi` contain an alias of its own answer? Zero leaks required; ΔPMI reported as an indicator only. | Later |
-| 7.3 | Is the share of normalized `a_en` values with multiple `a_vi` translations at or below threshold? | Initial |
+| 7.2 | Does any diagnosis `question_vi` contain an alias of its own answer? Zero leaks required; ΔPMI reported as an indicator only. | Later |
+| 7.3 | Is the share of normalized `answer_en` values with multiple `answer_vi` translations at or below threshold? | Initial |
 | 7.4 | Do English and Vietnamese question templates map one-to-one (crop/disease masked)? Warning only. | Not scheduled |
 | 7.5 | Is the text-only accuracy gap `VI − EN` at or below threshold on the same sample? | Later |
 | 7.6 | Does the Wilson upper bound on post-repair human-audited error rate stay at or below threshold? | Manual |
@@ -81,7 +81,7 @@ Notes on the gates:
 
 ## Rules for every stage
 
-- **Configuration:** models, prompts, and thresholds live in `backend/configs/default.yaml`. `backend/src/app_config.py` locates the file. The `models` section maps each role to its model and settings; `backend/src/main.py` validates it at startup and refuses to start on an invalid role. Typed validation of the other sections is planned once their keys are populated.
+- **Configuration:** models, prompts, and thresholds live in `backend/configs/default.yaml`. `load_pipeline_config()` in `backend/src/app_config.py` is the only code that reads the file; it returns a typed `PipelineConfig` with one field per section. The app validates it at startup and refuses to start on an unknown section or an invalid value. `models` maps each role to its model and settings; `question_table` names the columns of the question table export. A new section needs a model in the module that uses it and a field in `PipelineConfig`.
 - **Caching:** model calls are cached so repeat runs reuse results. The canonical LLM cache key hashes the sample, image hash/bytes, provider/model revision, rendered prompt, generation options, glossary version, and rules version; a cache hit still records which run used it. Today `backend/src/inference/cache.py` keeps responses in memory for the life of the process; persistence and hit records are planned. Image embeddings and match results are cached separately in Silver.
 - **Tracing and observability (planned):** every call, cache hit, retry, review, and gate event is logged locally by `run_id`, `batch_id`, `pair_id`, and `call_id`. For MLflow export, `backend/src/inference/factory.py` will capture call metadata while `backend/src/validation/service.py` publishes sampled non-cached pair traces after `decide()` (5% of `PASS`, 100% of `REPAIR` and `HUMAN`, one run per batch). Git remains the source of truth for prompts.
 - **Run isolation:** each run writes its outputs to its own folder under `data/runs/<run_id>/`.
@@ -123,17 +123,18 @@ Phase 1 (Gold EN) and Phase 2 (Gold VI) share one release schema, where Phase 2 
 | *(resolved from Bronze/Silver)* | `image_ref` | Local path or URI to image bytes |
 | `split_group_id` | `group_id` | Same-leaf group identifier |
 | `split` | `split` | Assigned split (`train`, `val`, `test`) |
-| `question_category` | `q_type` | Needed by `rules.py` and diagnosis alias checks (`7.2`) |
-| `question`, `answer` | `q_en`, `a_en` | Source English text |
+| `question_category` | `question_category` | Needed by `rules.py` and diagnosis alias checks (`7.2`) |
+| `question`, `answer` | `question_en`, `answer_en` | Source English text |
 | `crop`, `disease`, `category`, `severity` | `labels` | Canonical labels for glossary and rule checks |
 
-Run records add `run_id`, `batch_id`, `q_vi`, `a_vi`, `mt_flags`, `attempt`, and `status`, while preserving Phase 1 flags (`orig_split`, `label_suspect`, `quality_flags`, `low_res`, `cognitive_level`, `q_mentions_label`) for audit and ablation.
+Run records add `run_id`, `batch_id`, `question_vi`, `answer_vi`, `translation_flags`, `attempt`, and `status`, while preserving Phase 1 flags (`orig_split`, `label_suspect`, `quality_flags`, `low_res`, `cognitive_level`, `q_mentions_label`) for audit and ablation.
 
 ## Module layout (current scaffold)
 
-Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the feature routers under `/api/v1`, and serves `/health` outside the version because probes must not change with the API; `backend/src/inference/` builds the model clients but has no provider adapter yet. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
+Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the feature routers under `/api/v1`, and serves `/health` outside the version because probes must not change with the API; `backend/src/inference/` builds the model clients but has no provider adapter yet. `backend/src/generation/question_table.py` exports the question table. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
 
 - `backend/src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
+- `backend/src/generation/question_table.py` — exports the unique `train` questions with their counts as a CSV for translators to fill in, plus a manifest naming the source release. Importing the filled table is not implemented.
 - `backend/src/validation/service.py` — runs rule checks (`rules.py`), three judges, Jev (requiring a valid image and structured verdict), `decision.py`, single-pass repair, `gate.py`, and sampled MLflow trace export.
   - `backend/src/validation/rules.py` — pure pair-level rule checks (`5.1`).
   - `backend/src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.

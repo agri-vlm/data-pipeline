@@ -76,19 +76,10 @@ def test_models_that_is_not_a_mapping_stops_startup(write_config, config_text):
         pass
 
 
-@pytest.mark.parametrize(
-    ("config_text", "pipeline_config"),
-    [
-        pytest.param("{}", {}, id="empty_mapping"),
-        pytest.param("", {}, id="empty_file"),
-        pytest.param("models: null", {"models": None}, id="null_models"),
-        pytest.param("models: {}", {"models": {}}, id="empty_models"),
-    ],
-)
-def test_app_without_configured_models_starts(write_config, config_text, pipeline_config):
+@pytest.mark.parametrize("config_text", ["{}", "", "models: null", "models: {}"])
+def test_app_without_configured_models_starts(write_config, config_text):
     write_config(config_text)
 
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert client.app.state.models == {}
-        assert client.app.state.pipeline_config == pipeline_config

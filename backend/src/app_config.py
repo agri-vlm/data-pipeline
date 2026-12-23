@@ -1,9 +1,18 @@
-"""Application settings: one root settings object read from the environment and `.env`."""
+"""Application settings from the environment and `.env`, and the pipeline YAML config they point to.
+
+Each section model lives in the module that uses it. That module receives its section as an argument and must not import
+this one, which would be a circular import.
+"""
 
 from pathlib import Path
+from typing import Any
 
-from pydantic import BaseModel, Field
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from src.generation.question_table import QuestionTableSettings
+from src.inference.llm import ModelSettings
 
 
 class LogSettings(BaseModel):
@@ -26,6 +35,31 @@ class AppConfig(BaseSettings):
         env_nested_max_split=1,
         extra="ignore",
     )
+
+
+class PipelineConfig(BaseModel):
+    """The whole pipeline YAML file, one field per section."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    models: dict[str, ModelSettings] = Field(default_factory=dict)
+    question_table: QuestionTableSettings | None = None
+
+    @field_validator("models", mode="before")
+    @classmethod
+    def _read_blank_models_as_empty(cls, value: Any) -> Any:
+        # YAML reads a `models:` key whose entries are all commented out as null.
+        return {} if value is None else value
+
+
+def load_pipeline_config(config_path: Path) -> PipelineConfig:
+    """Reads and validates the pipeline YAML file; an empty file gives the defaults.
+
+    Raises:
+        ValueError: The file has an unknown section or an invalid value; the message names its location.
+    """
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    return PipelineConfig.model_validate({} if config is None else config)
 
 
 app_config = AppConfig()

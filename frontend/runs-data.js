@@ -95,7 +95,7 @@ const RUNS = [
   { id: 'run_1210b', size: '74,600 images', name: 'Image Verification', state: 'SUCCESS', when: 'today', by: 'reviewer-02', startAt: '13:02', head: 3022,
     steps: [
       { phase: 'Read', actor: 'Pipeline', did: 'read images from', ref: '3 sources', on: 'local', start: 0, end: 120,
-        in: '3 source folders', out: '74,600 images', review: ['label_conflict'] },
+        in: '3 sources', out: '74,600 images', review: ['label_conflict'] },
       { phase: 'Find candidates', actor: 'SSCD', did: 'searched for copies in', ref: '74,600 images', on: 'Kaggle', par: 'find', start: 120, end: 400,
         in: '74,600 images', out: '11,902 candidate pairs' },
       { phase: 'Find candidates', actor: 'DINOv2', did: 'searched for similar images in', ref: '74,600 images', on: 'Kaggle', par: 'find', start: 120, end: 480,

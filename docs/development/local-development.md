@@ -2,7 +2,7 @@
 
 ## Setup
 
-The Python project lives in `backend/`. Run every command on this page from that folder; paths in the settings are relative to it.
+The Python project lives in `backend/`. Run the commands on this page from that folder unless a section says otherwise; paths in the settings are relative to it.
 
 1. Install [uv](https://docs.astral.sh/uv/). It installs Python 3.12 from `.python-version` when missing.
 2. Run `uv sync`, then `uv run pre-commit install` to install the pre-commit, commit-msg and pre-push hooks.
@@ -22,6 +22,14 @@ The Python project lives in `backend/`. Run every command on this page from that
 | `uv run uvicorn src.main:app --reload` | Serve the app at `http://localhost:8000`; feature endpoints under `/api/v1`, API docs at `/docs` |
 | `uv run pre-commit run --all-files` | Hygiene checks, Ruff fix and format on every tracked file |
 | `uv run pytest` | Run the tests |
+
+## Frontend
+
+`frontend/` is a clickable prototype of the review console in plain HTML, CSS and JavaScript, with no build step. It runs on sample data and does not call the backend; the endpoints it shows are proposals. Dataset names and counts in it are made up, because the repository is public. From the repository root:
+
+```bash
+python3 -m http.server 4178 --bind 127.0.0.1 --directory frontend
+```
 
 ## Hooks
 

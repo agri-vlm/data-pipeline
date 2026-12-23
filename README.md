@@ -15,7 +15,6 @@ Phase 1 builds a curated English VQA release (Bronze → Silver → Gold EN); Ph
 | `backend/notebooks/` | Data exploration |
 | `frontend/` | Review console; its lists stay empty until the API has endpoints |
 | `docs/` | Project documentation |
-| `.okf/` | Documentation metadata |
 
 ## Development
 

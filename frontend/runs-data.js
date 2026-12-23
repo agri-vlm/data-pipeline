@@ -1,6 +1,7 @@
 // Sample runs. A run is a list of steps on one clock, in seconds from its start; every state on
 // screen is derived from that clock (screens/runs.js). Step order follows
-// docs/architecture/pipeline-overview.md. Numbers are samples, not pipeline output.
+// docs/architecture/pipeline-overview.md, and runs carry the stage names of LLD v10: Image Verification, Calibration,
+// Generation, Validation, Batch Gate. Numbers are samples, not pipeline output.
 //
 // step: actor + did (+ ref) read as one sentence.
 //   par     steps sharing a value ran in parallel
@@ -50,7 +51,13 @@ const ROLE = {
   DINOv2: 'Finds similar images.',
   XFeat: 'Counts the points that match in two images.',
   Linker: 'Joins matched images into groups.',
-  Ledger: 'Gives one split to each group.'
+  Ledger: 'Gives one split to each group.',
+  Splitter: 'Sets the held-out pairs aside, then makes folds. One leaf group is in one fold only.',
+  Trials: 'Runs each combination of models and prompts on the tuning folds.',
+  Metrics: 'Measures recall, missed errors, cost and time for each combination.',
+  Selection: 'Picks the cheapest combination that passes the limits.',
+  'Held-out': 'Compares the selected combination with the baseline, one time only.',
+  Lock: 'Saves models, prompts, glossary, rules and limits as one policy version.'
 };
 
 // What each actor calls. TextModel.generate and CallContext exist in backend/src/inference/text_model.py;
@@ -74,9 +81,10 @@ const CALLS = {
 // Paths are proposals: the backend has only GET /health and empty /runs, /generation and /validation routers.
 // The version prefix is real: backend/src/main.py mounts every feature router under it.
 const API = '/api/v1';
-const START_PATH = { 'Ingest and link': '/ingestion/runs', 'Translate and validate': '/generation/runs', 'Dry run, 50 pairs': '/generation/runs?limit=50' };
+// Calibration is offline and has no route.
+const START_PATH = { 'Image Verification': '/ingestion/runs', 'Generation and Validation': '/generation/runs', 'Dry run': '/generation/runs?limit=50' };
 const endpoints = (run) => [
-  ['POST', `${API}${START_PATH[run.name]}`, 'Start this kind of run'],
+  ...(START_PATH[run.name] ? [['POST', `${API}${START_PATH[run.name]}`, 'Start this kind of run']] : []),
   ['GET', `${API}/runs/${run.id}`, 'Steps, times and counts on this screen'],
   ['GET', `${API}/runs/${run.id}/items/{item_id}`, 'One item’s path, for Follow'],
   ['POST', `${API}/runs/${run.id}/cancel`, 'Stop, keeping finished calls'],
@@ -84,7 +92,7 @@ const endpoints = (run) => [
   ['PATCH', `${API}/validation/reviews/{item_id}`, 'Reviewer accepts or rejects']
 ];
 const RUNS = [
-  { id: 'run_1210b', size: '74,600 images', name: 'Ingest and link', state: 'SUCCESS', when: 'today', by: 'reviewer-02', startAt: '13:02', head: 3022,
+  { id: 'run_1210b', size: '74,600 images', name: 'Image Verification', state: 'SUCCESS', when: 'today', by: 'reviewer-02', startAt: '13:02', head: 3022,
     steps: [
       { phase: 'Read', actor: 'Pipeline', did: 'read images from', ref: '3 sources', on: 'local', start: 0, end: 120,
         in: '3 source folders', out: '74,600 images', review: ['label_conflict'] },
@@ -119,23 +127,23 @@ const RUNS = [
         6: ['wait', 'Waits for the reviewer'] } }
     ] },
 
-  { id: 'run_1209a', batch: 'batch_2026-12', size: '812 pairs', name: 'Translate and validate', state: 'SUCCESS', when: 'yesterday', by: 'reviewer-01', startAt: '09:10', head: 2442,
+  { id: 'run_1209a', batch: 'batch_2026-12', size: '812 pairs', name: 'Generation and Validation', state: 'SUCCESS', when: 'yesterday', by: 'reviewer-01', startAt: '09:10', head: 2442,
     steps: [
-      { phase: 'Translate', actor: 'Pipeline', did: 'loaded', ref: '812 English pairs', on: 'local', start: 0, end: 12,
+      { phase: 'Generation', actor: 'Pipeline', did: 'loaded', ref: '812 English pairs', on: 'local', start: 0, end: 12,
         in: 'Gold EN release', out: '812 pairs' },
-      { phase: 'Translate', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 12, end: 852,
+      { phase: 'Generation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 12, end: 852,
         in: '812 pairs', out: '812 translations', cached: '503 of 812' },
-      { phase: 'Check', actor: 'Rules', did: 'checked text in', ref: '812 pairs', on: 'local', start: 852, end: 860,
+      { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '812 pairs', on: 'local', start: 852, end: 860,
         in: '812 pairs', out: '790 clean, 22 flagged' },
-      { phase: 'Check', actor: 'Judge A', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1700,
+      { phase: 'Validation', actor: 'Judge A', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1700,
         in: '790 pairs', out: '752 yes, 38 no' },
-      { phase: 'Check', actor: 'Judge B', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1880,
+      { phase: 'Validation', actor: 'Judge B', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1880,
         in: '790 pairs', out: '739 yes, 51 no' },
-      { phase: 'Check', actor: 'Judge C', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1620,
+      { phase: 'Validation', actor: 'Judge C', did: 'voted on', ref: '790 pairs', on: 'LLM API', par: 'check', start: 860, end: 1620,
         in: '790 pairs', out: '747 yes, 43 no' },
-      { phase: 'Decide', actor: 'Jev', did: 'read image, text and votes for', ref: '790 pairs', on: 'LLM API', start: 1880, end: 2200,
+      { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: '790 pairs', on: 'LLM API', start: 1880, end: 2200,
         in: '790 pairs, 3 votes each', out: '41 fixable, 37 to review' },
-      { phase: 'Decide', actor: 'Decision', did: 'sorted', ref: '812 pairs', on: 'local', start: 2200, end: 2202,
+      { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: '812 pairs', on: 'local', start: 2200, end: 2202,
         in: '812 pairs', out: '712 passed, 41 repair, 59 to review', route: { rules: DECIDE, n: [22, 3, 34, 41, 0, 712] } },
       { phase: 'Repair once', actor: 'Translator', did: 'translated again', ref: '41 pairs', on: 'LLM API', start: 2202, end: 2300,
         in: '41 pairs with Jev’s notes', out: '41 new translations' },
@@ -177,24 +185,24 @@ const RUNS = [
         7: ['person', 'No image, so a reviewer decides'] } }
     ] },
 
-  { id: 'run_1208c', batch: 'batch_2026-11', size: '64 pairs', name: 'Translate and validate', state: 'FAILED', when: '2 days ago', by: 'reviewer-02', startAt: '16:40', head: 600,
+  { id: 'run_1208c', batch: 'batch_2026-11', size: '64 pairs', name: 'Generation and Validation', state: 'FAILED', when: '2 days ago', by: 'reviewer-02', startAt: '16:40', head: 600,
     steps: [
-      { phase: 'Translate', actor: 'Pipeline', did: 'loaded', ref: '64 English pairs', on: 'local', start: 0, end: 1,
+      { phase: 'Generation', actor: 'Pipeline', did: 'loaded', ref: '64 English pairs', on: 'local', start: 0, end: 1,
         in: 'Gold EN release', out: '64 pairs' },
-      { phase: 'Translate', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 1, end: 361,
+      { phase: 'Generation', actor: 'Translator', did: 'translated with', ref: 'glossary v7', on: 'LLM API', start: 1, end: 361,
         in: '64 pairs', out: '64 translations' },
-      { phase: 'Check', actor: 'Rules', did: 'checked text in', ref: '64 pairs', on: 'local', start: 361, end: 362,
+      { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '64 pairs', on: 'local', start: 361, end: 362,
         in: '64 pairs', out: '62 clean, 2 flagged' },
-      { phase: 'Check', actor: 'Judge A', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 540,
+      { phase: 'Validation', actor: 'Judge A', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 540,
         in: '62 pairs', out: '58 yes, 4 no' },
-      { phase: 'Check', actor: 'Judge B', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 735,
+      { phase: 'Validation', actor: 'Judge B', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 735,
         fail: { at: 600, done: 41, total: 62, error: 'The provider refused the calls (HTTP 429) after 3 retries. Resume starts at pair 42.' },
         in: '62 pairs', out: '56 yes, 6 no' },
-      { phase: 'Check', actor: 'Judge C', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 555,
+      { phase: 'Validation', actor: 'Judge C', did: 'voted on', ref: '62 pairs', on: 'LLM API', par: 'check', start: 362, end: 555,
         in: '62 pairs', out: '57 yes, 5 no' },
-      { phase: 'Decide', actor: 'Jev', did: 'read image, text and votes for', ref: '62 pairs', on: 'LLM API', start: 735, end: 800,
+      { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: '62 pairs', on: 'LLM API', start: 735, end: 800,
         in: '62 pairs, 3 votes each', out: '51 clear, 8 fixable, 3 to review' },
-      { phase: 'Decide', actor: 'Decision', did: 'sorted', ref: '64 pairs', on: 'local', start: 800, end: 802,
+      { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: '64 pairs', on: 'local', start: 800, end: 802,
         in: '64 pairs', out: '51 passed, 8 repair, 5 to review', route: { rules: DECIDE, n: [2, 0, 3, 8, 0, 51] } },
       { phase: 'Repair once', actor: 'Translator', did: 'translated again', ref: '8 pairs', on: 'LLM API', start: 802, end: 822,
         in: '8 pairs with Jev’s notes', out: '8 new translations' },
@@ -204,16 +212,27 @@ const RUNS = [
         in: '8 pairs', out: '6 passed, 2 to review', route: { rules: DECIDE, n: [0, 0, 0, 0, 2, 6] } }
     ], follow: [] },
 
-  { id: 'run_1208b', size: '50 pairs', name: 'Dry run, 50 pairs', state: 'SUCCESS', when: '2 days ago', by: 'reviewer-02', startAt: '11:02', head: 182,
+  { id: 'run_1208b', size: '50 pairs', name: 'Dry run', state: 'SUCCESS', when: '2 days ago', by: 'reviewer-02', startAt: '11:02', head: 182,
     steps: [
-      { phase: 'Translate', actor: 'Translator', did: 'translated', ref: '50 pairs', on: 'LLM API', start: 0, end: 60,
+      { phase: 'Generation', actor: 'Translator', did: 'translated', ref: '50 pairs', on: 'LLM API', start: 0, end: 60,
         in: '50 pairs', out: '50 translations' },
-      { phase: 'Check', actor: 'Rules', did: 'checked text in', ref: '50 pairs', on: 'local', start: 60, end: 61,
+      { phase: 'Validation', actor: 'Rules', did: 'checked text in', ref: '50 pairs', on: 'local', start: 60, end: 61,
         in: '50 pairs', out: '49 clean, 1 flagged' },
-      { phase: 'Check', actor: 'Judge A', did: 'voted on', ref: '49 pairs', on: 'LLM API', par: 'check', start: 61, end: 120, in: '49 pairs', out: '44 yes, 5 no' },
-      { phase: 'Check', actor: 'Judge B', did: 'voted on', ref: '49 pairs', on: 'LLM API', par: 'check', start: 61, end: 138, in: '49 pairs', out: '42 yes, 7 no' },
-      { phase: 'Check', actor: 'Judge C', did: 'voted on', ref: '49 pairs', on: 'LLM API', par: 'check', start: 61, end: 112, in: '49 pairs', out: '43 yes, 6 no' },
-      { phase: 'Decide', actor: 'Jev', did: 'read image, text and votes for', ref: '49 pairs', on: 'LLM API', start: 138, end: 180, in: '49 pairs, 3 votes each', out: '7 fixable, 2 to review' },
-      { phase: 'Decide', actor: 'Decision', did: 'sorted', ref: '50 pairs', on: 'local', start: 180, end: 182, in: '50 pairs', out: '40 passed, 7 repair, 3 to review', route: { rules: DECIDE, n: [1, 0, 2, 7, 0, 40] } }
+      { phase: 'Validation', actor: 'Judge A', did: 'voted on', ref: '49 pairs', on: 'LLM API', par: 'check', start: 61, end: 120, in: '49 pairs', out: '44 yes, 5 no' },
+      { phase: 'Validation', actor: 'Judge B', did: 'voted on', ref: '49 pairs', on: 'LLM API', par: 'check', start: 61, end: 138, in: '49 pairs', out: '42 yes, 7 no' },
+      { phase: 'Validation', actor: 'Judge C', did: 'voted on', ref: '49 pairs', on: 'LLM API', par: 'check', start: 61, end: 112, in: '49 pairs', out: '43 yes, 6 no' },
+      { phase: 'Validation', actor: 'Jev', did: 'read image, text and votes for', ref: '49 pairs', on: 'LLM API', start: 138, end: 180, in: '49 pairs, 3 votes each', out: '7 fixable, 2 to review' },
+      { phase: 'Validation', actor: 'Decision', did: 'sorted', ref: '50 pairs', on: 'local', start: 180, end: 182, in: '50 pairs', out: '40 passed, 7 repair, 3 to review', route: { rules: DECIDE, n: [1, 0, 2, 7, 0, 40] } }
+    ], follow: [] },
+
+  { id: 'run_1207a', policy: 'policy_v3', size: '240 pairs', name: 'Calibration', state: 'SUCCESS', when: '3 days ago', by: 'reviewer-01', startAt: '09:30', head: 5520,
+    steps: [
+      { phase: 'Sample', actor: 'Pipeline', did: 'took', ref: '240 reviewed pairs', on: 'local', start: 0, end: 20, in: 'Reviewed images and pairs', out: '240 pairs' },
+      { phase: 'Sample', actor: 'Splitter', did: 'set aside', ref: '60 held-out pairs', on: 'local', start: 20, end: 25, in: '240 pairs', out: '180 tuning pairs in 5 folds, 60 held-out pairs' },
+      { phase: 'Trials', actor: 'Trials', did: 'ran', ref: '12 combinations', on: 'LLM API', start: 25, end: 4400, in: '180 pairs, 12 combinations', out: 'Results for 12 combinations on 5 folds' },
+      { phase: 'Selection', actor: 'Metrics', did: 'measured', ref: '12 combinations', on: 'local', start: 4400, end: 4460, in: 'Results for 12 combinations', out: '4 combinations pass the limits' },
+      { phase: 'Selection', actor: 'Selection', did: 'picked', ref: 'the cheapest combination', on: 'local', start: 4460, end: 4465, in: '4 combinations', out: '1 combination' },
+      { phase: 'Confirmation', actor: 'Held-out', did: 'compared with the baseline on', ref: '60 pairs', on: 'LLM API', start: 4465, end: 5515, in: '60 held-out pairs', out: 'All limits passed' },
+      { phase: 'Confirmation', actor: 'Lock', did: 'locked', ref: 'policy_v3', on: 'local', start: 5515, end: 5520, in: '1 combination', out: 'policy_v3 locked' }
     ], follow: [] }
 ];

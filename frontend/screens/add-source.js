@@ -143,7 +143,7 @@ function ingestStep(d) {
         <td class="num muted">${fmt(a.before)}</td><td class="num"><b>+${fmt(a.n)}</b></td><td class="num">${fmt(a.before + a.n)}</td></tr>`).join(''), { cls: 'dist', empty: 'No classes selected' }), '', false)}</div>
       <div class="narrow">${card('Checks', table(['Check', 'State'], checks.map(([name, ok, text]) => `<tr><td>${name}<div class="small muted">${text}</div></td><td>${status(ok ? 'PASS' : 'NEEDS REVIEW')}</td></tr>`).join('')), '', false)}</div></div>
     <details class="why"><summary>Adapter config</summary><pre class="call">${esc(config)}</pre></details>
-    ${endpointList([['POST', `${API}/ingestion/sources/profile`, 'Read a file and count its columns and values'], ['PUT', `${API}/ingestion/sources/{name}`, 'Save the adapter config'], ['POST', `${API}/ingestion/runs`, 'Start ingestion for the sources in the queue']])}`;
+    ${endpointList([['POST', `${API}/ingestion/sources/profile`, 'Read a file and count its columns and values'], ['PUT', `${API}/ingestion/sources/{name}`, 'Save the adapter config'], ['POST', `${API}/ingestion/runs`, 'Start Image Verification for the sources in the queue']])}`;
 }
 
 SCREENS.addsource = {

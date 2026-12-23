@@ -54,11 +54,13 @@ function batchReport() {
           <button class="btn danger" style="margin-top:10px" data-act="rp_block" ${r.note.trim() ? '' : 'disabled'}><i class="ph ph-hand"></i>Block</button>`)}
         ${card('History', r.log.length ? `<div class="timeline">${r.log.map((l) => `<div class="ev"><span>${status(l.to)}<div class="small muted">${l.t}, reviewer-02</div>${esc(l.why)}</span></div>`).join('')}</div>` : '<span class="muted">No decisions</span>')}
       </div>
-    </div>`;
+    </div>
+    ${edaSection(true)}`;
 }
 SCREENS.report = {
   title: 'Batches',
   render: () => (reportState().sel ? batchReport() : batchList()),
+  unmount() { edaState().find = ''; },
   opened: () => reportState().sel,
   close() { reportState().sel = null; }
 };

@@ -15,7 +15,8 @@ function overview() {
       ${stat(`${batchState() === 'RELEASED' ? 1 : 0} / 1`, 'batches released', 'report')}
     </div>
     <section><div class="head"><h2>Runs</h2><span class="small muted">Read ${READ.at}</span>${refreshButton('sm')}</div>${table(['Run', 'State', 'Input', 'Result', ['Open reviews', 'num'], 'Started'], runRows(), { cls: 'runs', id: 'runs-body' })}</section>
-    ${endpointList([['GET', `${API}/runs`, 'Runs']])}`;
+    ${edaSection(false)}
+    ${endpointList([['GET', `${API}/runs`, 'Runs'], ['GET', `${API}/sources/stats`, 'Class counts of the source images']])}`;
   return pane('Overview', body, '', 'p-story');
 }
 
@@ -27,7 +28,7 @@ SCREENS.dashboard = {
     return run ? runPanes(run) : overview();
   },
   mount: paintRun,
-  unmount() { Object.assign(runsState(), { cursor: null, playing: false }); },
+  unmount() { Object.assign(runsState(), { cursor: null, playing: false }); edaState().find = ''; },
   opened: () => runById(runsState().sel)?.id,
   close() { Object.assign(runsState(), { sel: null, cursor: null, playing: false }); }
 };

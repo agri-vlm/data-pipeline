@@ -131,7 +131,7 @@ Run records add `run_id`, `batch_id`, `q_vi`, `a_vi`, `mt_flags`, `attempt`, and
 
 ## Module layout (current scaffold)
 
-Status: scaffold. `backend/src/main.py` loads the YAML config and serves `/health`; `backend/src/inference/` builds the model clients but has no provider adapter yet. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
+Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the feature routers under `/api/v1`, and serves `/health` outside the version because probes must not change with the API; `backend/src/inference/` builds the model clients but has no provider adapter yet. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
 
 - `backend/src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
 - `backend/src/validation/service.py` — runs rule checks (`rules.py`), three judges, Jev (requiring a valid image and structured verdict), `decision.py`, single-pass repair, `gate.py`, and sampled MLflow trace export.

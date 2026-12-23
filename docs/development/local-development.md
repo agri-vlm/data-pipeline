@@ -19,7 +19,7 @@ The Python project lives in `backend/`. Run every command on this page from that
 
 | Command | Does |
 |---|---|
-| `uv run uvicorn src.main:app --reload` | Serve the app at `http://localhost:8000`; API docs at `/docs` |
+| `uv run uvicorn src.main:app --reload` | Serve the app at `http://localhost:8000`; feature endpoints under `/api/v1`, API docs at `/docs` |
 | `uv run pre-commit run --all-files` | Hygiene checks, Ruff fix and format on every tracked file |
 | `uv run pytest` | Run the tests |
 

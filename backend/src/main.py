@@ -4,7 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 import yaml
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from src.app_config import app_config
 from src.generation.router import router as generation_router
@@ -37,10 +37,14 @@ async def lifespan(app: FastAPI):
     yield
 
 
+# The version covers the whole HTTP contract, so feature routers never name it. A breaking change gets a new prefix.
+api_v1 = APIRouter(prefix="/api/v1")
+api_v1.include_router(runs_router)
+api_v1.include_router(generation_router)
+api_v1.include_router(validation_router)
+
 app = FastAPI(title=app_config.app_title, version="0.1.0", lifespan=lifespan)
-app.include_router(runs_router)
-app.include_router(generation_router)
-app.include_router(validation_router)
+app.include_router(api_v1)
 
 
 @app.get("/health", tags=["system"])

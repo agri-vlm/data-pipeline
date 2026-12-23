@@ -131,7 +131,7 @@ function ingestStep(d) {
   const m = mapFile(d), held = d.license === 'Not clear', known = m.unique.length - m.unknown;
   const state = d.queued ? 'QUEUED' : !m.ready ? 'NEEDS REVIEW' : held ? 'HELD' : 'READY';
   const now = new Map(classStats('').map((c) => [`${c.crop}.${c.disease}`, c.n]));
-  const added = countBy(m.unique.filter((r) => m.classOf(r)), m.classOf).map(([key, n]) => ({ key, n, before: now.get(key) || 0 })), max = Math.max(...added.map((a) => a.before + a.n));
+  const added = countBy(m.unique.filter((r) => m.classOf(r)), m.classOf).map(([key, n]) => ({ crop: key.split('.')[0], disease: key.split('.')[1], n, before: now.get(key) || 0 })), max = Math.max(...added.map((a) => a.before + a.n));
   const parts = held ? [['held', m.unique.length, '--s-pending']] : [['with a known class', known, '--s-pass'], ['with an unknown class', m.unknown, '--s-pending']];
   const all = m.classes.length + m.captures.length, required = RECORD_FIELDS.filter((f) => f.required).length;
   const checks = [['Required fields', !m.missing.length, `${required - m.missing.length} / ${required} have a column`], ['Schema values', !m.open.length, `${all - m.open.length} / ${all} selected`], ['License', !held, esc(d.license)]];
@@ -139,9 +139,8 @@ function ingestStep(d) {
     '  classes:', ...m.classes.map((c) => `    "${c.raw}": ${c.value || '?'}`), ...(m.captures.length ? ['  capture_setting:', ...m.captures.map((c) => `    "${c.raw}": ${c.value || '?'}`)] : [])].join('\n');
   return `${hero(status(state), m.missing.length || m.open.length ? progress(all - m.open.length, all, 'schema values selected', '--s-pending') : ratio(parts), held ? 'The images stay out of all splits until the license is clear.' : '')}
     <div class="stats three">${statCell(fmt(m.pairs), 'pairs to add')}${statCell(fmt(SAMPLE_FILE.length - m.pairs), 'empty rows to remove')}${statCell(fmt(m.images.length - m.unique.length), 'duplicate images to merge')}</div>
-    <div class="cols"><div class="wide">${card('Images for each class', table(['Class', '<span class="sr">Bar</span>', ['Now', 'num'], ['New', 'num'], ['Total', 'num']], added.map((a) => `<tr><th scope="row">${className({ crop: a.key.split('.')[0], disease: a.key.split('.')[1] })}</th>
-        <td><span class="dist-bar" style="width:${((a.before + a.n) / max) * 100}%"><i style="flex:${a.before};background:var(--line-2)"></i><i style="flex:${a.n};min-width:3px;background:var(--blue)"></i></span></td>
-        <td class="num muted">${fmt(a.before)}</td><td class="num"><b>+${fmt(a.n)}</b></td><td class="num">${fmt(a.before + a.n)}</td></tr>`).join(''), { cls: 'dist', empty: 'No classes selected' }), '', false)}</div>
+    <div class="cols"><div class="wide">${card('Images for each class', table([...CLASS_HEADS, BAR_HEAD, ['Now', 'num'], ['New', 'num'], ['Total', 'num']], classRows(added, (a) => a.n, (a) => `<td><span class="dist-bar" style="width:${((a.before + a.n) / max) * 100}%"><i style="flex:${a.before};background:var(--line-2)"></i><i style="flex:${a.n};min-width:3px;background:var(--blue)"></i></span></td>
+        <td class="num muted">${fmt(a.before)}</td><td class="num"><b>+${fmt(a.n)}</b></td><td class="num">${fmt(a.before + a.n)}</td>`, { figure: (n) => `+${fmt(n)}` }), { cls: 'dist', empty: 'No classes selected' }), '', false)}</div>
       <div class="narrow">${card('Checks', table(['Check', 'State'], checks.map(([name, ok, text]) => `<tr><td>${name}<div class="small muted">${text}</div></td><td>${status(ok ? 'PASS' : 'NEEDS REVIEW')}</td></tr>`).join('')), '', false)}</div></div>
     <details class="why"><summary>Adapter config</summary><pre class="call">${esc(config)}</pre></details>
     ${endpointList([['POST', `${API}/ingestion/sources/profile`, 'Read a file and count its columns and values'], ['PUT', `${API}/ingestion/sources/{name}`, 'Save the adapter config'], ['POST', `${API}/ingestion/runs`, 'Start Image Verification for the sources in the queue']])}`;

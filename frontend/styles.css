@@ -195,6 +195,8 @@ mark { background: var(--mark); padding: 0 2px; border-radius: 2px; color: inher
 /* Tables. One format for every list of records: a quiet header, 48px rows, figures on the right,
    the state as the largest word. Variants below set column widths only. */
 .tbl-wrap { position: relative; overflow-x: auto; }
+/* A table outside a card draws its own frame. */
+.tbl-wrap:not(.card *) { border: 1px solid var(--line); border-radius: 8px; }
 table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .t thead th { height: 36px; padding: 0 12px; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line-2); white-space: nowrap; }
 .t tbody > tr > * { height: 48px; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -219,14 +221,17 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
 .t.pair .answer > * { height: 112px; } .t.pair textarea { display: block; }
 .t.runs { min-width: 800px; } .t.runs th:nth-child(2), .t.runs th:nth-child(3) { width: 14%; } .t.runs th:nth-child(4) { width: 32%; } .t.runs th:nth-child(5) { width: 11%; } .t.runs th:nth-child(6) { width: 13%; }
 .t.batches { min-width: 860px; } .t.batches th:nth-child(3) { width: 36%; } .t.batches th:nth-child(5) { width: 9%; }
-/* One row per class, next to its bar, so the rows are lower. */
-.t.dist tbody > tr > * { height: 28px; padding-top: 2px; padding-bottom: 2px; }
+/* One row per class, next to its bar, so the rows are lower. Lines separate crops, not diseases. */
+.t.dist tbody > tr > * { height: 28px; padding-top: 2px; padding-bottom: 2px; border-bottom: 0; }
+.t.dist tbody > tr.first:not(:first-child) > * { border-top: 1px solid var(--line); }
 .t.dist tbody th { font-weight: 400; text-align: left; white-space: nowrap; }
 .t.dist tbody th::first-letter { text-transform: uppercase; }
-.t.dist th:nth-child(2) { width: 100%; }
-.t.dist tr[data-on="false"] { opacity: .35; }
+.t.dist th.grow { width: 100%; }
+.t.dist tbody > tr > th.crop { padding-top: 6px; vertical-align: top; font-weight: 600; background: var(--surface); border-right: 1px solid var(--line); }
+.t.dist .crop span { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.t.dist tr[data-on="false"] > :not(.crop) { opacity: .35; }
 .t.dist tr[data-on="true"] > * { background: var(--flow-soft); }
-.dist-bar { display: flex; gap: 1px; height: 14px; min-width: 2px; border-radius: 3px; overflow: hidden; }
+.dist-bar { display: flex; gap: 1px; height: 14px; min-width: 5px; border-radius: 3px; overflow: hidden; }
 
 /* State and result: what the eye must find first. */
 .state { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; white-space: nowrap; color: var(--ink); }
@@ -296,12 +301,15 @@ section > h2 { font-size: 18px; margin-bottom: 4px; }
 .eda h2 { font-size: 18px; }
 .eda h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
 .eda .field { width: 150px; }
-.eda-cols { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 32px; }
+.eda .figs { margin-bottom: 8px; }
+.eda-cols { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; }
 .eda-side, .share { display: flex; flex-direction: column; }
-.eda-side { gap: 22px; }
+.eda-side { align-self: start; border: 1px solid var(--line); border-radius: 8px; }
+.eda-side > * { padding: 14px 16px; }
+.eda-side > * + * { border-top: 1px solid var(--line); }
 .share { gap: 4px; }
 .share .ln b { width: 44px; text-align: right; font-weight: 600; }
-.find-i { width: 100%; display: flex; flex-direction: column; padding: 8px 10px; margin-left: -10px; border: 0; border-radius: 6px; background: none; font-size: 13px; text-align: left; cursor: pointer; }
+.find-i { width: calc(100% + 20px); display: flex; flex-direction: column; padding: 8px 10px; margin-left: -10px; border: 0; border-radius: 6px; background: none; font-size: 13px; text-align: left; cursor: pointer; }
 .find-i b { font-size: 22px; line-height: 1.25; font-weight: 600; }
 .find-i span { color: var(--muted); }
 .find-i:hover { background: var(--surface-2); }
@@ -459,7 +467,9 @@ summary + * { margin-top: 8px; }
   .stat:nth-child(odd) { border-left: 0; }
   .stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .hero { grid-template-columns: minmax(0, 1fr); }
-  .dist :is(td, th):nth-child(4) { display: none; }
+  .dist .share-col { display: none; }
+  .t.dist tr > * { padding-left: 8px; padding-right: 8px; }
+  .t.dist th.grow { min-width: 72px; }
   .g2, .g3, .g4 { grid-template-columns: minmax(0, 1fr); }
   .tl { grid-template-columns: 72px minmax(0, 1fr); padding: 10px; }
 }

@@ -1,4 +1,4 @@
-// Shell of the prototype: router, fixed sidebar, shared view helpers, toasts.
+// Shell of the console: router, fixed sidebar, shared view helpers, toasts.
 // Screens live in screens/ and register into SCREENS, ACTIONS and KEYS.
 
 // A screen with `panes` lays out its own panes; the others are placed in a single one.
@@ -8,7 +8,7 @@ const ACTIONS = {};   // data-act name -> handler(el, event)
 const KEYS = {};      // route -> { key: handler }
 const S = {};         // per-screen UI state, kept across navigation
 
-// A count may be a function so the sidebar follows the sample data as it changes.
+// A count may be a function so the sidebar follows the data as it changes.
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four', () => (RUNS.some((r) => r.state === 'RUNNING') ? 'run' : '')], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
   { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => SOURCES.length + addState().queued.length], ['dryrun', 'Dry run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
@@ -18,7 +18,7 @@ const NAV = [
 const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources', newbatch: 'report' };
 
 const STATE_TAG = {
-  PASS: 'ok', SUCCESS: 'ok', HEALTHY: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
+  PASS: 'ok', SUCCESS: 'ok', UP: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
   PENDING: 'warn', DEGRADED: 'warn', HELD: 'warn', 'NEEDS REVIEW': 'warn', ESCALATE: 'warn', CONFLICT: 'warn', UNKNOWN: 'warn',
   REJECTED: 'bad', FAILED: 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
@@ -79,7 +79,7 @@ function toast(msg, undo) {
 }
 
 // Every change goes through record(), so the Activity screen misses none. Entries are only ever added.
-function record(entry) { ACTIVITY.unshift({ day: 'This session', t: now(), by: 'reviewer-02', from: '', why: '', ...entry, seq: ACTIVITY.length + 1 }); }
+function record(entry) { ACTIVITY.unshift({ day: 'This session', t: now(), by: REVIEWER, from: '', why: '', ...entry, seq: ACTIVITY.length + 1 }); }
 function change(entry, msg, undo) {
   record(entry);
   const { seq } = ACTIVITY[0];
@@ -94,9 +94,7 @@ function go(r) { location.hash = '#/' + r; }
 function renderSide(active, first) {
   const nav = NAV_PARENT[active] || active;
   const groups = NAV.map((g) => `<div class="nav-group">${g.title ? `<div class="nav-title">${g.title}</div>` : ''}${g.items.map(([id, label, icon, count]) => { const n = typeof count === 'function' ? count() : count; return `<a class="nav-i" href="#/${id}" ${id === nav ? 'aria-current="page"' : ''}><i class="ph ${icon}"></i>${label}${n === 'run' ? '<span class="dot" title="Running"></span>' : n ? `<span class="n">${n}</span>` : ''}</a>`; }).join('')}</div>`).join('');
-  document.getElementById('side').innerHTML = `
-    ${groups}
-    <div class="side-foot"><i class="ph ph-user-circle"></i>reviewer-02</div>`;
+  document.getElementById('side').innerHTML = groups;
   // On a narrow window the sidebar is one scrolling row; keep the open screen in sight.
   const side = document.getElementById('side'), here = side.querySelector('[aria-current]');
   if (here && first) side.scrollLeft = here.offsetLeft - 16;
@@ -198,7 +196,7 @@ document.getElementById('find').addEventListener('keydown', (e) => {
   const hitQ = QUEUE.find((x) => x.id.toLowerCase().includes(q));
   const hitR = RELABEL.find((x) => x.id === q);
   if (q.startsWith('run')) { if (RUNS.some((r) => r.id === q)) runsState().sel = q; go('dashboard'); }
-  else if (q.startsWith('grp')) { SCREENS.group.close(); if (q === GROUP.id) S.group = q; go('group'); }
+  else if (q.startsWith('grp')) { SCREENS.group.close(); if (groupById(q)) S.group = q; go('group'); }
   else if (hitR) { relabelState().sel = hitR.id; go('relabel'); }
   else if (hitQ) go(hitQ.kind);
   else toast(`No match for “${e.target.value}”`);

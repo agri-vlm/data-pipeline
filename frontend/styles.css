@@ -1,4 +1,4 @@
-/* Review console prototype: white panes with vertical title rails, square cards, one green accent.
+/* Review console: white panes with vertical title rails, square cards, one green accent.
    Green marks where you are and what passed. In a run, blue, teal, violet and pink say who did a step;
    yellow, orange and red say it needs attention. */
 :root {
@@ -72,7 +72,6 @@ i.ph, i.ph-fill, i.ph-bold { font-size: 16px; line-height: 1; flex: none; }
 .nav-i[aria-current="page"] { background: var(--accent); color: var(--on-accent); }
 .nav-i .n { margin-left: auto; font-size: 12px; }
 .nav-i .dot { width: 8px; height: 8px; border-radius: 999px; margin-left: auto; background: currentColor; }
-.side-foot { margin-top: auto; padding: 8px 8px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .crumbs { display: flex; align-items: center; gap: 6px; margin-left: 12px; font-size: 13px; color: var(--muted); min-width: 0; white-space: nowrap; }
 .crumbs b { color: var(--ink); font-weight: 500; }
 .bar-start { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
@@ -464,7 +463,7 @@ summary + * { margin-top: 8px; }
   .side { position: relative; flex-direction: row; gap: 4px; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .nav-group { flex-direction: row; gap: 4px; }
   .nav-i { white-space: nowrap; }
-  .nav-title, .side-foot { display: none; }
+  .nav-title { display: none; }
   .panes, .panes:has(.p-step) { display: flex; flex-direction: column; }
   .pane { flex: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .rail { display: none; }

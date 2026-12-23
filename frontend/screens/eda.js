@@ -71,6 +71,7 @@ function shareBar(title, parts) {
 }
 function edaSection(isBatch) {
   const st = edaState(), source = isBatch ? '' : st.source, classes = isBatch ? batchStats() : classStats(source);
+  if (!classes.length) return `<section class="eda"><h2>Class distribution</h2>${noData(isBatch ? 'No pairs yet' : 'No images yet')}</section>`;
   const by = isBatch ? 'outcome' : st.by, total = sum(classes.map((c) => c.n));
   const parts = isBatch ? OUTCOMES.map((o) => o[0]) : COLOUR_BY[by], colours = isBatch ? OUTCOME_SERIES : SERIES;
   const rows = st.level === 'crop' ? byCrop(classes, by) : classes, max = Math.max(...rows.map((r) => r.n));

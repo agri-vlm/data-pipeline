@@ -25,7 +25,7 @@ SCREENS.queue = {
     const kinds = ['', 'quarantine', 'link_pair', 'qa_validation', 'label_conflict'];
     return `
       ${head('Queue', 'Highest priority first',
-        '<button class="btn primary" data-act="q_next"><i class="ph ph-arrow-right"></i>Next<span class="kbd">N</span></button>')}
+        `<button class="btn primary" data-act="q_next" ${rows.length ? '' : 'disabled'}><i class="ph ph-arrow-right"></i>Next<span class="kbd">N</span></button>`)}
       <div class="row">
         <div class="chips">${kinds.map((k) => `<button class="chip" data-act="q_kind" data-id="${k}" aria-pressed="${st.kind === k}">${k ? `<i class="ph ${KIND_ICON[k]}"></i>${REVIEW_LABEL[k]}` : 'All'}<span class="n">${QUEUE.filter((q) => (!k || q.kind === k) && (!st.run || q.run === st.run)).length}</span></button>`).join('')}</div>
         <span class="spacer"></span>
@@ -35,8 +35,8 @@ SCREENS.queue = {
       ${rows.length ? `<div class="sqs">${rows.map((q) => square(esc(q.id), `
         <span class="reason">${esc(q.why)}</span><dl class="props"><dt>Type</dt><dd>${kindName(q.kind)}</dd><dt>Run</dt><dd>${q.run}</dd></dl>${queuePreview(q)}`,
         `<span class="${q.p === 'P0' ? 'urgent' : ''}">${q.p}</span><span class="spacer"></span>${q.age} h in queue`,
-        `data-act="open" data-id="${esc(q.id)}"`)).join('')}</div>` : '<p class="muted">No items match this filter.</p>'}
-      ${S.decisions?.length ? card('Recent decisions', `<div class="timeline">${S.decisions.slice(0, 6).map((d) => `<div class="ev"><i class="ph ph-check"></i><span><b>${esc(d.id)}</b> ${tag(d.verdict)}<div class="small muted">${d.t}, reviewer-02</div></span></div>`).join('')}</div>`) : ''}`;
+        `data-act="open" data-id="${esc(q.id)}"`)).join('')}</div>` : noData(QUEUE.length ? 'No items match this filter.' : 'No items to review')}
+      ${S.decisions?.length ? card('Recent decisions', `<div class="timeline">${S.decisions.slice(0, 6).map((d) => `<div class="ev"><i class="ph ph-check"></i><span><b>${esc(d.id)}</b> ${tag(d.verdict)}<div class="small muted">${d.t}, ${REVIEWER}</div></span></div>`).join('')}</div>`) : ''}`;
   }
 };
 
@@ -64,7 +64,7 @@ SCREENS.link_pair = {
         <div class="narrow">${card('Evidence', `<dl class="kv" style="grid-template-columns:100px 1fr">
             <dt>XFeat</dt><dd><b class="big">${m}</b> matching points<div class="small muted">A review is necessary from 40 to 159</div></dd>
             <dt>Splits</dt><dd>${tag(sa)} ${tag(sb)}</dd>
-            <dt>Sources</dt><dd>LabLeafVQA, FieldLeafVQA</dd></dl>`)}
+            <dt>Sources</dt><dd>${esc((it.sources || []).join(', ') || 'Not known')}</dd></dl>`)}
           ${card('Effect', `<dl class="kv" style="grid-template-columns:100px 1fr">
             <dt>Same leaf</dt><dd>Put the images in one group${sa !== sb ? '. Hold the newer image' : ''}</dd>
             <dt>Different</dt><dd>Remove the link</dd>
@@ -84,23 +84,15 @@ SCREENS.quarantine = {
   render() {
     const it = openItem('quarantine');
     if (!it) return head('Quarantine') + emptyState('No held images to review');
-    const pic = (id, split, note, rot) => `<figure style="margin:0;display:flex;flex-direction:column;gap:8px"><div class="pic" style="height:220px">${leaf(180, { rotate: rot, alt: id })}</div><figcaption><div class="row">${ref(id)}${tag(split)}</div><div class="small muted">${note}</div></figcaption></figure>`;
+    const pic = ({ id, split, note }, i) => `<figure style="margin:0;display:flex;flex-direction:column;gap:8px"><div class="pic" style="height:220px">${leaf(180, { rotate: i * 9, alt: id })}</div><figcaption><div class="row">${ref(id)}${tag(split)}</div><div class="small muted">${esc(note)}</div></figcaption></figure>`;
+    // `links` holds the images that the held image matches: { id, split, points }.
+    const [a, b] = it.links.map((x) => ({ ...x, note: `${x.points} matching points` }));
     return `
       ${reviewHead(it, `${esc(it.id)} matches two splits`)}
-      ${card('Compare', `<div class="grid g3">
-        ${pic('img_2204', 'TRAIN', 'Image a, grp_0412', 0)}
-        ${pic(it.id, 'HELD', 'Image c, <b>212</b> points to a, <b>164</b> to b', 8)}
-        ${pic('img_8807', 'TEST', 'Image b, frozen', -10)}</div>`)}
-      ${card('grp_0412 history', `<div class="timeline">
-        <div class="ev"><i class="ph ph-hash"></i><span>12-08, same hash, img_2204 ↔ img_2205</span></div>
-        <div class="ev"><i class="ph ph-user"></i><span>12-09, reviewer-01, same leaf, img_0098 ↔ img_4471</span></div>
-        <div class="ev"><i class="ph ph-dots-nine"></i><span>12-10, XFeat <b>212</b>, ${esc(it.id)} ↔ img_2204 (TRAIN)</span></div>
-        <div class="ev"><i class="ph ph-lock-simple"></i><span>12-10, XFeat <b>164</b>, ${esc(it.id)} ↔ img_8807 (TEST) → ${tag('HELD')}</span></div></div>`,
-        '<button class="btn sm ghost" data-act="group_open" data-id="${GROUP.id}">Open group<i class="ph ph-arrow-right"></i></button>')}
+      ${card('Compare', `<div class="grid g3">${[a, { id: it.id, split: 'HELD', note: 'Held image' }, b].map(pic).join('')}</div>`)}
       <div class="decide"><span class="muted small">You cannot move a frozen TEST image</span><span class="spacer"></span>
-        <button class="btn" disabled title="b is in frozen TEST"><i class="ph ph-unite"></i>Merge all</button>
-        <button class="btn primary" data-act="qr" data-v="SAME LEAF"><i class="ph ph-scissors"></i>Keep with a, remove link to b</button>
-        <button class="btn" data-act="qr" data-v="RELEASED"><i class="ph ph-lock-simple-open"></i>Release c</button></div>`;
+        <button class="btn primary" data-act="qr" data-v="SAME LEAF"><i class="ph ph-scissors"></i>Keep with ${esc(a.id)}, remove link to ${esc(b.id)}</button>
+        <button class="btn" data-act="qr" data-v="RELEASED"><i class="ph ph-lock-simple-open"></i>Release ${esc(it.id)}</button></div>`;
   }
 };
 
@@ -136,7 +128,7 @@ SCREENS.qa_validation = {
       <div class="cols">
         <div class="wide">${card('QA pair', `${table(['Text', 'English', 'Vietnamese'], `
             <tr><td>Question</td><td>${esc(d.qEn)}</td><td>${esc(d.qVi)}</td></tr>
-            <tr class="answer"><td>Answer</td><td>${esc(d.aEn)}</td><td>${st.edit ? `<textarea class="input ${changed ? 'changed' : ''}" rows="4" data-input="qa_text" data-key="${esc(it.id)}" data-live aria-label="Edit VI answer">${esc(text)}</textarea>` : hl(d.aVi, 'leaf spot')}</td></tr>`, { cls: 'fixed pair' })}`, '', false)}
+            <tr class="answer"><td>Answer</td><td>${esc(d.aEn)}</td><td>${st.edit ? `<textarea class="input ${changed ? 'changed' : ''}" rows="4" data-input="qa_text" data-key="${esc(it.id)}" data-live aria-label="Edit VI answer">${esc(text)}</textarea>` : hl(d.aVi, d.flagged)}</td></tr>`, { cls: 'fixed pair' })}`, '', false)}
           ${d.before ? card('Repair', `<div class="diff"><span class="del">${esc(d.before)}</span></div><div class="diff" style="margin-top:6px"><span class="add">${esc(d.aVi)}</span></div>`) : ''}
         </div>
         <div class="narrow">
@@ -198,7 +190,7 @@ ACTIONS.rl_reason = (el) => { relabelState().reason[rlItem().id] = el.value; };
 ACTIONS.rl_save = () => {
   const item = rlItem(), st = relabelState(), draft = rlDraft(item);
   const changes = rlChanges(item, draft), before = { ...item.current };
-  const entry = { id: item.id, t: now(), who: 'reviewer-02', changes, reason: st.reason[item.id].trim(), schema: LABEL_SCHEMA.version };
+  const entry = { id: item.id, t: now(), who: REVIEWER, changes, reason: st.reason[item.id].trim(), schema: LABEL_SCHEMA.version };
   item.current = { ...draft };
   st.audit.unshift(entry);
   st.status[item.id] = 'RELABELED';
@@ -212,7 +204,7 @@ ACTIONS.rl_save = () => {
 };
 ACTIONS.rl_reject = () => {
   const item = rlItem(), st = relabelState();
-  const entry = { id: item.id, t: now(), who: 'reviewer-02', changes: [], reason: st.reason[item.id].trim(), schema: LABEL_SCHEMA.version, rejected: true };
+  const entry = { id: item.id, t: now(), who: REVIEWER, changes: [], reason: st.reason[item.id].trim(), schema: LABEL_SCHEMA.version, rejected: true };
   st.audit.unshift(entry);
   st.status[item.id] = 'REJECTED';
   const unsettle = rlSettleQueue(item.id, 'REJECTED');
@@ -223,6 +215,7 @@ ACTIONS.rl_reject = () => {
 SCREENS.relabel = {
   title: 'Relabel',
   render() {
+    if (!RELABEL.length) return head('Relabel') + emptyState('No labels to review');
     const st = relabelState(), item = rlItem(), draft = rlDraft(item);
     const errs = rlErrors(draft), changes = rlChanges(item, draft);
     const reason = st.reason[item.id] || '';
@@ -269,27 +262,36 @@ SCREENS.label_conflict = SCREENS.relabel;
 
 // ================= Groups =================
 ACTIONS.group_open = (el) => { S.group = el.dataset.id; go('group'); };
+const groupById = (id) => GROUPS.find((g) => g.id === id);
 ACTIONS.grp_split = (el) => {
-  const i = GROUP.images.findIndex((x) => x.id === el.dataset.id), img = GROUP.images[i];
-  GROUP.images.splice(i, 1);
-  change({ did: 'removed from its group', on: img.id, from: GROUP.id, to: 'No group' }, `${img.id} removed from ${GROUP.id}`, () => GROUP.images.splice(i, 0, img));
+  const { id, images } = groupById(S.group), i = images.findIndex((x) => x.id === el.dataset.id), img = images[i];
+  images.splice(i, 1);
+  change({ did: 'removed from its group', on: img.id, from: id, to: 'No group' }, `${img.id} removed from ${id}`, () => images.splice(i, 0, img));
 };
+function groupFacts(g) {
+  const held = g.images.filter((x) => x.split === 'HELD').length;
+  return { held, state: held ? 'HELD' : 'OK', sources: new Set(g.images.map((x) => x.src)).size };
+}
+function groupRow(g) {
+  const { held, state, sources } = groupFacts(g);
+  return `<tr data-act="group_open" data-id="${g.id}">
+    <td><button class="linkbtn" data-act="group_open" data-id="${g.id}">${g.id}</button></td><td>${status(state)}</td><td>${g.split}</td>
+    <td class="num"><b>${g.images.length}</b></td><td class="num"><b>${held}</b></td><td class="num"><b>${sources}</b></td></tr>`;
+}
 SCREENS.group = {
   title: 'Groups',
-  opened: () => S.group,
+  opened: () => groupById(S.group)?.id,
   close() { S.group = null; },
   render() {
-    const srcs = [...new Set(GROUP.images.map((x) => x.src))];
-    const held = GROUP.images.filter((x) => x.split === 'HELD').length, state = held ? 'HELD' : 'OK';
-    if (!S.group) return `${head('Groups')}
-      ${table(['Group', 'State', 'Split', ['Images', 'num'], ['Held', 'num'], ['Sources', 'num']], `<tr data-act="group_open" data-id="${GROUP.id}">
-        <td><button class="linkbtn" data-act="group_open" data-id="${GROUP.id}">${GROUP.id}</button></td><td>${status(state)}</td><td>${GROUP.split}</td>
-        <td class="num"><b>${GROUP.images.length}</b></td><td class="num"><b>${held}</b></td><td class="num"><b>${srcs.length}</b></td></tr>`)}`;
+    const g = groupById(S.group);
+    if (!g) return `${head('Groups')}
+      ${table(['Group', 'State', 'Split', ['Images', 'num'], ['Held', 'num'], ['Sources', 'num']], GROUPS.map(groupRow).join(''), { empty: 'No groups yet' })}`;
+    const { held, state, sources } = groupFacts(g);
     return `
       ${backTo('Groups')}
-      ${head(GROUP.id, `Linked by ${GROUP.method}`)}
-      ${hero(status(state), `<span class="res figs"><span><b>${GROUP.images.length}</b> images</span><span><b>${held}</b> held</span><span><b>${srcs.length}</b> sources</span><span><b>${GROUP.split}</b> split</span></span>`, '')}
-      <div class="sqs">${GROUP.images.map((x, i) => `
+      ${head(g.id, `Linked by ${g.method}`)}
+      ${hero(status(state), `<span class="res figs"><span><b>${g.images.length}</b> images</span><span><b>${held}</b> held</span><span><b>${sources}</b> sources</span><span><b>${g.split}</b> split</span></span>`, '')}
+      <div class="sqs">${g.images.map((x, i) => `
         <section class="sq"><span class="sq-t">${esc(x.id)}</span><span class="sq-b"><span class="sq-pic">${leaf(120, { rotate: i * 9 - 12, alt: x.id })}</span><span class="muted">${esc(x.src)}, ${esc(x.how)}</span></span>
           <span class="sq-f"><span>${x.split}</span><span class="spacer"></span><button class="linkbtn" data-act="grp_split" data-id="${x.id}">Remove</button></span></section>`).join('')}</div>`;
   }
@@ -313,6 +315,7 @@ KEYS.audit = { 1: () => auditDecide('CORRECT'), 2: () => auditDecide('WRONG') };
 SCREENS.audit = {
   title: 'Blind audit',
   render() {
+    if (!AUDIT.length) return head('Blind audit') + emptyState('No image pairs to audit');
     const a = auditState(), pair = AUDIT[a.i], done = Object.keys(a.res).length;
     const missed = Object.values(a.res).filter((r) => r.v === 'WRONG').length;
     const [lo, hi] = wilson(missed, done);

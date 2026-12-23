@@ -13,7 +13,7 @@ Phase 1 builds a curated English VQA release (Bronze → Silver → Gold EN); Ph
 | `backend/data/` | Local datasets and pipeline outputs |
 | `backend/tests/` | Automated tests |
 | `backend/notebooks/` | Data exploration |
-| `frontend/` | Review console prototype on sample data |
+| `frontend/` | Review console; its lists stay empty until the API has endpoints |
 | `docs/` | Project documentation |
 | `.okf/` | Documentation metadata |
 

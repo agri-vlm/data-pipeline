@@ -11,7 +11,6 @@ const STEP_WORD = { ok: 'Done', run: 'Running', bad: 'Failed', wait: 'Not starte
 // `sel` is the run on screen; null shows the dashboard.
 function runsState() { return (S.runs ||= { sel: null, pick: {}, follow: {}, cursor: null, playing: false }); }
 const runById = (id) => RUNS.find((r) => r.id === id);
-const mlflowUp = () => SERVICES.find((s) => s.name === 'MLflow').state !== 'DOWN';
 const openReview = (run, kinds) => QUEUE.filter((q) => q.run === run.id && (!kinds || kinds.includes(q.kind)));
 function runRef(id) { return `<button class="ref" data-act="run_open" data-id="${esc(id)}"><i class="ph ph-flow-arrow"></i>${esc(id)}</button>`; }
 
@@ -73,27 +72,7 @@ function reasonList(run, i) {
     <ul class="rules">${rows.map((r) => `<li><span>${esc(r.when)}</span><span class="to" data-s="${r.s}">${r.to}</span><span class="n">${item ? '' : fmt(r.n)}</span></li>`).join('')}</ul></section>` : '';
 }
 
-// ---------- refresh ----------
-// The pipeline saves a record when a step starts, a chunk ends or a step ends. The page reads the saved records with a
-// normal request; there is no stream. In the prototype each refresh finds one new record.
-const READ = { at: '14:28' };
-function nextRecord(run) {
-  const times = run.steps.flatMap((s) => [s.start, s.end, ...Array.from({ length: s.chunks || 0 }, (_, k) => s.start + ((s.end - s.start) * (k + 1)) / s.chunks)]);
-  return Math.min(...times.filter((t) => t > run.head));
-}
-ACTIONS.run_refresh = () => {
-  READ.at = now().slice(0, 5);
-  Object.assign(runsState(), { cursor: null, playing: false });
-  RUNS.filter((r) => r.state === 'RUNNING').forEach((run) => {
-    run.head = nextRecord(run);
-    if (run.head < totalOf(run)) return;
-    Object.assign(run, { state: 'SUCCESS', when: 'today' });
-    record({ by: 'Pipeline', did: 'finished', on: run.id, run: run.id, from: 'RUNNING', to: 'SUCCESS' });
-    toast(`${run.id}: SUCCESS`);
-    if (run.then) addRun({ by: 'Pipeline', ...run.then() });
-  });
-};
-const refreshButton = (cls = '', act = 'run_refresh', busy = false) => `<button class="btn ${cls}" data-act="${act}" ${busy ? 'disabled' : ''}><i class="ph ph-arrow-clockwise"></i>Refresh</button>`;
+const refreshButton = (cls, act, busy) => `<button class="btn ${cls}" data-act="${act}" ${busy ? 'disabled' : ''}><i class="ph ph-arrow-clockwise"></i>Refresh</button>`;
 
 // ---------- replay ----------
 function replay(from) {
@@ -111,22 +90,6 @@ function replay(from) {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-}
-
-// `then` gives the run that follows in the same batch; the pipeline starts it when this one succeeds.
-function addRun(fields) {
-  const run = { id: `run_1210${String.fromCharCode(98 + RUNS.filter((r) => r.id.startsWith('run_1210')).length)}`, state: 'RUNNING', when: 'today', by: 'reviewer-02', startAt: now().slice(0, 5), head: 0, follow: [], ...fields };
-  RUNS.unshift(run);
-  record({ by: run.by, did: 'started', on: run.id, run: run.id, from: '', to: 'RUNNING', why: `${run.name}, ${run.size}` });
-  READ.at = run.startAt;
-  toast(`${run.id}: RUNNING`);
-  return run;
-}
-// A batch or an image check starts only when a person asks for it.
-function startRun(fields) {
-  const run = addRun(fields);
-  ACTIONS.run_open({ dataset: { id: run.id } });
-  return run;
 }
 
 ACTIONS.run_open = (el) => {
@@ -167,16 +130,13 @@ ACTIONS.run_resume = () => {
   Object.assign(run, { state: 'RUNNING', when: 'today' });
   Object.assign(runsState(), { cursor: null, playing: false });
 };
-// The prototype has no Databricks workspace, so opening MLflow is a toast.
-ACTIONS.mlflow = (el) => {
-  const what = el.dataset.trace ? `trace ${el.dataset.trace}` : `run ${el.dataset.id}`;
-  toast(mlflowUp() ? `Opens ${what} in MLflow` : `MLflow is down. ${what} is kept in data/runs/${el.dataset.id}/`);
-};
+// MLflow has no address in the settings yet, so the button says where to look.
+ACTIONS.mlflow = (el) => toast(`In MLflow, find ${el.dataset.trace ? `trace ${el.dataset.trace}` : `run ${el.dataset.id}`}`);
 
 // ---------- pieces ----------
 // Final counts of a run that sorts pairs. A repaired pair counts once, with the result of its repair.
 function sorted(run) {
-  const decided = run.steps.filter((s) => s.route?.rules === DECIDE).map((s) => forksOf(s.route));
+  const decided = run.steps.filter((s) => s.route && s.actor === 'Decision').map((s) => forksOf(s.route));
   const count = (forks, to) => sum(forks.filter((f) => f.to === to).map((f) => f.n));
   const all = (to) => sum(decided.map((forks) => count(forks, to)));
   return decided.length ? [['passed', all('PASS'), '--s-pass'], ['to repair', count(decided.at(-1), 'REPAIR'), '--s-repair'], ['sent to review', all('HUMAN'), '--s-pending']].filter((p) => p[1]) : null;
@@ -298,7 +258,7 @@ function setHtml(el, html) {
 }
 function paintRun() {
   const page = document.getElementById('page'), run = runById(runsState().sel);
-  if (!run) { setHtml(page.querySelector('#runs-body'), runRows()); return; }
+  if (!run) return;
   const t = momentOf(run);
   const picked = pickedStep(run, t);
   run.steps.forEach((s, i) => {
@@ -346,7 +306,6 @@ function runPanes(run) {
   const story = `
     ${backTo('Dashboard')}
     ${head(esc(run.name), `${run.id}, started ${run.startAt} by ${run.by}`, `<div class="row">
-      ${run.state === 'RUNNING' ? `<span class="small muted">Updated ${READ.at}</span>${refreshButton('steady')}` : ''}
       ${run.state === 'RUNNING' ? '<button class="btn steady" data-act="run_cancel"><i class="ph ph-stop"></i>Cancel</button>' : ''}
       ${stopped ? '<button class="btn primary steady" data-act="run_resume"><i class="ph ph-play-circle"></i>Resume</button>' : ''}
       <button class="btn steady" data-act="run_play"><i class="ph ph-${R.playing ? 'pause' : 'play'}"></i>${R.playing ? 'Pause' : R.cursor === null ? 'Replay' : 'Play'}</button></div>`)}

@@ -44,7 +44,7 @@ SCREENS.activity = {
       ${head('Activity', 'Changes to the dataset')}
       <div class="row"><div class="chips">${WHO.map(([id, label]) => `<button class="chip" data-act="ac_who" data-id="${id}" aria-pressed="${st.who === id}">${label}</button>`).join('')}</div>
         <span class="spacer"></span><input class="input" data-input="ac_q" data-live value="${esc(st.q)}" aria-label="Filter by item, run or name" placeholder="Item, run or name"></div>
-      <div>${days.map((d) => `<div class="act-phase">${d}</div>${rows.filter((e) => e.day === d).map((e) => activityRow(e, e === picked)).join('')}`).join('') || '<p class="muted">No items match this filter.</p>'}</div>
+      <div>${days.map((d) => `<div class="act-phase">${d}</div>${rows.filter((e) => e.day === d).map((e) => activityRow(e, e === picked)).join('')}`).join('') || noData(ACTIVITY.length ? 'No items match this filter.' : 'No changes yet')}</div>
       ${endpointList([['GET', `${API}/activity`, 'This list'], ['GET', `${API}/activity?item_id={item_id}`, 'Changes to one item']])}`;
     return pane('Activity', list, `<span>${rows.length} of ${ACTIVITY.length} changes</span>`, 'p-story')
       + pane('Change', picked ? activityDetail(picked) : '<p class="muted">Select a change.</p>', '', 'p-step');

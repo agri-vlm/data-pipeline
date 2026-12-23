@@ -51,6 +51,9 @@ function wilson(k, n, z = 1.96) {
   const m = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
   return [Math.max(0, (c - m) / d), Math.min(1, (c + m) / d)];
 }
+const noData = (text) => `<p class="muted">${text}</p>`;
+// For a button whose endpoint does not exist yet.
+const NO_API = 'The backend cannot do this yet.';
 function isTyping() { return /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName); }
 function emptyState(text) {
   return `<div class="card card-b" style="text-align:center;padding:48px 16px"><i class="ph ph-check-circle" style="font-size:32px;color:var(--faint)"></i><p>${text}</p><button class="btn" data-go="queue"><i class="ph ph-tray"></i>Back to queue</button></div>`;
@@ -98,16 +101,17 @@ function reviewHead(it, title) {
 ACTIONS.open = (el) => openQueueItem(QUEUE.find((q) => q.id === el.dataset.id));
 
 // ---------- counts used by the sidebar and the dashboard ----------
-function relabelState() { return (S.relabel ||= { sel: RELABEL[0].id, draft: {}, reason: {}, status: {}, audit: [] }); }
+function relabelState() { return (S.relabel ||= { sel: null, draft: {}, reason: {}, status: {}, audit: [] }); }
 function relabelPending() { const st = relabelState(); return RELABEL.filter((r) => !st.status[r.id]).length; }
 function auditState() { return (S.audit ||= { i: 0, res: {}, note: '' }); }
 function auditLeft() { return AUDIT.length - Object.keys(auditState().res).length; }
+// A gate with nothing to count has not run; an empty count is not a pass.
 function gateView(g) {
-  if (g.id === '7.1') {
+  if (g.id === '7.1' && PAIRS_TOTAL) {
     const pending = outcomes()[2];
     return { ...g, state: pending ? 'FAIL' : 'PASS', detail: `${pending} of ${PAIRS_TOTAL} pairs pending` };
   }
-  if (g.id !== '7.8') return g;
+  if (g.id !== '7.8' || !AUDIT.length) return g;
   const res = Object.values(auditState().res), missed = res.filter((r) => r.v === 'WRONG').length;
   const state = auditLeft() ? 'IN PROGRESS' : missed ? 'FAIL' : 'PASS';
   return { ...g, state, detail: `${res.length} / ${AUDIT.length} pairs graded, ${missed} missed` };

@@ -1,28 +1,27 @@
 // ================= Batches: the list, then one batch with its gates and its release =================
-const BATCH_ID = 'batch_2026-12';
 const RELEASE_GATES = ['7.1', '7.3', '7.6', '7.8'];
 // `sel` is the batch on screen; null shows the list.
 function reportState() { return (S.report ||= { sel: null, state: '', note: '', log: [] }); }
 const gatesMissing = () => GATES.map(gateView).filter((g) => RELEASE_GATES.includes(g.id) && g.state !== 'PASS');
 // A reviewer's decision wins; before that the gates decide.
 const batchState = () => reportState().state || (gatesMissing().length ? 'NEEDS REVIEW' : 'READY');
-// Only the sample batch has reached its gates; the others open on their run.
+// Only GATE_BATCH has gate results; the others open on their run.
 // A batch has several runs; its latest run speaks for it.
 const batchRuns = () => RUNS.filter((r, i) => r.batch && RUNS.findIndex((x) => x.batch === r.batch) === i);
 const newBatchButton = () => '<button class="btn primary" data-go="newbatch"><i class="ph ph-plus"></i>New batch</button>';
 ACTIONS.batch_open = (el) => {
   const { id } = el.dataset;
-  if (id !== BATCH_ID) return ACTIONS.run_open({ dataset: { id: batchRuns().find((r) => r.batch === id).id } });
+  if (id !== GATE_BATCH) return ACTIONS.run_open({ dataset: { id: batchRuns().find((r) => r.batch === id).id } });
   reportState().sel = id;
   go('report');
 };
 ACTIONS.rp_note = (el) => { reportState().note = el.value; };
 function decideBatch(did, to, why = '') {
   const r = reportState();
-  record({ did, on: BATCH_ID, from: batchState(), to, why });
+  record({ did, on: GATE_BATCH, from: batchState(), to, why });
   r.state = to;
   r.log.unshift({ t: now(), to, why });
-  toast(`${BATCH_ID}: ${to}`);
+  toast(`${GATE_BATCH}: ${to}`);
 }
 ACTIONS.rp_block = () => { const r = reportState(); decideBatch('blocked', 'BLOCKED', r.note.trim()); r.note = ''; };
 ACTIONS.rp_release = () => decideBatch('released', 'RELEASED');
@@ -30,19 +29,18 @@ ACTIONS.rp_release = () => decideBatch('released', 'RELEASED');
 const gatesPassed = () => progress(RELEASE_GATES.length - gatesMissing().length, RELEASE_GATES.length, 'required gates passed', '--s-pass');
 function batchList() {
   const row = (run) => {
-    const gated = run.batch === BATCH_ID;
+    const gated = run.batch === GATE_BATCH;
     return `<tr data-act="batch_open" data-id="${run.batch}">
       <td><button class="linkbtn" data-act="batch_open" data-id="${run.batch}">${run.batch}</button><div class="small muted">${run.id}</div></td>
       <td>${status(gated ? batchState() : run.state)}</td><td>${gated ? outcomeBar() : runResult(run)}</td><td>${gated ? gatesPassed() : '<span class="muted">Not run</span>'}</td><td class="num"><b>${run.size.split(' ')[0]}</b></td></tr>`;
   };
   return `${head('Batches', '', newBatchButton())}
-    ${table(['Batch', 'State', 'Outcomes', 'Gates', ['Pairs', 'num']], batchRuns().map(row).join(''), { cls: 'batches' })}`;
+    ${table(['Batch', 'State', 'Outcomes', 'Gates', ['Pairs', 'num']], batchRuns().map(row).join(''), { cls: 'batches', empty: 'No batches yet' })}`;
 }
 function batchReport() {
   const r = reportState(), state = batchState(), missing = gatesMissing(), run = RUNS.find((x) => x.batch === r.sel);
-  const [lo, hi] = wilson(9, 118);
   const bold = (v) => `<b>${v}</b>`;
-  const small = (title, heads, rows, extra) => card(title, table(heads, rows.map((cells) => `<tr>${cells.map((c, i) => `<td ${i ? 'class="num"' : ''}>${c}</td>`).join('')}</tr>`).join('')), extra, false);
+  const small = (title, heads, rows, extra) => card(title, table(heads, rows.map((cells) => `<tr>${cells.map((c, i) => `<td ${i ? 'class="num"' : ''}>${c}</td>`).join('')}</tr>`).join(''), { empty: 'Not measured' }), extra, false);
   return `
     ${backTo('Batches')}
     ${head(r.sel, `${fmt(PAIRS_TOTAL)} pairs from ${runRef(run.id)}`,
@@ -55,17 +53,16 @@ function batchReport() {
           <td>${status(g.state)}</td><td>${figures(g.detail)}</td><td>${RELEASE_GATES.includes(g.id) ? 'Yes' : '<span class="muted">No</span>'}</td></tr>`).join('')), '', false)}
         <div class="grid g2">
           ${small('Alias leaks', ['Question type', ['TRAIN', 'num'], ['VAL', 'num'], ['TEST', 'num']],
-            [['Diagnosis', 0, 0, 0], ['Health status', 2, 0, 1], ['Symptom', 5, 1, 0]].map(([k, ...v]) => [k, ...v.map(bold)]))}
+            ALIAS_LEAKS.map(([k, ...v]) => [k, ...v.map(bold)]))}
           ${small('Asset rights', ['License', ['Images', 'num']], SOURCES.map((s) => [`${s.license} ${s.license.includes('NC') ? tag('FLAG', false) : ''}`, bold(fmt(s.images))]))}
           ${small('Split ledger', ['Split', ['Images', 'num']], ['TRAIN', 'VAL', 'TEST (frozen)'].map((k, i) => [k, bold(fmt(sum(classStats('').map((c) => c.split[i]))))]))}
-          ${small('Quality', ['Measure', ['Value', 'num']], [['Linker precision', bold('0.97')], ['Linker recall', bold('0.93')],
-            [`Error rate<div class="small muted">9 / 118, 95% interval ${pct(lo, 1)} to ${pct(hi, 1)}</div>`, bold(pct(9, 118))], [`Groups in two splits<div>${ref(GROUP.id)}</div>`, bold(1)]])}
+          ${small('Quality', ['Measure', ['Value', 'num']], QUALITY.map(([k, v]) => [esc(k), bold(esc(v))]))}
         </div>
       </div>
       <div class="narrow">
         ${card('Block', `<label class="field">Reason (required)<textarea class="input" rows="3" data-input="rp_note" data-live placeholder="Example: 3 pairs are pending">${esc(r.note)}</textarea></label>
           <button class="btn danger" style="margin-top:10px" data-act="rp_block" ${r.note.trim() ? '' : 'disabled'}><i class="ph ph-hand"></i>Block</button>`)}
-        ${card('History', r.log.length ? `<div class="timeline">${r.log.map((l) => `<div class="ev"><span>${status(l.to)}<div class="small muted">${l.t}, reviewer-02</div>${esc(l.why)}</span></div>`).join('')}</div>` : '<span class="muted">No decisions</span>')}
+        ${card('History', r.log.length ? `<div class="timeline">${r.log.map((l) => `<div class="ev"><span>${status(l.to)}<div class="small muted">${l.t}, ${REVIEWER}</div>${esc(l.why)}</span></div>`).join('')}</div>` : '<span class="muted">No decisions</span>')}
       </div>
     </div>
     ${edaSection(true)}`;
@@ -79,7 +76,7 @@ SCREENS.report = {
 };
 
 // ================= Glossary: CRUD + version =================
-function glState() { return (S.gl ||= { q: '', edit: null, draft: {}, add: { key: '', en: '', vi: '', alias: '' }, err: '', version: 7, changes: [], history: [['v7', '12-02', 'reviewer-01', '+ tomato.leaf_mold'], ['v6', '11-25', 'reviewer-02', '~ tomato.late_blight']] }); }
+function glState() { return (S.gl ||= { q: '', edit: null, draft: {}, add: { key: '', en: '', vi: '', alias: '' }, err: '', version: 0, changes: [], history: [] }); }
 const GL_KEY = /^[a-z_]+\.[a-z_]+$/;
 const glText = (g) => [g.en, g.vi, g.alias].filter(Boolean).join(' · ');
 function glCheck(row, ignoreKey) {
@@ -131,7 +128,7 @@ ACTIONS.gl_skip = (el) => { const i = UNSEEN.findIndex((x) => x.term === el.data
 ACTIONS.gl_version = () => {
   const st = glState();
   st.version += 1;
-  st.history.unshift([`v${st.version}`, 'today', 'reviewer-02', st.changes.join(', ')]);
+  st.history.unshift([`v${st.version}`, 'today', REVIEWER, st.changes.join(', ')]);
   record({ did: 'saved', on: 'glossary', from: `v${st.version - 1}`, to: `v${st.version}`, why: st.changes.join(', ') });
   st.changes = [];
   LABEL_SCHEMA.glossary = `glossary v${st.version}`;
@@ -145,7 +142,7 @@ SCREENS.glossary = {
     const rows = GLOSSARY.filter((g) => !q || [g.key, g.en, g.vi, g.alias].some((v) => v.toLowerCase().includes(q)));
     const inp = (act, key, val, ph) => `<input class="input" data-input="${act}" data-key="${key}" value="${esc(val)}" placeholder="${ph}" aria-label="${ph}">`;
     const cells = (act, row) => [['key', 'crop.disease'], ['en', 'English'], ['vi', 'Vietnamese'], ['alias', 'Alias']].map(([k, ph]) => `<td>${inp(act, k, row[k], ph)}</td>`).join('');
-    const addRow = `<tr class="add">${cells('gl_add_in', st.add)}<td class="num"><button class="btn sm primary"><i class="ph ph-plus"></i>Add</button></td></tr>`;
+    const addRow = `<tr class="add">${cells('gl_add_in', st.add)}<td class="num"><button class="btn sm primary" disabled title="${NO_API}"><i class="ph ph-plus"></i>Add</button></td></tr>`;
     const termRow = (g) => (st.edit === g.key
       ? `<tr class="sel">${cells('gl_draft', st.draft)}<td class="num"><button type="button" class="btn sm primary" data-act="gl_save">Save</button> <button type="button" class="btn sm" data-act="gl_cancel">Cancel</button></td></tr>`
       : `<tr><td><b>${hl(g.key, st.q)}</b></td><td>${hl(g.en, st.q)}</td><td>${hl(g.vi, st.q)}</td><td class="muted">${hl(g.alias, st.q)}</td>
@@ -153,17 +150,17 @@ SCREENS.glossary = {
     const unseenRow = (u) => `<tr><td><b>${esc(u.term)}</b><div class="small muted">${esc(u.src)}</div></td><td class="num"><b>${u.n}</b></td>
       <td class="num"><button class="btn sm" data-act="gl_adopt" data-id="${esc(u.term)}">Add</button> <button class="btn sm ghost" data-act="gl_skip" data-id="${esc(u.term)}">Skip</button></td></tr>`;
     return `
-      ${head(`Glossary v${st.version} ${st.changes.length ? tag('DRAFT') : ''}`, '',
+      ${head(`Glossary ${st.version ? `v${st.version}` : ''} ${st.changes.length ? tag('DRAFT') : ''}`, '',
         `<button class="btn primary" data-act="gl_version" ${st.changes.length ? '' : 'disabled'}><i class="ph ph-floppy-disk"></i>Save v${st.version + 1}</button>`)}
       <div class="cols">
         <div class="wide">
           <label class="find" style="width:100%;max-width:none;margin:0"><i class="ph ph-magnifying-glass"></i><input value="${esc(st.q)}" data-input="gl_q" data-live placeholder="Find a term" aria-label="Find a term"></label>
-          ${card(`${rows.length} terms`, `<form data-submit="gl_add">${table(['Key', 'English', 'Vietnamese', 'Alias', ['<span class="sr">Actions</span>', 'act']], addRow + rows.map(termRow).join(''), { cls: 'fixed terms' })}</form>`, `<span class="msg" role="alert">${esc(st.err)}</span>`, false)}
+          ${card(`${rows.length} terms`, `<form data-submit="gl_add">${table(['Key', 'English', 'Vietnamese', 'Alias', ['<span class="sr">Actions</span>', 'act']], addRow + rows.map(termRow).join(''), { cls: 'fixed terms', empty: 'No terms yet' })}</form>`, st.err ? `<span class="msg" role="alert">${esc(st.err)}</span>` : `<span class="small muted">${NO_API}</span>`, false)}
         </div>
         <div class="narrow">
           ${card('New terms in the sources', table(['Term', ['Uses', 'num'], ['<span class="sr">Actions</span>', 'act']], UNSEEN.map(unseenRow).join(''), { empty: 'No new terms' }), '', false)}
           ${card('Changes to save', st.changes.length ? `<div class="timeline">${st.changes.map((c) => `<div class="ev"><span>${esc(c)}</span></div>`).join('')}</div>` : '<span class="muted">No changes</span>')}
-          ${card('Versions', `<div class="timeline">${st.history.map(([v, d, who, what]) => `<div class="ev"><span class="pill">${v}</span><span>${d}, ${who}<div class="small muted">${esc(what)}</div></span></div>`).join('')}</div>`)}
+          ${card('Versions', !st.history.length ? noData('No versions yet') : `<div class="timeline">${st.history.map(([v, d, who, what]) => `<div class="ev"><span class="pill">${v}</span><span>${d}, ${who}<div class="small muted">${esc(what)}</div></span></div>`).join('')}</div>`)}
         </div>
       </div>`;
   }

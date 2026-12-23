@@ -56,6 +56,20 @@ const SOURCES = [
   { name: 'ExpertLeafVQA', images: 5870, pairs: 15900, license: 'CC BY-NC 4.0', err: 3.6, status: 'NEEDS REVIEW' }
 ];
 
+// The file that Add source reads: [crop, disease, place, images] as another team wrote them, with two questions per image.
+const SAMPLE_FILE = [
+  ['Tomato', 'Early Blight', 'field', 84], ['tomato', 'healthy', 'field', 120], ['Tomato', 'Late blight', 'field', 61],
+  ['Tomato', 'Alternaria leaf spot', 'field', 31], ['Tomato', 'Septoria leaf spot', 'field', 47], ['Tomato', '', 'field', 9],
+  ['Potato', 'Late Blight', 'greenhouse', 38], ['Potato', 'Healthy', 'greenhouse', 52], ['Rice', 'Leaf Blast', 'field', 73],
+  ['Rice', 'brown spot', 'field', 66], ['Cucumber', 'Powdery mildew', 'greenhouse', 44]
+].flatMap(([plant, condition, place, n], k) => Array.from({ length: n }, (_, i) => {
+  // Every 30th image is a byte copy of the one before it, and every 40th answer is empty.
+  const file = `IMG_${k + 1}${String(i).padStart(3, '0')}.jpg`, hash = `md5:${k + 1}f${String(i && i % 30 === 0 ? i - 1 : i).padStart(4, '0')}`;
+  const row = { file, plant, condition, place, leaf_no: i % 5 !== 4 ? `L${k + 1}-${Math.floor(i / 3)}` : '', hash };
+  return [{ ...row, question: 'What disease is shown on this leaf?', answer: i % 40 === 39 ? '' : condition || 'Not sure' },
+    { ...row, question: 'Is this leaf healthy?', answer: !condition ? 'Not sure' : /healthy/i.test(condition) ? 'Yes' : 'No' }];
+}).flat());
+
 // Images per class. Each source total matches SOURCES. FieldLeafVQA (`field`) is all field photos and
 // LabLeafVQA (`lab`) all lab photos; ExpertLeafVQA mixes both, as [field, lab].
 // `batch` is the translated pairs of batch_2026-12, in the order of OUTCOMES.

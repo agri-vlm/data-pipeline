@@ -27,10 +27,15 @@ function sourceProps(s) {
   const split = [0, 1, 2].map((i) => Math.round((sum(classes.map((c) => c.split[i])) / s.images) * 100)).join(' / ');
   return `${propList([['Pairs', fmt(s.pairs)], ['Labels', `${labels('crop')} crops, ${labels('disease')} diseases`], ['Split', split], ['License', s.license], ['Bad rows', `<span ${s.err > 3 ? 'class="urgent"' : ''}>${s.err}%</span>`]])}`;
 }
+function queuedCard(d) {
+  const m = mapFile(d), count = (i) => new Set(m.classes.map((c) => c.value.split('.')[i]).filter((v) => v !== 'unknown' && v !== 'healthy')).size;
+  return square(d.name, `<span><b class="big">${fmt(m.unique.length)}</b> images</span>${propList([['Pairs', fmt(m.pairs)], ['Labels', `${count(0)} crops, ${count(1)} diseases`], ['Split', 'After ingestion'], ['License', d.license],
+    ['Bad rows', pct(SAMPLE_FILE.length - m.pairs, SAMPLE_FILE.length)]])}`, status('QUEUED'), `data-act="as_open" data-id="${d.name}"`);
+}
 function sourceList() {
-  return `${head('Sources')}
+  return `${head('Sources', '', '<button class="btn primary" data-act="as_new"><i class="ph ph-plus"></i>Add source</button>')}
     <div class="sqs roomy">${SOURCES.map((s) => square(s.name, `<span><b class="big">${fmt(s.images)}</b> images</span>${sourceProps(s)}`,
-      status(s.status), `data-act="src_open" data-id="${s.name}"`)).join('')}</div>`;
+      status(s.status), `data-act="src_open" data-id="${s.name}"`)).join('')}${addState().queued.map(queuedCard).join('')}</div>`;
 }
 function sourceRows(s) {
   const st = srcState(), rows = SOURCE_ROWS.filter((r) => !st.flag || r.flag === st.flag);

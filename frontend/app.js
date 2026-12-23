@@ -11,12 +11,12 @@ const S = {};         // per-screen UI state, kept across navigation
 // A count may be a function so the sidebar follows the sample data as it changes.
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four', () => (RUNS.some((r) => r.state === 'RUNNING') ? 'run' : '')], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
-  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => SOURCES.length], ['dryrun', 'Dry run', 'ph-flask']] },
+  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => SOURCES.length + addState().queued.length], ['dryrun', 'Dry run', 'ph-flask']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => QUEUE.length], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack']] },
   { title: 'Release', items: [['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
-const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel' };
+const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources' };
 
 const STATE_TAG = {
   PASS: 'ok', SUCCESS: 'ok', HEALTHY: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',

@@ -1,0 +1,15 @@
+# Progress
+
+### 2026-12-23 10:07 UTC+07:00 — Review console: start runs from selected data
+
+| Commit | Change |
+|---|---|
+| `90e0387` feat(frontend): show saved run records in one table format | Only steps with a saved record appear; tables and states share one format |
+| `f2f1adf` feat(frontend): add class distribution to dashboard and batches | Class counts are visible for source images and for a batch |
+| `9e312e7` feat(frontend): add activity screen for dataset changes | Each change shows who made it, both values and the reason |
+| `128e74d` feat(frontend): show service health on every screen | A silent service is visible before a run starts |
+| `58a5574` feat(frontend): add source flow from file to schema | A new file is mapped to the label schema before ingestion |
+| `6912d12` refactor(frontend): name runs after the lld v10 stages | Run names match the blocks of the design board |
+| `77ebbf5` feat(frontend): start runs from selected data | No run starts until a person selects the data and the number of pairs |
+
+Check: every screen renders at each commit in a script with a stubbed page; the final version was used in a browser at 1440 px and 420 px. All data are samples and the backend is unchanged.

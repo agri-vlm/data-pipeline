@@ -52,9 +52,9 @@ async def translate_sentences(
         # The service tier changes the speed and price of a call, not its output.
         "model_settings": {name: value for name, value in (model.settings or {}).items() if name != "service_tier"},
         "prompt_version": PROMPT_VERSION,
-        "prompt_sha256": _sha256(INSTRUCTIONS),
+        "prompt_sha256": _hash_text(INSTRUCTIONS),
         "glossary_version": settings.glossary_version,
-        "glossary_sha256": _sha256(glossary),
+        "glossary_sha256": _hash_text(glossary),
     }
     saved_rows = _read_saved_rows(output_path)
     _check_versions(saved_rows, run_fields)
@@ -101,7 +101,7 @@ def _read_glossary(glossary_path: Path) -> str:
     return "\n".join(lines)
 
 
-def _sha256(text: str) -> str:
+def _hash_text(text: str) -> str:
     """Returns the lowercase hexadecimal SHA-256 digest of `text`."""
     return hashlib.sha256(text.encode()).hexdigest()
 

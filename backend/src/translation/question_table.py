@@ -80,7 +80,7 @@ def export_question_table(
     groups = group_train_questions(_read_rows(source_path, settings.source_columns), settings.source_columns)
     manifest = {
         "release_id": release_id,
-        "source_sha256": _sha256_file(source_path),
+        "source_sha256": _hash_file(source_path),
         "train_pairs": sum(group.train_pair_count for group in groups),
         "question_groups": len(groups),
     }
@@ -114,7 +114,7 @@ def _read_rows(source_path: Path, columns: SourceColumns) -> Iterator[dict[str, 
         yield from reader
 
 
-def _sha256_file(file_path: Path) -> str:
+def _hash_file(file_path: Path) -> str:
     """Returns the lowercase hexadecimal SHA-256 digest of `file_path`."""
     with file_path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()

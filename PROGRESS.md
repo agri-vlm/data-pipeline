@@ -1,5 +1,14 @@
 # Progress
 
+### 2026-12-24 10:28 UTC+07:00 — Rule checks and one model config
+
+| Commit | Change |
+|---|---|
+| `506a972` refactor(inference)!: build models with pydantic ai in one factory | Every model choice sits in one config file, and roles share one client per provider |
+| `c321d75` feat(validation): flag mismatched numbers and leftover english | Two signs of a wrong translation are found without calling a model |
+
+Check: 98 tests and all hooks passed on the last PR; no real model call.
+
 ### 2026-12-23 18:30 UTC+07:00 — OpenAI provider
 
 | Commit | Change |

@@ -18,11 +18,11 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 ### Use an OpenAI model
 
 1. Set `OPENAI_API_KEY` in `.env`. Never commit the key.
-2. Add the role under `models` in the pipeline config, as the comment at the top of `configs/default.yaml` shows. `priority` takes an OpenAI service tier, such as `flex`.
+2. Add the role under `models` in the pipeline config, as the comment at the top of `configs/default.yaml` shows. `settings` takes the Pydantic AI setting names, such as `thinking` or `openai_service_tier`; a misspelled name stops startup.
 
-The app stops at startup when a role uses OpenAI and the key is missing. It does not call OpenAI at startup, so a wrong key or model name fails on the first request. Requests ask OpenAI not to store the response. When a role sets `base_url`, the key is sent to that address.
+The app stops at startup when a role uses OpenAI and the key is missing. It does not call OpenAI at startup, so a wrong key or model name fails on the first request. A wrong setting value also fails on the first request. `openai_store: false` under `providers` asks OpenAI not to store responses; keep it when you write another config file. When the provider sets `base_url`, the key is sent to that address.
 
-OpenAI is the only provider with an adapter; any other stops startup with `unknown provider`.
+OpenAI is the only supported provider; any other stops startup.
 
 ## Everyday commands
 

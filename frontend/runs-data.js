@@ -41,8 +41,7 @@ const ROLE = {
   Lock: 'Saves models, prompts, glossary, rules and limits as one policy version.'
 };
 
-// What each actor calls. TextModel.generate and CallContext exist in backend/src/inference/text_model.py;
-// the rest follows the docs and is planned. `gets` is a shape, not sample output.
+// What each actor calls. The calls are planned, not implemented. `gets` is a shape, not sample output.
 const CONTEXT = 'CallContext(sample_id, prompt_version, glossary_version, rules_version';
 const llm = (role, by, sends, gets, image) => ({ by, call: `${role}.generate(prompt${image ? ', image' : ''}, context)`, sends: `${sends}\n${CONTEXT}${image ? ', image_hash' : ''})`, gets, cache: true });
 const judge = (role) => llm(role, 'backend/src/validation/service.py', 'q_en, a_en, q_vi, a_vi', '{ vote: yes | no, reason }');

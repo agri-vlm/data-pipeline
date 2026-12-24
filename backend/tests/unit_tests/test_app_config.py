@@ -29,10 +29,12 @@ def write_config(tmp_path):
 
 
 def test_pipeline_config_gives_typed_sections(write_config):
-    config = load_pipeline_config(write_config("models: {translation: {model: demo/model-a, effort: low}}"))
+    config = load_pipeline_config(
+        write_config("models: {translation: {model: demo:model-a, settings: {thinking: low}}}")
+    )
 
-    assert config.models["translation"].model == "demo/model-a"
-    assert config.models["translation"].effort == "low"
+    assert config.models["translation"].model == "demo:model-a"
+    assert config.models["translation"].settings == {"thinking": "low"}
     assert config.question_table is None
 
 

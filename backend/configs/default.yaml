@@ -1,18 +1,29 @@
 # Pipeline config: models per role, prompt versions and thresholds go here once the dataset scope is fixed.
 # Stages read these values through src/app_config.py instead of hardcoding them.
-# Each role under `models` gets one cached client; `model` is "<provider>/<model-id>".
-# To configure roles, add a section such as:
+
+# One shared client per provider. `settings` apply to every role that uses the provider; a role can override them.
+# Setting names are those of Pydantic AI, in OpenAIResponsesModelSettings for openai.
+providers:
+  openai:
+    base_url: null
+    settings:
+      # OpenAI otherwise keeps every response for at least 30 days.
+      openai_store: false
+
+# Each role under `models` gets one model; `model` is "<provider>:<model-id>". To configure roles, add a section such as:
 # models:
 #   translation:
-#     model: openai/gpt-6-luna
-#     effort: low  # optional, as are base_url and priority
+#     model: openai:gpt-6-luna
+#     settings:
+#       thinking: low
 #
-# Candidate models, checked 2026-12-23. Only providers listed in src/inference/factory.py work; so far that is openai.
-#   openai/gpt-6-luna                 text and image; effort none, low, medium, high, xhigh, max
-#   anthropic/claude-haiku-5-5        text and image; effort low, medium, high, xhigh, max
-#   google/gemini-4-hydrogen          text and image; effort low, medium, high, xhigh
-#   opencode-go/deepseek-v4.1-flash   text and image; effort low, high, max
-#   opencode-go/deepseek-v4-pro       text only; effort high, max
+# Candidate models, checked 2026-12-23. Only providers listed in src/inference/model_factory.py work; so far that is
+# openai. The efforts are values of `thinking`, where `false` stands for none.
+#   openai:gpt-6-luna                 text and image; effort none, low, medium, high, xhigh, max
+#   anthropic:claude-haiku-5-5        text and image; effort low, medium, high, xhigh, max
+#   google:gemini-4-hydrogen          text and image; effort low, medium, high, xhigh
+#   opencode-go:deepseek-v4.1-flash   text and image; effort low, high, max
+#   opencode-go:deepseek-v4-pro       text only; effort high, max
 
 # Question table for translators: the keys are what the code needs, the values are the column names in the files.
 question_table:

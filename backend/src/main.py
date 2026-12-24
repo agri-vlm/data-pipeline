@@ -1,13 +1,13 @@
 """Composition root: builds long-lived collaborators in the lifespan and mounts every feature router."""
 
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
 
 from src.app_config import app_config, load_pipeline_config
 from src.generation.router import router as generation_router
-from src.inference.factory import build_text_model
+from src.inference.model_factory import build_models, build_providers
 from src.runs.router import router as runs_router
 from src.validation.router import router as validation_router
 
@@ -20,15 +20,14 @@ logging.basicConfig(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Read once per process so every run started from this app uses the same pipeline choices.
-    app.state.pipeline_config = load_pipeline_config(app_config.pipeline.config_path)
-    api_keys = {"openai": app_config.openai.api_key}
-    app.state.models = {}
-    for role, settings in app.state.pipeline_config.models.items():
-        try:
-            app.state.models[role] = build_text_model(settings, api_keys)
-        except ValueError as error:
-            raise ValueError(f"models.{role}: {error}") from error
-    yield
+    app.state.pipeline_config = config = load_pipeline_config(app_config.pipeline.config_path)
+    providers = build_providers(config.providers, config.models, api_keys={"openai": app_config.openai.api_key})
+    async with AsyncExitStack() as stack:
+        for provider in providers.values():
+            await stack.enter_async_context(provider)
+        app.state.providers = providers
+        app.state.models = build_models(config.providers, config.models, providers)
+        yield
 
 
 # The version covers the whole HTTP contract, so feature routers never name it. A breaking change gets a new prefix.

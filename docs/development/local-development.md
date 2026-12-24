@@ -75,8 +75,7 @@ from pathlib import Path
 
 from src.app_config import app_config, load_pipeline_config
 from src.inference.model_factory import build_models, build_providers
-from src.translation.prompt_template import SourceSentence
-from src.translation.service import translate_sentences
+from src.translation.service import SourceSentence, translate_sentences
 
 table_path, output_path = map(Path, sys.argv[1:])
 config = load_pipeline_config(app_config.pipeline.config_path)
@@ -92,7 +91,7 @@ PYTHON
 
 For a short answer, pass a question as context: `SourceSentence("Virus.", example_question="What causes this disease?")`.
 
-Each line of the output is one result: the source text, the example question, the translation, the status, the reason for a failure, the model with its address and settings, and the versions and SHA-256 hashes of the prompt instructions and glossary.
+Each line of the output is one result: the source text, the example question, the translation, the status, the reason for a failure, the model with its address and settings, and the versions and SHA-256 hashes of the prompt template and glossary.
 
 - **Continue a run:** run the same command again. It skips `translated` sentences and tries `failed` ones again.
 - **Failures:** an empty, cut-off or filtered response is retried once, then saved as `failed`. Any other error, such as a wrong key or an exhausted quota, stops the run and keeps the saved lines.

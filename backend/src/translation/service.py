@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +17,17 @@ from pydantic_ai.messages import ModelRequest
 from pydantic_ai.models import Model
 
 from src.app_config import TranslationSettings
-from src.translation.prompt_template import INSTRUCTIONS, PROMPT_VERSION, SourceSentence, build_translation_prompt
+from src.translation.prompt_template import PROMPT_TEMPLATE, PROMPT_VERSION
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class SourceSentence:
+    """An English text to translate; `example_question` gives context to a short answer such as "Virus."."""
+
+    text: str
+    example_question: str | None = None
 
 
 async def translate_sentences(
@@ -54,7 +63,7 @@ async def translate_sentences(
         "base_url": model.base_url,
         "model_settings": model_settings,
         "prompt_version": PROMPT_VERSION,
-        "prompt_sha256": _hash_text(INSTRUCTIONS),
+        "prompt_sha256": _hash_text(PROMPT_TEMPLATE),
         "glossary_version": settings.glossary_version,
         "glossary_sha256": _hash_text(glossary),
     }
@@ -71,7 +80,9 @@ async def translate_sentences(
 
     with output_path.open("a", encoding="utf-8", newline="\n") as file:
         for sentence in pending:
-            prompt = build_translation_prompt(glossary, sentence)
+            prompt = PROMPT_TEMPLATE.format(
+                glossary=glossary, example_question=sentence.example_question or "", text=sentence.text
+            )
             translation, reason = await _translate_with_retry(model, prompt)
             if translation is None:
                 logger.warning("a sentence failed: %s", reason)

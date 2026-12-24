@@ -8,8 +8,8 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
 from src.app_config import TranslationSettings
-from src.translation.prompt_template import INSTRUCTIONS, PROMPT_VERSION, SourceSentence
-from src.translation.service import translate_sentences
+from src.translation.prompt_template import PROMPT_TEMPLATE, PROMPT_VERSION
+from src.translation.service import SourceSentence, translate_sentences
 
 LEAF = SourceSentence("A leaf.")
 STEM = SourceSentence("A stem.")
@@ -38,7 +38,7 @@ class ScriptedModel(FunctionModel):
 
     @property
     def inputs(self):
-        return [json.loads(prompt.splitlines()[-1])["text"] for prompt in self.prompts]
+        return [prompt.splitlines()[-1].removeprefix("<text>").removesuffix("</text>") for prompt in self.prompts]
 
 
 class TranslationRun:
@@ -84,7 +84,7 @@ def test_row_records_the_translation_and_what_produced_it(run):
             "base_url": None,
             "model_settings": {"thinking": "low"},
             "prompt_version": PROMPT_VERSION,
-            "prompt_sha256": hashlib.sha256(INSTRUCTIONS.encode()).hexdigest(),
+            "prompt_sha256": hashlib.sha256(PROMPT_TEMPLATE.encode()).hexdigest(),
             "glossary_version": "g1",
             "glossary_sha256": hashlib.sha256("disease: blast = bệnh đạo ôn".encode()).hexdigest(),
         }
@@ -191,7 +191,7 @@ def test_changed_prompt_version_translates_again(run, monkeypatch):
 
 def test_changed_prompt_under_the_same_version_stops_before_any_call(run, monkeypatch):
     run.translate(ScriptedModel(), LEAF)
-    monkeypatch.setattr("src.translation.service.INSTRUCTIONS", "Translate differently.")
+    monkeypatch.setattr("src.translation.service.PROMPT_TEMPLATE", "Translate differently.")
     model = ScriptedModel()
 
     with pytest.raises(ValueError, match="bump the prompt version"):

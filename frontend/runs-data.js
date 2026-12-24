@@ -47,7 +47,7 @@ const llm = (role, by, sends, gets, image) => ({ by, call: `${role}.generate(pro
 const judge = (role) => llm(role, 'backend/src/validation/service.py', 'q_en, a_en, q_vi, a_vi', '{ vote: yes | no, reason }');
 const kaggleJob = (sends, gets) => ({ by: 'backend/src/ingestion/', call: 'Kaggle GPU job, internet off', sends, gets });
 const CALLS = {
-  Translator: llm('translator', 'backend/src/generation/service.py', 'q_en, a_en, labels, glossary terms', '{ q_vi, a_vi, mt_flags }'),
+  Translator: llm('translator', 'backend/src/translation/service.py', 'q_en, a_en, labels, glossary terms', '{ q_vi, a_vi, mt_flags }'),
   Rules: { by: 'backend/src/validation/rules.py', call: 'Plain function, no model', sends: 'pair, labels, glossary', gets: '[ rule flags ]' },
   'Judge A': judge('judge_a'), 'Judge B': judge('judge_b'), 'Judge C': judge('judge_c'),
   Jev: llm('jev', 'backend/src/validation/service.py', 'both texts, rule flags, 3 votes, mt_flags', '{ verdict: clear | fixable | human, reason }', true),
@@ -58,11 +58,11 @@ const CALLS = {
   Linker: { by: 'backend/src/ingestion/', call: 'Plain function, no model', sends: 'pairs', gets: 'merged pairs, or groups by union-find' },
   Ledger: { by: 'backend/src/ingestion/', call: 'PostgreSQL split ledger, one transaction', sends: 'image_id, split_group_id, split', gets: 'rows with split, frozen, held' }
 };
-// Paths are proposals: the backend has only GET /health and empty /runs, /generation and /validation routers.
+// Paths are proposals: the backend has only GET /health and empty /runs, /translation and /validation routers.
 // The version prefix is real: backend/src/main.py mounts every feature router under it.
 const API = '/api/v1';
 // Calibration is offline and has no route.
-const START_PATH = { 'Image Verification': '/ingestion/runs', Translation: '/generation/runs', Validation: '/validation/runs', 'Dry run': '/generation/runs?limit=50' };
+const START_PATH = { 'Image Verification': '/ingestion/runs', Translation: '/translation/runs', Validation: '/validation/runs', 'Dry run': '/translation/runs?limit=50' };
 const endpoints = (run) => [
   ...(START_PATH[run.name] ? [['POST', `${API}${START_PATH[run.name]}`, 'Start this kind of run']] : []),
   ['GET', `${API}/runs/${run.id}`, 'Steps, times and counts on this screen'],

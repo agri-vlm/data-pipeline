@@ -37,6 +37,6 @@ SCREENS.newbatch = {
           return `<div><span class="ln"><span>${words(c)}</span><b>${on ? fmt(Math.round((n * k) / found)) : none}</b></span><span class="dist-bar" style="width:${(k / max) * 100}%"><i style="flex:1;background:var(${on ? '--blue' : '--line-2'})"></i></span></div>`;
         }).join('')}</div>`)}</div>
       </div>
-      ${endpointList([['GET', `${API}/pairs/count`, 'Pairs that match the sources and crops'], ['POST', `${API}/generation/runs`, 'Translate a batch: sources, crops, number of pairs, policy_version'], ['POST', `${API}/validation/runs`, 'Validate the batch when its translation ends']])}`;
+      ${endpointList([['GET', `${API}/pairs/count`, 'Pairs that match the sources and crops'], ['POST', `${API}/translation/runs`, 'Translate a batch: sources, crops, number of pairs, policy_version'], ['POST', `${API}/validation/runs`, 'Validate the batch when its translation ends']])}`;
   }
 };

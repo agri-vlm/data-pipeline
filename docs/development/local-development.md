@@ -13,7 +13,7 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 `backend/src/app_config.py` is the only place that reads environment settings:
 
 - Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
-- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the location, such as `models.translation`, when a section is unknown or a value is invalid.
+- Pipeline choices (models, thresholds, the glossary) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the location, such as `models.translation`, when a section is unknown or a value is invalid.
 
 ### Use an OpenAI model
 
@@ -57,6 +57,45 @@ PYTHON
 - `manifest.json` records the release ID, the SHA-256 of the source file, and the counts.
 
 The export refuses to run when either file is already there, so filled-in translations are never overwritten. Use a new directory for each export.
+
+## Translate sentences
+
+`translate_sentences` in `src/translation/service.py` sends each distinct sentence to the model once, together with the prompt in `src/translation/prompt_template.py` and the glossary named under `translation` in `configs/default.yaml`. It calls a paid API, so try a short list first.
+
+1. [Set up an OpenAI model](#use-an-openai-model) for the `translation` role.
+2. Replace the placeholder and run the command below. It translates the questions of an exported [question table](#export-the-question-table).
+
+```bash
+uv run python - <questions.csv> data/runs/question-translations.jsonl <<'PYTHON'
+import csv
+import sys
+from pathlib import Path
+
+from src.app_config import app_config, load_pipeline_config
+from src.inference.factory import build_text_model
+from src.translation.prompt_template import SourceSentence
+from src.translation.service import translate_sentences
+
+table_path, output_path = map(Path, sys.argv[1:])
+config = load_pipeline_config(app_config.pipeline.config_path)
+model_settings = config.models["translation"]
+model = build_text_model(model_settings, {"openai": app_config.openai.api_key})
+with table_path.open(encoding="utf-8-sig", newline="") as file:
+    question_column = config.question_table.table_columns.question
+    sentences = [SourceSentence(row[question_column]) for row in csv.DictReader(file)]
+translate_sentences(model, model_settings, sentences, output_path, config.translation)
+PYTHON
+```
+
+For a short answer, pass a question as context: `SourceSentence("Virus.", example_question="What causes this disease?")`.
+
+Each line of the output is one result: the source text, the example question, the translation, the status, the reason for a failure, the model settings, and the versions and SHA-256 hashes of the prompt instructions and glossary.
+
+- **Continue a run:** run the same command again. It skips `translated` sentences and tries `failed` ones again.
+- **Failures:** an empty or incomplete response is retried once, then saved as `failed`. Any other error, such as a wrong key or an exhausted quota, stops the run and keeps the saved lines.
+- **New versions:** changing the model, `effort`, `base_url`, the prompt version or the glossary version translates every sentence again. When you edit the prompt, change `PROMPT_VERSION` beside it. When you edit the glossary, save it as a new file and change its path and version in the config. If you forget the version, the next run on the same output file stops before calling the model and names what changed.
+- **Edit the glossary:** the CSV has the columns `english`, `vietnamese` and `kind`, and every row needs all three. In Excel, save it as "CSV UTF-8 (Comma delimited)". A file separated by semicolons is refused.
+- **Reading the file:** lines are only added, so a sentence can have an earlier `failed` line or lines from older versions. Select the `translated` lines of the versions you need.
 
 ## Frontend
 

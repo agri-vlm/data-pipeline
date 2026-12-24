@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
 from src.translation.question_table import QuestionTableSettings
+from src.translation.service import TranslationSettings
 from src.validation.rules import TranslationRuleSettings
 
 
@@ -51,6 +52,7 @@ class PipelineConfig(BaseModel):
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     models: dict[str, RoleModelConfig] = Field(default_factory=dict)
     question_table: QuestionTableSettings | None = None
+    translation: TranslationSettings | None = None
     translation_rules: TranslationRuleSettings | None = None
 
     @field_validator("models", mode="before")

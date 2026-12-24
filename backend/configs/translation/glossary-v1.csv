@@ -1,0 +1,177 @@
+﻿english,vietnamese,kind
+apple,táo,crop
+arabian jasmine,nhài,crop
+bitter gourd,mướp đắng,crop
+bottle gourd,bầu,crop
+cauliflower,súp lơ,crop
+cherry,anh đào,crop
+citrus,cây có múi,crop
+"corn, maize",ngô,crop
+cotton,bông,crop
+cucumber,dưa chuột,crop
+eggplant,cà tím,crop
+gourd,cây họ bầu bí,crop
+grape,nho,crop
+guava,ổi,crop
+jackfruit,mít,crop
+lemon,chanh,crop
+litchi,vải,crop
+mango,xoài,crop
+orange,cam,crop
+papaya,đu đủ,crop
+pea,đậu Hà Lan,crop
+peach,đào,crop
+pepper,ớt,crop
+potato,khoai tây,crop
+rice,lúa,crop
+rubber,cao su,crop
+soybean,đậu tương,crop
+squash,bí,crop
+strawberry,dâu tây,crop
+sunflower,hướng dương,crop
+tea,chè,crop
+tomato,cà chua,crop
+algal leaf spot,bệnh đốm lá do tảo,disease
+alternaria leaf spot,bệnh đốm lá Alternaria,disease
+anthracnose,bệnh thán thư,disease
+gourd anthracnose,bệnh thán thư cây họ bầu bí,disease
+jasmine anthracnose,bệnh thán thư nhài,disease
+ascochyta blight,bệnh cháy lá Ascochyta,disease
+bacterial blight,bệnh cháy lá vi khuẩn,disease
+bacterial canker,bệnh loét vi khuẩn,disease
+bacterial leaf blight,bệnh bạc lá vi khuẩn,disease
+bacterial leaf spot,bệnh đốm lá vi khuẩn,disease
+bacterial leaf streak,bệnh đốm sọc vi khuẩn,disease
+bacterial spot,bệnh đốm vi khuẩn,disease
+black rot,bệnh thối đen,disease
+black spot,bệnh đốm đen,disease
+blast,bệnh đạo ôn,disease
+botrytis blight,bệnh mốc xám Botrytis,disease
+cedar apple rust,bệnh gỉ sắt táo - tuyết tùng,disease
+dieback,bệnh chết ngược,disease
+downy mildew,bệnh sương mai,disease
+gourd downy mildew,bệnh sương mai cây họ bầu bí,disease
+early blight,bệnh úa sớm,disease
+esca (black measles),bệnh Esca (sởi đen),disease
+fungal spot,bệnh đốm do nấm,disease
+fungal stripe damage,tổn thương sọc do nấm,disease
+fusarium wilt,bệnh héo Fusarium,disease
+gray blight,bệnh cháy xám,disease
+gray leaf spot,bệnh đốm lá xám,disease
+gummy stem blight,bệnh nứt thân chảy nhựa,disease
+herbicide growth damage,tổn thương do thuốc trừ cỏ,disease
+"huanglongbing, citrus greening, HLB",bệnh vàng lá gân xanh,disease
+isariopsis leaf spot,bệnh đốm lá Isariopsis,disease
+late blight,bệnh mốc sương,disease
+leaf blight,bệnh cháy lá,disease
+jasmine leaf blight,bệnh cháy lá nhài,disease
+leaf curl,bệnh xoăn lá,disease
+leaf curl virus,virus xoăn lá,disease
+leaf mold,bệnh mốc lá,disease
+leaf reddening,hiện tượng đỏ lá,disease
+leaf scald,bệnh cháy bìa lá,disease
+leaf scorch,bệnh cháy sém lá,disease
+leaf spot,bệnh đốm lá,disease
+maize lethal necrosis,bệnh hoại tử chết ngô,disease
+mosaic virus,virus khảm,disease
+narrow brown leaf spot,bệnh gạch nâu,disease
+northern leaf blight,bệnh đốm lá lớn,disease
+nutritional deficiency,tình trạng thiếu dinh dưỡng,disease
+phyllosticta leaf spot,bệnh đốm lá Phyllosticta,disease
+powdery mildew,bệnh phấn trắng,disease
+pythium fruit rot,bệnh thối quả do Pythium,disease
+red rust,bệnh đốm rong đỏ,disease
+ringspot virus,virus đốm vòng,disease
+root rot,bệnh thối rễ,disease
+scab,bệnh ghẻ,disease
+septoria leaf spot,bệnh đốm lá Septoria,disease
+sheath blight,bệnh khô vằn,disease
+sooty mold,bệnh bồ hóng,disease
+stripes,bệnh sọc lá,disease
+target spot,bệnh đốm mắt bia,disease
+tungro,bệnh tungro,disease
+verticillium wilt,bệnh héo Verticillium,disease
+white mold,bệnh mốc trắng,disease
+white spot,bệnh đốm trắng,disease
+"wilt, wilted, wilting",héo,disease
+yellow leaf curl virus,virus xoăn vàng lá,disease
+yellow leaf spot,bệnh đốm lá vàng,disease
+yellow mosaic virus,virus khảm vàng,disease
+aphid,rệp,pest
+gall midge,muỗi gây u sưng,pest
+helopeltis damage,bọ xít muỗi gây hại,pest
+hispa,bọ gai,pest
+"leaf miner, citrus leafminer",sâu vẽ bùa,pest
+leaffolder,sâu cuốn lá,pest
+"leafhopper, jassid",rầy xanh,pest
+looper damage,sâu đo gây hại,pest
+mango weevil,bọ vòi voi hại xoài,pest
+mites,nhện hại,pest
+planthopper,bọ rầy,pest
+pod borer damage,sâu đục quả gây hại,pest
+psyllid,rầy chổng cánh,pest
+spider mites,nhện đỏ,pest
+thrips,bọ trĩ,pest
+whitefly,bọ phấn,pest
+blistering,phồng rộp,symptom
+bronzing,chuyển màu đồng,symptom
+bull's-eye,hình mắt bia,symptom
+chlorosis,vàng lá do mất diệp lục,symptom
+coalesce,liên kết lại thành mảng,symptom
+concentric rings,vòng đồng tâm,symptom
+corky,dạng bần,symptom
+cupping,cong hình chén,symptom
+curling,"cong, xoăn",symptom
+"defoliation, leaf drop",rụng lá,symptom
+fine chlorotic mottle,"hiện tượng loang lổ vàng nhạt, mịn",symptom
+greasy,bóng nhờn,symptom
+halo,quầng,symptom
+interveinal,giữa các gân lá,symptom
+lesion,vết bệnh,symptom
+margin (of a leaf),mép,symptom
+margin (of a lesion),viền,symptom
+"mottle, mottling",hiện tượng loang lổ,symptom
+"necrosis, necrotic",hoại tử,symptom
+pustule,ổ bào tử,symptom
+raised,nổi,symptom
+scattered,rải rác,symptom
+specks,chấm nhỏ,symptom
+spindle-shaped,hình thoi dài,symptom
+spores,bào tử,symptom
+spot,đốm,symptom
+stippling,chấm li ti,symptom
+sunken,lõm,symptom
+water-soaked,ngấm nước,symptom
+well-defined,rõ nét,symptom
+yellowing,vàng lá,symptom
+air circulation,thông thoáng,general
+canopy,tán cây,general
+crop rotation,luân canh,general
+cultural practices,biện pháp canh tác,general
+debris,tàn dư thực vật,general
+drainage,thoát nước,general
+establish (of a virus or fungus),phát triển ổn định,general
+foliage,tán lá,general
+fungicide,thuốc trừ nấm,general
+heat stress,sốc nhiệt,general
+humidity,độ ẩm,general
+insecticide,thuốc trừ sâu,general
+integrated pest management,quản lý dịch hại tổng hợp,general
+irrigation,tưới nước,general
+leaflet,lá chét,general
+monitoring,theo dõi,general
+oomycete,nấm trứng,general
+overcrowding,trồng quá dày,general
+overhead irrigation,tưới phun từ trên cao,general
+pathogen,tác nhân gây bệnh,general
+plant stress,cây bị suy yếu,general
+planting material,vật liệu trồng,general
+pruning,cắt tỉa,general
+"resistant cultivar, resistant variety",giống kháng,general
+sanitation,vệ sinh đồng ruộng,general
+scouting,kiểm tra đồng ruộng,general
+spacing,khoảng cách trồng,general
+vector,vật trung gian truyền bệnh,general
+vigor,sức sống,general
+water stress,thiếu nước,general
+yield loss,giảm năng suất,general

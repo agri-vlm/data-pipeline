@@ -46,11 +46,13 @@ async def translate_sentences(
             as a rejected key, it stops the run; saved results stay in the file.
     """
     glossary = _read_glossary(settings.glossary_path)
+    model_settings = dict(model.settings or {})
+    # The service tier changes the speed and price of a call, not its output.
+    model_settings.pop("service_tier", None)
     run_fields = {
         "model": model.model_id,
         "base_url": model.base_url,
-        # The service tier changes the speed and price of a call, not its output.
-        "model_settings": {name: value for name, value in (model.settings or {}).items() if name != "service_tier"},
+        "model_settings": model_settings,
         "prompt_version": PROMPT_VERSION,
         "prompt_sha256": _hash_text(INSTRUCTIONS),
         "glossary_version": settings.glossary_version,
@@ -59,24 +61,28 @@ async def translate_sentences(
     saved_rows = _read_saved_rows(output_path)
     _check_versions(saved_rows, run_fields)
     _remove_cut_off_line(output_path)
-    translated = {
-        SourceSentence(row["source_text"], row["example_question"])
-        for row in saved_rows
-        if row["status"] == "translated" and run_fields.items() <= row.items()
-    }
-    pending = [sentence for sentence in dict.fromkeys(sentences) if sentence not in translated]
+    translated = set()
+    for row in saved_rows:
+        if row["status"] == "translated" and _matches_run(row, run_fields):
+            translated.add(SourceSentence(row["source_text"], row["example_question"]))
+    unique_sentences = dict.fromkeys(sentences)
+    pending = [sentence for sentence in unique_sentences if sentence not in translated]
     logger.info("translating %d sentences into %s", len(pending), output_path)
 
     with output_path.open("a", encoding="utf-8", newline="\n") as file:
         for sentence in pending:
-            translation, reason = await _translate_with_retry(model, build_translation_prompt(glossary, sentence))
+            prompt = build_translation_prompt(glossary, sentence)
+            translation, reason = await _translate_with_retry(model, prompt)
             if translation is None:
                 logger.warning("a sentence failed: %s", reason)
+                status = "failed"
+            else:
+                status = "translated"
             row = {
                 "source_text": sentence.text,
                 "example_question": sentence.example_question,
                 "translation": translation,
-                "status": "failed" if translation is None else "translated",
+                "status": status,
                 "reason": reason,
                 **run_fields,
             }
@@ -119,8 +125,15 @@ def _check_versions(rows: list[dict[str, Any]], run_fields: dict[str, Any]) -> N
     for row in rows:
         for name in ("prompt", "glossary"):
             version = run_fields[f"{name}_version"]
-            if row[f"{name}_version"] == version and row[f"{name}_sha256"] != run_fields[f"{name}_sha256"]:
+            if row[f"{name}_version"] != version:
+                continue
+            if row[f"{name}_sha256"] != run_fields[f"{name}_sha256"]:
                 raise ValueError(f"the {name} changed but its version is still '{version}'; bump the {name} version")
+
+
+def _matches_run(row: dict[str, Any], run_fields: dict[str, Any]) -> bool:
+    """Returns whether `row` was saved with the same model, prompt and glossary as this run."""
+    return all(name in row and row[name] == value for name, value in run_fields.items())
 
 
 def _remove_cut_off_line(output_path: Path) -> None:
@@ -143,12 +156,16 @@ async def _translate_with_retry(model: Model, prompt: str) -> tuple[str | None, 
     """
     reason = None
     for _ in range(2):
-        response = await model_request(model, [ModelRequest.user_text_prompt(prompt)])
+        message = ModelRequest.user_text_prompt(prompt)
+        response = await model_request(model, [message])
         # Pydantic AI raises most provider errors, but returns cancelled and cut-off responses.
         if response.finish_reason == "error":
             raise RuntimeError(f"the provider failed to produce response {response.provider_response_id}")
+        if response.finish_reason != "stop":
+            reason = f"stopped by {response.finish_reason}"
+            continue
         translation = (response.text or "").strip()
-        if response.finish_reason == "stop" and translation:
+        if translation:
             return translation, None
-        reason = "the response is blank" if response.finish_reason == "stop" else f"stopped by {response.finish_reason}"
+        reason = "the response is blank"
     return None, reason

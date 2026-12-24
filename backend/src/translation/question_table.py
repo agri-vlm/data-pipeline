@@ -36,7 +36,8 @@ def group_train_questions(rows: Iterable[Mapping[str, str]], columns: SourceColu
         if row[columns.split] != "train":
             continue
         group_key = (row[columns.question], row[columns.question_category])
-        answer_counts_by_group[group_key][row[columns.answer]] += 1
+        answer_counts = answer_counts_by_group[group_key]
+        answer_counts[row[columns.answer]] += 1
 
     groups = [
         QuestionGroup(
@@ -106,9 +107,9 @@ def _read_rows(source_path: Path, columns: SourceColumns) -> Iterator[dict[str, 
     """
     with source_path.open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file, restval="")
-        missing_columns = [
-            column for column in columns.model_dump().values() if column not in (reader.fieldnames or ())
-        ]
+        fieldnames = reader.fieldnames or ()
+        required_columns = columns.model_dump().values()
+        missing_columns = [column for column in required_columns if column not in fieldnames]
         if missing_columns:
             raise ValueError(f"missing columns {', '.join(missing_columns)} in {source_path}")
         yield from reader

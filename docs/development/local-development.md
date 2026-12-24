@@ -18,7 +18,7 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 ### Use an OpenAI model
 
 1. Set `OPENAI_API_KEY` in `.env`. Never commit the key.
-2. Add the role under `models` in the pipeline config, as the comment at the top of `configs/default.yaml` shows. `settings` takes the Pydantic AI setting names, such as `thinking` or `openai_service_tier`; a misspelled name stops startup.
+2. Add the role under `models` in the pipeline config, as the comment at the top of `configs/default.yaml` shows. `settings` takes the Pydantic AI setting names, such as `thinking` or `service_tier`; a misspelled name stops startup.
 
 The app stops at startup when a role uses OpenAI and the key is missing. It does not call OpenAI at startup, so a wrong key or model name fails on the first request. A wrong setting value also fails on the first request. `openai_store: false` under `providers` asks OpenAI not to store responses; keep it when you write another config file. When the provider sets `base_url`, the key is sent to that address.
 
@@ -67,33 +67,35 @@ The export refuses to run when either file is already there, so filled-in transl
 
 ```bash
 uv run python - <questions.csv> data/runs/question-translations.jsonl <<'PYTHON'
+import asyncio
 import csv
 import sys
 from pathlib import Path
 
 from src.app_config import app_config, load_pipeline_config
-from src.inference.factory import build_text_model
+from src.inference.model_factory import build_models, build_providers
 from src.translation.prompt_template import SourceSentence
 from src.translation.service import translate_sentences
 
 table_path, output_path = map(Path, sys.argv[1:])
 config = load_pipeline_config(app_config.pipeline.config_path)
-model_settings = config.models["translation"]
-model = build_text_model(model_settings, {"openai": app_config.openai.api_key})
+role_configs = {"translation": config.models["translation"]}
+providers = build_providers(config.providers, role_configs, api_keys={"openai": app_config.openai.api_key})
+model = build_models(config.providers, role_configs, providers)["translation"]
 with table_path.open(encoding="utf-8-sig", newline="") as file:
     question_column = config.question_table.table_columns.question
     sentences = [SourceSentence(row[question_column]) for row in csv.DictReader(file)]
-translate_sentences(model, model_settings, sentences, output_path, config.translation)
+asyncio.run(translate_sentences(model, sentences, output_path, config.translation))
 PYTHON
 ```
 
 For a short answer, pass a question as context: `SourceSentence("Virus.", example_question="What causes this disease?")`.
 
-Each line of the output is one result: the source text, the example question, the translation, the status, the reason for a failure, the model settings, and the versions and SHA-256 hashes of the prompt instructions and glossary.
+Each line of the output is one result: the source text, the example question, the translation, the status, the reason for a failure, the model with its address and settings, and the versions and SHA-256 hashes of the prompt instructions and glossary.
 
 - **Continue a run:** run the same command again. It skips `translated` sentences and tries `failed` ones again.
-- **Failures:** an empty or incomplete response is retried once, then saved as `failed`. Any other error, such as a wrong key or an exhausted quota, stops the run and keeps the saved lines.
-- **New versions:** changing the model, `effort`, `base_url`, the prompt version or the glossary version translates every sentence again. When you edit the prompt, change `PROMPT_VERSION` beside it. When you edit the glossary, save it as a new file and change its path and version in the config. If you forget the version, the next run on the same output file stops before calling the model and names what changed.
+- **Failures:** an empty, cut-off or filtered response is retried once, then saved as `failed`. Any other error, such as a wrong key or an exhausted quota, stops the run and keeps the saved lines.
+- **New versions:** changing the model, `base_url`, any model setting except `service_tier`, the prompt version or the glossary version translates every sentence again. When you edit the prompt, change `PROMPT_VERSION` beside it. When you edit the glossary, save it as a new file and change its path and version in the config. If you forget the version, the next run on the same output file stops before calling the model and names what changed.
 - **Edit the glossary:** the CSV has the columns `english`, `vietnamese` and `kind`, and every row needs all three. In Excel, save it as "CSV UTF-8 (Comma delimited)". A file separated by semicolons is refused.
 - **Reading the file:** lines are only added, so a sentence can have an earlier `failed` line or lines from older versions. Select the `translated` lines of the versions you need.
 

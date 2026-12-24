@@ -1,37 +1,41 @@
+import asyncio
 import csv
 import hashlib
 import json
 from pathlib import Path
 
 import pytest
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
 
 from src.app_config import load_pipeline_config
-from src.inference.cache import CachedTextModel
-from src.inference.llm import ModelSettings
-from src.inference.text_model import UnusableResponseError
 from src.translation.prompt_template import INSTRUCTIONS, PROMPT_VERSION, SourceSentence
 from src.translation.service import TranslationSettings, translate_sentences
 
-MODEL_SETTINGS = ModelSettings(model="demo/model-a", effort="low")
 LEAF = SourceSentence("A leaf.")
 STEM = SourceSentence("A stem.")
 ROOT = SourceSentence("A root.")
 GLOSSARY = "english,vietnamese,kind\nblast,bệnh đạo ôn,disease\n"
 
 
-class ScriptedModel:
+def stopped(finish_reason, text="Một chiếc"):
+    return ModelResponse([TextPart(text)], finish_reason=finish_reason)
+
+
+class ScriptedModel(FunctionModel):
     """Answers each call with the next scripted response, then with "bản dịch <call number>"."""
 
-    def __init__(self, *script):
+    def __init__(self, *script, name="model-a", settings=None):
+        super().__init__(self.answer, model_name=name, settings=settings or {"thinking": "low"})
         self.script = list(script)
         self.prompts = []
 
-    def generate(self, prompt, image=None, context=None):
-        self.prompts.append(prompt)
+    async def answer(self, messages, info):
+        self.prompts.append(messages[-1].parts[0].content)
         response = self.script.pop(0) if self.script else f"bản dịch {len(self.prompts)}"
         if isinstance(response, Exception):
             raise response
-        return response
+        return stopped("stop", response) if isinstance(response, str) else response
 
     @property
     def inputs(self):
@@ -49,9 +53,9 @@ class TranslationRun:
         )
         self.settings.glossary_path.write_text(GLOSSARY, encoding="utf-8")
 
-    def translate(self, model, *sentences, model_settings=MODEL_SETTINGS, **versions):
+    def translate(self, model, *sentences, **versions):
         settings = self.settings.model_copy(update=versions)
-        translate_sentences(model, model_settings, sentences, self.output_path, settings)
+        asyncio.run(translate_sentences(model, sentences, self.output_path, settings))
         return self.rows()
 
     def rows(self):
@@ -77,9 +81,9 @@ def test_row_records_the_translation_and_what_produced_it(run):
             "translation": "Do virus.",
             "status": "translated",
             "reason": None,
-            "model": "demo/model-a",
-            "effort": "low",
+            "model": "function:model-a",
             "base_url": None,
+            "model_settings": {"thinking": "low"},
             "prompt_version": PROMPT_VERSION,
             "prompt_sha256": hashlib.sha256(INSTRUCTIONS.encode()).hexdigest(),
             "glossary_version": "g1",
@@ -106,7 +110,7 @@ def test_same_text_with_another_example_question_is_translated_separately(run):
     assert model.prompts == []
 
 
-@pytest.mark.parametrize("bad_response", ["", " \n", UnusableResponseError("cut off")])
+@pytest.mark.parametrize("bad_response", ["", " \n", stopped("length"), stopped("content_filter"), stopped(None)])
 def test_unusable_response_is_retried_once(run, bad_response):
     model = ScriptedModel(bad_response, "Một chiếc lá.")
 
@@ -114,17 +118,9 @@ def test_unusable_response_is_retried_once(run, bad_response):
     assert len(model.prompts) == 2
 
 
-def test_retry_reaches_the_model_behind_the_cache(run):
-    model = ScriptedModel(UnusableResponseError("cut off"), "Một chiếc lá.")
-
-    rows = run.translate(CachedTextModel(model, MODEL_SETTINGS), LEAF)
-
-    assert outcomes(rows) == [("A leaf.", "translated", "Một chiếc lá.")]
-
-
 @pytest.mark.parametrize(
     ("bad_response", "reason"),
-    [pytest.param("", "the response is blank", id="blank"), (UnusableResponseError("cut off"), "cut off")],
+    [pytest.param("", "the response is blank", id="blank"), (stopped("length"), "stopped by length")],
 )
 def test_second_unusable_response_is_recorded_and_the_run_continues(run, bad_response, reason):
     model = ScriptedModel(bad_response, bad_response)
@@ -167,20 +163,17 @@ def test_last_line_cut_inside_a_character_does_not_break_the_next_run(run):
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("model_change", "version_change"),
     [
-        pytest.param({"model_settings": ModelSettings(model="demo/model-b", effort="low")}, id="model"),
-        pytest.param({"model_settings": ModelSettings(model="demo/model-a", effort="high")}, id="effort"),
-        pytest.param(
-            {"model_settings": MODEL_SETTINGS.model_copy(update={"base_url": "https://example.com"})}, id="base_url"
-        ),
-        pytest.param({"glossary_version": "g2"}, id="glossary"),
+        pytest.param({"name": "model-b"}, {}, id="model"),
+        pytest.param({"settings": {"thinking": "high"}}, {}, id="setting"),
+        pytest.param({}, {"glossary_version": "g2"}, id="glossary"),
     ],
 )
-def test_changed_model_or_glossary_version_translates_again(run, change):
+def test_changed_model_or_glossary_version_translates_again(run, model_change, version_change):
     run.translate(ScriptedModel("bản cũ"), LEAF)
 
-    rows = run.translate(ScriptedModel("bản mới"), LEAF, **change)
+    rows = run.translate(ScriptedModel("bản mới", **model_change), LEAF, **version_change)
 
     assert [row["translation"] for row in rows] == ["bản cũ", "bản mới"]
 
@@ -248,21 +241,26 @@ def test_incomplete_glossary_row_stops_before_any_call(run, content):
     assert model.prompts == []
 
 
-def test_changed_priority_keeps_the_translations(run):
+def test_changed_service_tier_keeps_the_translations(run):
     run.translate(ScriptedModel(), LEAF)
-    model = ScriptedModel()
+    model = ScriptedModel(settings={"thinking": "low", "service_tier": "flex"})
 
-    run.translate(model, LEAF, model_settings=MODEL_SETTINGS.model_copy(update={"priority": "flex"}))
+    run.translate(model, LEAF)
 
     assert model.prompts == []
 
 
-# A plain RuntimeError is what the OpenAI adapter raises when the provider itself fails.
-@pytest.mark.parametrize("error", [PermissionError("wrong key"), RuntimeError("provider failed")])
-def test_provider_error_stops_the_run_and_keeps_earlier_rows(run, error):
-    model = ScriptedModel("Một chiếc lá.", error)
+@pytest.mark.parametrize(
+    ("response", "error_type"),
+    [
+        pytest.param(PermissionError("wrong key"), PermissionError, id="raised"),
+        pytest.param(stopped("error"), RuntimeError, id="failed_response"),
+    ],
+)
+def test_provider_error_stops_the_run_and_keeps_earlier_rows(run, response, error_type):
+    model = ScriptedModel("Một chiếc lá.", response)
 
-    with pytest.raises(type(error), match=str(error)):
+    with pytest.raises(error_type):
         run.translate(model, LEAF, STEM, ROOT)
 
     assert outcomes(run.rows()) == [("A leaf.", "translated", "Một chiếc lá.")]
@@ -271,9 +269,9 @@ def test_provider_error_stops_the_run_and_keeps_earlier_rows(run, error):
 
 def test_each_row_is_on_disk_before_the_next_call(run):
     class ObservingModel(ScriptedModel):
-        def generate(self, prompt, image=None, context=None):
+        async def answer(self, messages, info):
             saved_counts.append(len(run.rows()))
-            return super().generate(prompt)
+            return await super().answer(messages, info)
 
     saved_counts = []
     run.translate(ObservingModel(), LEAF, STEM, ROOT)
@@ -285,7 +283,7 @@ def test_default_config_names_a_readable_glossary(tmp_path):
     settings = load_pipeline_config(Path("configs/default.yaml")).translation
     model = ScriptedModel()
 
-    translate_sentences(model, MODEL_SETTINGS, [LEAF], tmp_path / "out.jsonl", settings)
+    asyncio.run(translate_sentences(model, [LEAF], tmp_path / "out.jsonl", settings))
 
     with settings.glossary_path.open(encoding="utf-8-sig", newline="") as file:
         terms = [row["english"] for row in csv.DictReader(file)]

@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
+from pydantic_ai.direct import model_request
+from pydantic_ai.messages import ModelRequest
+from pydantic_ai.models import Model
 
-from src.inference.llm import ModelSettings
-from src.inference.text_model import TextModel, UnusableResponseError
 from src.translation.prompt_template import INSTRUCTIONS, PROMPT_VERSION, SourceSentence, build_translation_prompt
 
 logger = logging.getLogger(__name__)
@@ -29,9 +30,8 @@ class TranslationSettings(BaseModel):
     glossary_version: str
 
 
-def translate_sentences(
-    model: TextModel,
-    model_settings: ModelSettings,
+async def translate_sentences(
+    model: Model,
     sentences: Iterable[SourceSentence],
     output_path: Path,
     settings: TranslationSettings,
@@ -43,8 +43,7 @@ def translate_sentences(
     one retry is saved as `failed`, and a later run tries it again.
 
     Args:
-        model: Client of the translation model.
-        model_settings: Settings that `model` was built from, recorded with each result.
+        model: Translation model; its name, address and settings are recorded with each result.
         sentences: Texts to translate; identical items are translated once.
         output_path: JSONL file to create or continue, in an existing directory.
         settings: File and version of the glossary.
@@ -52,12 +51,15 @@ def translate_sentences(
     Raises:
         ValueError: The glossary has an incomplete row, a complete line of `output_path` is not valid JSON, or the
             prompt or glossary changed without a new version.
-        Exception: Any other model error, such as a rejected key, stops the run; saved results stay in the file.
+        RuntimeError: The provider reports that it failed to produce a response. Like any error of the model call, such
+            as a rejected key, it stops the run; saved results stay in the file.
     """
     glossary = _read_glossary(settings.glossary_path)
-    # Priority changes the speed and price of a call, not its output.
     run_fields = {
-        **model_settings.model_dump(exclude={"priority"}),
+        "model": model.model_id,
+        "base_url": model.base_url,
+        # The service tier changes the speed and price of a call, not its output.
+        "model_settings": {name: value for name, value in (model.settings or {}).items() if name != "service_tier"},
         "prompt_version": PROMPT_VERSION,
         "prompt_sha256": _sha256(INSTRUCTIONS),
         "glossary_version": settings.glossary_version,
@@ -76,7 +78,7 @@ def translate_sentences(
 
     with output_path.open("a", encoding="utf-8", newline="\n") as file:
         for sentence in pending:
-            translation, reason = _translate_with_retry(model, build_translation_prompt(glossary, sentence))
+            translation, reason = await _translate_with_retry(model, build_translation_prompt(glossary, sentence))
             if translation is None:
                 logger.warning("a sentence failed: %s", reason)
             row = {
@@ -142,14 +144,20 @@ def _remove_cut_off_line(output_path: Path) -> None:
             file.truncate(complete_size)
 
 
-def _translate_with_retry(model: TextModel, prompt: str) -> tuple[str | None, str | None]:
-    """Returns the translation, or None and the reason when two attempts give no usable response."""
+async def _translate_with_retry(model: Model, prompt: str) -> tuple[str | None, str | None]:
+    """Returns the translation, or None and the reason when two attempts give no usable response.
+
+    Raises:
+        RuntimeError: The provider reports that it failed to produce a response.
+    """
     reason = None
     for _ in range(2):
-        try:
-            if translation := model.generate(prompt).strip():
-                return translation, None
-            reason = "the response is blank"
-        except UnusableResponseError as error:
-            reason = str(error)
+        response = await model_request(model, [ModelRequest.user_text_prompt(prompt)])
+        # Pydantic AI raises most provider errors, but returns cancelled and cut-off responses.
+        if response.finish_reason == "error":
+            raise RuntimeError(f"the provider failed to produce response {response.provider_response_id}")
+        translation = (response.text or "").strip()
+        if response.finish_reason == "stop" and translation:
+            return translation, None
+        reason = "the response is blank" if response.finish_reason == "stop" else f"stopped by {response.finish_reason}"
     return None, reason

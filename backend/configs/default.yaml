@@ -39,12 +39,12 @@ question_table:
     unique_answer_count: unique_train_answer_count
     translation: question_vi
 
-# Translation glossary, a CSV file that can be edited in Excel. Changing a term needs a new version; a run stops when
-# its output file holds results of the same version with other terms.
-# The glossary is a draft: no plant-disease expert has reviewed it.
-translation:
-  glossary_path: configs/translation/glossary-v1.csv
-  glossary_version: v1
+# Translation glossary, a CSV file with the columns english, vietnamese and kind. None is set until the source data is
+# chosen. Changing a term needs a new version; a run stops when its output file holds results of the same version with
+# other terms. To set one, add a section such as:
+# translation:
+#   glossary_path: configs/translation/glossary-v1.csv
+#   glossary_version: v1
 
 # Rule checks on translations: whole words that mean a translation still contains English, matched in any case.
 # Leave out words that a correct translation can contain:

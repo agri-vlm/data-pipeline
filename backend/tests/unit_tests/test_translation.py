@@ -1,5 +1,4 @@
 import asyncio
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -8,7 +7,6 @@ import pytest
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
-from src.app_config import load_pipeline_config
 from src.translation.prompt_template import INSTRUCTIONS, PROMPT_VERSION, SourceSentence
 from src.translation.service import TranslationSettings, translate_sentences
 
@@ -277,15 +275,3 @@ def test_each_row_is_on_disk_before_the_next_call(run):
     run.translate(ObservingModel(), LEAF, STEM, ROOT)
 
     assert saved_counts == [0, 1, 2]
-
-
-def test_default_config_names_a_readable_glossary(tmp_path):
-    settings = load_pipeline_config(Path("configs/default.yaml")).translation
-    model = ScriptedModel()
-
-    asyncio.run(translate_sentences(model, [LEAF], tmp_path / "out.jsonl", settings))
-
-    with settings.glossary_path.open(encoding="utf-8-sig", newline="") as file:
-        terms = [row["english"] for row in csv.DictReader(file)]
-    assert len(terms) == len(set(terms))
-    assert "disease: late blight = bệnh mốc sương" in model.prompts[0].splitlines()

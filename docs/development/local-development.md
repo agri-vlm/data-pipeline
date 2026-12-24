@@ -63,7 +63,8 @@ The export refuses to run when either file is already there, so filled-in transl
 `translate_sentences` in `src/translation/service.py` sends each distinct sentence to the model once, together with the prompt in `src/translation/prompt_template.py` and the glossary named under `translation` in `configs/default.yaml`. It calls a paid API, so try a short list first.
 
 1. [Set up an OpenAI model](#use-an-openai-model) for the `translation` role.
-2. Replace the placeholder and run the command below. It translates the questions of an exported [question table](#export-the-question-table).
+2. Create a glossary and add the `translation` section, as the comment in `configs/default.yaml` shows. The repository has no glossary until the source data is chosen.
+3. Replace the placeholder and run the command below. It translates the questions of an exported [question table](#export-the-question-table).
 
 ```bash
 uv run python - <questions.csv> data/runs/question-translations.jsonl <<'PYTHON'
@@ -96,7 +97,7 @@ Each line of the output is one result: the source text, the example question, th
 - **Continue a run:** run the same command again. It skips `translated` sentences and tries `failed` ones again.
 - **Failures:** an empty, cut-off or filtered response is retried once, then saved as `failed`. Any other error, such as a wrong key or an exhausted quota, stops the run and keeps the saved lines.
 - **New versions:** changing the model, `base_url`, any model setting except `service_tier`, the prompt version or the glossary version translates every sentence again. When you edit the prompt, change `PROMPT_VERSION` beside it. When you edit the glossary, save it as a new file and change its path and version in the config. If you forget the version, the next run on the same output file stops before calling the model and names what changed.
-- **Edit the glossary:** the CSV has the columns `english`, `vietnamese` and `kind`, and every row needs all three. In Excel, save it as "CSV UTF-8 (Comma delimited)". A file separated by semicolons is refused.
+- **Write the glossary:** the CSV has the columns `english`, `vietnamese` and `kind`, and every row needs all three. In Excel, save it as "CSV UTF-8 (Comma delimited)". A file separated by semicolons is refused.
 - **Reading the file:** lines are only added, so a sentence can have an earlier `failed` line or lines from older versions. Select the `translated` lines of the versions you need.
 
 ## Frontend

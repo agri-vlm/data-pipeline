@@ -27,3 +27,148 @@ question_table:
     train_pair_count: train_pair_count
     unique_answer_count: unique_train_answer_count
     translation: question_vi
+
+# Rule checks on translations: whole words that mean a translation still contains English, matched in any case.
+# Leave out words that a correct translation can contain:
+#   unaccented Vietnamese: do, can, so, to, than, then, in, an, may, tan, be, no, hay, me
+#   parts of Latin names: citrus, virus, tomato (as in "pv. tomato")
+#   substances and units: copper, sulfur, neem, talc, inch
+translation_rules:
+  english_words:
+    # Quoted because YAML reads a bare yes as true.
+    - "yes"
+    # Function words
+    - and
+    - are
+    - because
+    - been
+    - but
+    - by
+    - could
+    - for
+    - from
+    - has
+    - have
+    - if
+    - is
+    - not
+    - of
+    - or
+    - should
+    - that
+    - the
+    - these
+    - this
+    - was
+    - were
+    - when
+    - which
+    - will
+    - with
+    - without
+    - would
+    # Plants and growing
+    - air
+    - crop
+    - crops
+    - flower
+    - flowers
+    - fruit
+    - fruits
+    - humidity
+    - leaf
+    - leaves
+    - plant
+    - plants
+    - root
+    - roots
+    - seed
+    - seeds
+    - soil
+    - stem
+    - stems
+    - temperature
+    - tissue
+    - tree
+    - trees
+    - water
+    - week
+    - weeks
+    # Diseases and symptoms
+    - anthracnose
+    - bacteria
+    - bacterial
+    - blast
+    - blight
+    - canker
+    - chlorosis
+    - curl
+    - damage
+    - disease
+    - diseases
+    - downy
+    - fungal
+    - fungus
+    - healthy
+    - infected
+    - infection
+    - lesion
+    - lesions
+    - mildew
+    - mold
+    - mosaic
+    - necrosis
+    - necrotic
+    - pathogen
+    - powdery
+    - rot
+    - rust
+    - scab
+    - scald
+    - scorch
+    - spot
+    - spots
+    - spread
+    - symptom
+    - symptoms
+    - viral
+    - wilt
+    - yellowing
+    # Pests and treatment
+    - aphid
+    - aphids
+    - fungicide
+    - fungicides
+    - insect
+    - insecticide
+    - insecticides
+    - insects
+    - mite
+    - mites
+    - pest
+    - pesticide
+    - pesticides
+    - pests
+    - pruning
+    - spray
+    - treatment
+    - whiteflies
+    - whitefly
+    # Descriptions
+    - black
+    - brown
+    - dark
+    - early
+    - gray
+    - green
+    - high
+    - late
+    - mild
+    - moderate
+    - purple
+    - red
+    - severe
+    - stage
+    - stress
+    - white
+    - yellow

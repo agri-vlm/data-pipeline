@@ -5,8 +5,8 @@ description = "Builds and validates an English-Vietnamese plant-disease VQA data
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
-    "openai>=3.76.1",
     "pydantic>=2.9",
+    "pydantic-ai-slim[openai]>=2.84.0",
     "pydantic-settings>=2.6",
     "pyyaml>=6.0",
     "uvicorn>=0.55.0",

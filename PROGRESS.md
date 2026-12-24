@@ -1,5 +1,13 @@
 # Progress
 
+### 2026-12-23 18:30 UTC+07:00 — OpenAI provider
+
+| Commit | Change |
+|---|---|
+| `3d228c1` feat(inference): add the openai provider adapter | A role in the config can use an OpenAI model |
+
+Check: 85 tests and all hooks passed on the PR; one real text request succeeded.
+
 ### 2026-12-23 17:58 UTC+07:00 — Question table for translators
 
 | Commit | Change |

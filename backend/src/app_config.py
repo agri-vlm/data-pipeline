@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.generation.question_table import QuestionTableSettings
-from src.inference.llm import ModelSettings
+from src.inference.model_factory import ProviderConfig, RoleModelConfig
 from src.validation.rules import TranslationRuleSettings
 
 
@@ -48,7 +48,8 @@ class PipelineConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    models: dict[str, ModelSettings] = Field(default_factory=dict)
+    providers: dict[str, ProviderConfig] = Field(default_factory=dict)
+    models: dict[str, RoleModelConfig] = Field(default_factory=dict)
     question_table: QuestionTableSettings | None = None
     translation_rules: TranslationRuleSettings | None = None
 

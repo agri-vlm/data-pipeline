@@ -22,13 +22,13 @@ def test_roles_share_a_client_that_is_closed_at_shutdown(write_config):
 
     with TestClient(app) as client:
         models = client.app.state.models
-        openai_client = client.app.state.providers["openai"].client
+        openai_client = models["translation"].client
 
         assert {role: model.model_name for role, model in models.items()} == {
             "translation": "model-a",
             "judge": "model-b",
         }
-        assert models["translation"].client is models["judge"].client is openai_client
+        assert models["judge"].client is openai_client
         assert not openai_client.is_closed()
 
     assert openai_client.is_closed()

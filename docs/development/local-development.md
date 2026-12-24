@@ -74,14 +74,13 @@ import sys
 from pathlib import Path
 
 from src.app_config import app_config, load_pipeline_config
-from src.inference.model_factory import build_models, build_providers
+from src.inference.model_factory import build_models
 from src.translation.service import SourceSentence, translate_sentences
 
 table_path, output_path = map(Path, sys.argv[1:])
 config = load_pipeline_config(app_config.pipeline.config_path)
 role_configs = {"translation": config.models["translation"]}
-providers = build_providers(config.providers, role_configs, api_keys={"openai": app_config.openai.api_key})
-model = build_models(config.providers, role_configs, providers)["translation"]
+model = build_models(config.providers, role_configs, app_config.openai.api_key)["translation"]
 with table_path.open(encoding="utf-8-sig", newline="") as file:
     question_column = config.question_table.table_columns.question
     sentences = [SourceSentence(row[question_column]) for row in csv.DictReader(file)]

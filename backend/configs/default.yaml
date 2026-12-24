@@ -17,8 +17,8 @@ providers:
 #     settings:
 #       thinking: low
 #
-# Candidate models, checked 2026-12-23. Only providers listed in src/inference/model_factory.py work; so far that is
-# openai. The efforts are values of `thinking`, where `false` stands for none.
+# Candidate models, checked 2026-12-23. Only openai is supported in src/inference/model_factory.py so far.
+# The efforts are values of `thinking`, where `false` stands for none.
 #   openai:gpt-6-luna                 text and image; effort none, low, medium, high, xhigh, max
 #   anthropic:claude-haiku-5-5        text and image; effort low, medium, high, xhigh, max
 #   google:gemini-4-hydrogen          text and image; effort low, medium, high, xhigh

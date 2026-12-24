@@ -8,26 +8,25 @@ from pydantic_ai.direct import model_request
 from pydantic_ai.messages import ModelRequest
 
 from src.app_config import ProviderConfig, RoleModelConfig
-from src.inference.model_factory import build_models, build_providers
+from src.inference.model_factory import build_models
 
-API_KEYS = {"openai": SecretStr("test-key")}
+API_KEY = SecretStr("test-key")
 
 
 def build(provider_settings: dict, **roles: dict):
     provider_configs = {"openai": ProviderConfig(settings=provider_settings)}
     role_configs = {role: RoleModelConfig(**config) for role, config in roles.items()}
-    providers = build_providers(provider_configs, role_configs, API_KEYS)
-    return providers, build_models(provider_configs, role_configs, providers)
+    return build_models(provider_configs, role_configs, API_KEY)
 
 
 def test_roles_share_one_client_and_keep_their_own_settings():
-    providers, models = build(
+    models = build(
         {"openai_store": False, "thinking": "low"},
         translation={"model": "openai:gpt-6-luna"},
         judge={"model": "openai:gpt-6-luna", "settings": {"thinking": "high"}},
     )
 
-    assert models["translation"].client is models["judge"].client is providers["openai"].client
+    assert models["translation"].client is models["judge"].client
     assert models["translation"].settings == {"openai_store": False, "thinking": "low"}
     assert models["judge"].settings == {"openai_store": False, "thinking": "high"}
 
@@ -48,9 +47,7 @@ def test_configured_settings_reach_the_request(monkeypatch):
         return httpx2.Response(200, json=body | {"output": [message]}, request=request)
 
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", answer)
-    _, models = build(
-        {"openai_store": False}, translation={"model": "openai:gpt-6-luna", "settings": {"thinking": "low"}}
-    )
+    models = build({"openai_store": False}, translation={"model": "openai:gpt-6-luna", "settings": {"thinking": "low"}})
 
     response = asyncio.run(model_request(models["translation"], [ModelRequest.user_text_prompt("Translate this")]))
 
@@ -63,12 +60,12 @@ def test_configured_settings_reach_the_request(monkeypatch):
 @pytest.mark.parametrize(
     ("role_config", "message"),
     [
-        ({"model": ""}, "<provider>:<model-id>"),
-        ({"model": "gpt-6-luna"}, "<provider>:<model-id>"),
-        ({"model": "openai/gpt-6-luna"}, "<provider>:<model-id>"),
-        ({"model": ":gpt-6-luna"}, "<provider>:<model-id>"),
-        ({"model": "openai:"}, "<provider>:<model-id>"),
-        ({"model": "anthropic:model-a"}, "'anthropic' is missing"),
+        ({"model": ""}, "openai:<model-id>"),
+        ({"model": "gpt-6-luna"}, "openai:<model-id>"),
+        ({"model": "openai/gpt-6-luna"}, "openai:<model-id>"),
+        ({"model": ":gpt-6-luna"}, "openai:<model-id>"),
+        ({"model": "openai:"}, "openai:<model-id>"),
+        ({"model": "anthropic:model-a"}, "openai:<model-id>"),
         ({"model": "openai:gpt-6-luna", "settings": {"thinkng": "low"}}, "thinkng"),
     ],
 )
@@ -84,15 +81,18 @@ def test_misspelled_provider_setting_is_named():
 
 def test_unsupported_provider_is_named():
     with pytest.raises(ValueError, match=r"providers\.demo: unsupported"):
-        build_providers({"demo": ProviderConfig()}, {}, {})
+        build_models({"demo": ProviderConfig()}, {})
+
+
+def test_role_without_a_provider_section_is_refused():
+    with pytest.raises(ValueError, match=r"providers\.openai: missing"):
+        build_models({}, {"judge": RoleModelConfig(model="openai:gpt-6-luna")}, API_KEY)
 
 
 @pytest.mark.parametrize("api_key", [None, SecretStr("")])
 def test_api_key_is_required_only_for_a_used_provider(api_key):
     provider_configs = {"openai": ProviderConfig()}
 
-    assert build_providers(provider_configs, {}, {"openai": api_key}) == {}
+    assert build_models(provider_configs, {}, api_key) == {}
     with pytest.raises(ValueError, match=r"providers\.openai: OPENAI_API_KEY"):
-        build_providers(
-            provider_configs, {"translation": RoleModelConfig(model="openai:gpt-6-luna")}, {"openai": api_key}
-        )
+        build_models(provider_configs, {"translation": RoleModelConfig(model="openai:gpt-6-luna")}, api_key)

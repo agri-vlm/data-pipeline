@@ -139,7 +139,7 @@ Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the featur
   - `backend/src/validation/rules.py` — pure rule checks (`5.1`) on one English text and its translation. `check_translation()` returns a list of flags, each naming the rule and its details, and leaves the decision to `decision.py`. A spelled-out number translated as a digit is a known false alarm. The label match and answer type checks are not implemented.
   - `backend/src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.
   - `backend/src/validation/gate.py` — batch-level gates (`7`), starting with completeness (`7.1`) and translation consistency (`7.3`).
-- `backend/src/inference/` — `model_factory.py` holds the `providers` and `models` config sections and builds Pydantic AI objects from them: one provider with a shared client per provider in use, and one model per role. The lifespan stores them in `app.state.providers` and `app.state.models` and closes the clients at shutdown.
+- `backend/src/inference/` — `model_factory.py` builds Pydantic AI models from the `providers` and `models` config sections, sharing one OpenAI client across roles. The lifespan enters the models as async context managers, stores them in `app.state.models`, and closes the client at shutdown.
 - `backend/src/calibration/` — offline calibration (`service.py`, `metrics.py`; no HTTP router) reusing validation parsing and `decision.py` on `C1`/`C2` to compute `C3` and lock `C4` thresholds without leaking tuning data into the held-out check set.
 - `backend/src/runs/` — endpoints to browse runs, rejected rows, and batch reports.
 

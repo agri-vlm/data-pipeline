@@ -36,7 +36,7 @@ Every step records its model, prompt, glossary version, and raw output so runs s
 
 4. **Batch.** A batch holds `N` pairs, each carrying its English source, Vietnamese translation, `pair_id`, `run_id`, and `batch_id`.
 5. **Pair signals**, computed for every pair:
-   - `5.1` **Rule checks:** diagnosis answer disagrees with the reviewed label, mismatched numbers, leftover English, or wrong answer type.
+   - `5.1` **Rule checks:** diagnosis answer disagrees with the reviewed label, mismatched numbers, leftover English, or wrong answer type. Only the number and leftover-English checks are implemented.
    - `5.2` **LLM judges:** three independent judges on distinct models score the pair and cast votes.
    - `5.3` **Jev** (the vision-capable escalation reviewer) reads the image, both texts, the rule flags, the three judge votes, and the translation flags, then decides whether to escalate. Visual evidence can escalate a pair, never pass it. Missing images or malformed structured verdicts escalate to `HUMAN`.
 6. **`decide()`** applies hard rules first, then follows Jev:
@@ -81,7 +81,7 @@ Notes on the gates:
 
 ## Rules for every stage
 
-- **Configuration:** models, prompts, and thresholds live in `backend/configs/default.yaml`. `load_pipeline_config()` in `backend/src/app_config.py` is the only code that reads the file; it returns a typed `PipelineConfig` with one field per section. The app validates it at startup and refuses to start on an unknown section or an invalid value. `models` maps each role to its model and settings; `question_table` names the columns of the question table export. A new section needs a model in the module that uses it and a field in `PipelineConfig`.
+- **Configuration:** models, prompts, and thresholds live in `backend/configs/default.yaml`. `load_pipeline_config()` in `backend/src/app_config.py` is the only code that reads the file; it returns a typed `PipelineConfig` with one field per section. The app validates it at startup and refuses to start on an unknown section or an invalid value. `models` maps each role to its model and settings; `question_table` names the columns of the question table export; `translation_rules` lists the words that count as leftover English. A new section needs a model in the module that uses it and a field in `PipelineConfig`.
 - **Caching:** model calls are cached so repeat runs reuse results. The canonical LLM cache key hashes the sample, image hash/bytes, provider/model revision, rendered prompt, generation options, glossary version, and rules version; a cache hit still records which run used it. Today `backend/src/inference/cache.py` keeps responses in memory for the life of the process; persistence and hit records are planned. Image embeddings and match results are cached separately in Silver.
 - **Tracing and observability (planned):** every call, cache hit, retry, review, and gate event is logged locally by `run_id`, `batch_id`, `pair_id`, and `call_id`. For MLflow export, `backend/src/inference/factory.py` will capture call metadata while `backend/src/validation/service.py` publishes sampled non-cached pair traces after `decide()` (5% of `PASS`, 100% of `REPAIR` and `HUMAN`, one run per batch). Git remains the source of truth for prompts.
 - **Run isolation:** each run writes its outputs to its own folder under `data/runs/<run_id>/`.
@@ -131,12 +131,12 @@ Run records add `run_id`, `batch_id`, `question_vi`, `answer_vi`, `translation_f
 
 ## Module layout (current scaffold)
 
-Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the feature routers under `/api/v1`, and serves `/health` outside the version because probes must not change with the API; `backend/src/inference/` builds the model clients, so far for OpenAI only; no stage calls them yet. `backend/src/generation/question_table.py` exports the question table. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
+Status: scaffold. `backend/src/main.py` loads the YAML config, mounts the feature routers under `/api/v1`, and serves `/health` outside the version because probes must not change with the API; `backend/src/inference/` builds the model clients, so far for OpenAI only; no stage calls them yet. `backend/src/generation/question_table.py` exports the question table. `backend/src/validation/rules.py` flags mismatched numbers and leftover English; no stage calls it yet. The other modules below hold docstrings defining their planned responsibilities and are not yet implemented.
 
 - `backend/src/generation/service.py` — loads the Phase 1 handoff (failing fast on missing or conflicting assignments), translates with the glossary via `TextModel`, and writes the run batch.
 - `backend/src/generation/question_table.py` — exports the unique `train` questions with their counts as a CSV for translators to fill in, plus a manifest naming the source release. Importing the filled table is not implemented.
 - `backend/src/validation/service.py` — runs rule checks (`rules.py`), three judges, Jev (requiring a valid image and structured verdict), `decision.py`, single-pass repair, `gate.py`, and sampled MLflow trace export.
-  - `backend/src/validation/rules.py` — pure pair-level rule checks (`5.1`).
+  - `backend/src/validation/rules.py` — pure rule checks (`5.1`) on one English text and its translation. `check_translation()` returns a list of flags, each naming the rule and its details, and leaves the decision to `decision.py`. A spelled-out number translated as a digit is a known false alarm. The label match and answer type checks are not implemented.
   - `backend/src/validation/decision.py` — pure routing policy (`6`) into `PASS`, `REPAIR`, or `HUMAN`.
   - `backend/src/validation/gate.py` — batch-level gates (`7`), starting with completeness (`7.1`) and translation consistency (`7.3`).
 - `backend/src/inference/` — `factory.py` builds one client per configured role from its provider registry and wraps it in `cache.py`; `openai.py` is the OpenAI adapter and `llm.py` holds the settings of a role; the lifespan stores the clients in `app.state.models`. Stages depend only on `TextModel` and `CallContext` in `text_model.py`.

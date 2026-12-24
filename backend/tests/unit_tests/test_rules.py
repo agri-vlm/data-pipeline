@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from src.app_config import load_pipeline_config
-from src.validation.rules import RuleFlag, TranslationRule, TranslationRuleSettings, check_translation
+from src.app_config import TranslationRuleSettings, load_pipeline_config
+from src.validation.rules import RuleFlag, TranslationRule, check_translation
 
 DEFAULT_SETTINGS = load_pipeline_config(Path("configs/default.yaml")).translation_rules
 

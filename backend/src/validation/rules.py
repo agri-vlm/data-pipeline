@@ -9,18 +9,8 @@ from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
-
-
-class TranslationRuleSettings(BaseModel):
-    """The `translation_rules` section of the pipeline config."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    # The pattern rejects phrases and capitals, which would never match a lowercased word.
-    english_words: frozenset[Annotated[str, StringConstraints(pattern=r"^[a-z]+$")]]
+from src.app_config import TranslationRuleSettings
 
 
 class TranslationRule(StrEnum):

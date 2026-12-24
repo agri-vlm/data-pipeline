@@ -3,32 +3,16 @@
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import SecretStr
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
 from pydantic_ai.providers import Provider
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from src.app_config import ProviderConfig, RoleModelConfig
+
 # Provider, model and settings class per provider name. Setting values belong in the pipeline config.
 PROVIDER_CLASSES = {"openai": (OpenAIProvider, OpenAIResponsesModel, OpenAIResponsesModelSettings)}
-
-
-class ProviderConfig(BaseModel):
-    """Connection to one provider, and the settings every role using it starts from."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    base_url: str | None = None
-    settings: dict[str, Any] = Field(default_factory=dict)
-
-
-class RoleModelConfig(BaseModel):
-    """Model of one pipeline role; `model` is "<provider>:<model-id>" and `settings` override the provider's."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    model: str
-    settings: dict[str, Any] = Field(default_factory=dict)
 
 
 def build_providers(

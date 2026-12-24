@@ -8,39 +8,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
-
-
-class SourceColumns(BaseModel):
-    """Column names in the English question and answer file."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    split: str
-    question: str
-    question_category: str
-    answer: str
-
-
-class TableColumns(BaseModel):
-    """Column names in the exported table, declared in output order."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    question: str
-    question_category: str
-    train_pair_count: str
-    unique_answer_count: str
-    translation: str
-
-
-class QuestionTableSettings(BaseModel):
-    """The `question_table` section of the pipeline config."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    source_columns: SourceColumns
-    table_columns: TableColumns
+from src.app_config import QuestionTableSettings, SourceColumns, TableColumns
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,7 +7,8 @@ from pydantic import SecretStr
 from pydantic_ai.direct import model_request
 from pydantic_ai.messages import ModelRequest
 
-from src.inference.model_factory import ProviderConfig, RoleModelConfig, build_models, build_providers
+from src.app_config import ProviderConfig, RoleModelConfig
+from src.inference.model_factory import build_models, build_providers
 
 API_KEYS = {"openai": SecretStr("test-key")}
 

@@ -7,8 +7,9 @@ import pytest
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
+from src.app_config import TranslationSettings
 from src.translation.prompt_template import INSTRUCTIONS, PROMPT_VERSION, SourceSentence
-from src.translation.service import TranslationSettings, translate_sentences
+from src.translation.service import translate_sentences
 
 LEAF = SourceSentence("A leaf.")
 STEM = SourceSentence("A stem.")

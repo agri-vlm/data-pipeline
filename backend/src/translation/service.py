@@ -11,23 +11,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
 from pydantic_ai.direct import model_request
 from pydantic_ai.messages import ModelRequest
 from pydantic_ai.models import Model
 
+from src.app_config import TranslationSettings
 from src.translation.prompt_template import INSTRUCTIONS, PROMPT_VERSION, SourceSentence, build_translation_prompt
 
 logger = logging.getLogger(__name__)
-
-
-class TranslationSettings(BaseModel):
-    """The `translation` section of the pipeline config."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    glossary_path: Path
-    glossary_version: str
 
 
 async def translate_sentences(

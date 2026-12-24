@@ -1,20 +1,14 @@
 """Application settings from the environment and `.env`, and the pipeline YAML config they point to.
 
-Each section model lives in the module that uses it. That module receives its section as an argument and must not import
-this one, which would be a circular import.
+Features import their settings types from here, so this module must not import a feature.
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from src.inference.model_factory import ProviderConfig, RoleModelConfig
-from src.translation.question_table import QuestionTableSettings
-from src.translation.service import TranslationSettings
-from src.validation.rules import TranslationRuleSettings
 
 
 class LogSettings(BaseModel):
@@ -44,10 +38,68 @@ class AppConfig(BaseSettings):
     )
 
 
-class PipelineConfig(BaseModel):
-    """The whole pipeline YAML file, one field per section."""
+class StrictConfig(BaseModel):
+    """Part of the pipeline YAML file: read-only, and an unknown key is an error."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ProviderConfig(StrictConfig):
+    """Connection to one provider, and the settings every role using it starts from."""
+
+    base_url: str | None = None
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class RoleModelConfig(StrictConfig):
+    """Model of one pipeline role; `model` is "<provider>:<model-id>" and `settings` override the provider's."""
+
+    model: str
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class SourceColumns(StrictConfig):
+    """Column names in the English question and answer file."""
+
+    split: str
+    question: str
+    question_category: str
+    answer: str
+
+
+class TableColumns(StrictConfig):
+    """Column names in the exported table, declared in output order."""
+
+    question: str
+    question_category: str
+    train_pair_count: str
+    unique_answer_count: str
+    translation: str
+
+
+class QuestionTableSettings(StrictConfig):
+    """The `question_table` section of the pipeline config."""
+
+    source_columns: SourceColumns
+    table_columns: TableColumns
+
+
+class TranslationSettings(StrictConfig):
+    """The `translation` section of the pipeline config."""
+
+    glossary_path: Path
+    glossary_version: str
+
+
+class TranslationRuleSettings(StrictConfig):
+    """The `translation_rules` section of the pipeline config."""
+
+    # The pattern rejects phrases and capitals, which would never match a lowercased word.
+    english_words: frozenset[Annotated[str, StringConstraints(pattern=r"^[a-z]+$")]]
+
+
+class PipelineConfig(StrictConfig):
+    """The whole pipeline YAML file, one field per section."""
 
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     models: dict[str, RoleModelConfig] = Field(default_factory=dict)

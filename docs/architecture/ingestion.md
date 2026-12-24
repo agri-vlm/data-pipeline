@@ -97,16 +97,18 @@ An image is `held` (assigned to no split) when:
 - it bridges groups that already sit in different splits, or
 - its licence or rights basis is unclear.
 
-All manual work flows through one shared review queue, with a view per `ReviewItem.kind`:
+All manual work goes through one shared review queue. `HumanReviewItem.kind` selects the view:
 
-- `link_pair` — borderline visual match between splits,
-- `quarantine` — held image bridging two splits,
-- `label_conflict` — conflicting labels on one image or same-leaf group,
-- `qa_validation` — translated pair escalated to `HUMAN`,
-- `qa_audit` — blind audit sample for gate `7.6`,
-- `leakage_audit` — blind audit sample for gate `7.8`.
+| `kind` | Use |
+|---|---|
+| `link_pair` | Borderline visual match between splits |
+| `quarantine` | Held image that bridges two splits |
+| `label_conflict` | Conflicting labels on one image or same-leaf group |
+| `qa_validation` | Translated pair with the route `HUMAN` |
+| `qa_audit` | Blind audit sample for the [batch gate](batch-gate.md#blind-audit) |
+| `leakage_audit` | Blind audit sample for the [release condition `7.8`](release.md#conditions). The grader does not see scores, splits, or IDs. |
 
-Each item stores the relevant IDs and a reference to its evidence.
+The other fields of a `HumanReviewItem` are `review_id`, `run_id`, `target_ids`, `evidence`, `label`, `note`, `reviewer`, and `labeled_at`.
 
 **Example of a quarantined bridge:** suppose image `a` is in `train` and released image `b` is in `test`. New image `c` matches both `a` and `b`. Neither `a` nor `b` changes split (`b` is frozen), and `c` stays held. A reviewer inspects the pair:
 

@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.generation.question_table import QuestionTableSettings
 from src.inference.llm import ModelSettings
+from src.validation.rules import TranslationRuleSettings
 
 
 class LogSettings(BaseModel):
@@ -49,6 +50,7 @@ class PipelineConfig(BaseModel):
 
     models: dict[str, ModelSettings] = Field(default_factory=dict)
     question_table: QuestionTableSettings | None = None
+    translation_rules: TranslationRuleSettings | None = None
 
     @field_validator("models", mode="before")
     @classmethod

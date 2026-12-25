@@ -13,26 +13,40 @@ Translation loads the Gold EN pairs and translates each question and answer into
 
 ## Steps
 
-1. **Load.** Select rows by `qa_id` from the table already joined on `image_id`. Reject missing or duplicate pairs.
+1. **Load.** Ingestion maps the selected rows of a joined English table to `CuratedPair` records. Reject missing or duplicate pairs.
 2. **Groups and split.** Keep the group and the split from Phase 1. [Splits](ingestion.md#splits) gives the rules.
-3. **Translate.** Before the first model call, check that the locked glossary has nonblank Vietnamese names for every distinct crop–disease combination in the selection. If any are missing, report them together and stop. Otherwise, translate each question and answer with the glossary.
+3. **Translate.** Load the term list once per selection. Match the English question and answer separately against the entire glossary. Send one pair per call. Keep the original labels in the saved record for validation.
 
 If validation selects `REPAIR`, translate the pair again with the feedback. [Routes](validation.md#routes-step-6) gives the limit.
 
 ## Glossary
 
-Set `glossary.path` and `glossary.version` in `backend/configs/default.yaml`. Relative paths start at the YAML file's directory. The default CSV is local to each checkout at `backend/data/glossary.csv`. Use UTF-8 and one row per canonical pair. For example:
+Set `glossary.path` and `glossary.version` in `backend/configs/default.yaml`. Relative paths start at the YAML file's directory. The default CSV is local to each checkout at `backend/data/glossary.csv`. Use UTF-8 with the following header and one English term per row.
 
 ```csv
-crop,disease,crop_vi,disease_vi
-tea,red leaf spot,chè,đốm lá đỏ
+source,target
+downy mildew,sương mai
+powdery mildew,phấn trắng
+leaf,lá
 ```
 
-Review the Vietnamese names before locking a policy. Update the version whenever the names change. The coverage check verifies presence, not translation quality.
+For “Could this be downy mildew instead?” the question gets only the downy mildew entry. For “This is powdery mildew, not downy mildew” the answer gets both terms. Matching uses complete phrases after Unicode NFC normalization, case folding and whitespace normalization. Overlapping terms can both match. A field with no matches has no glossary key. A missing label in the CSV does not block translation.
+
+The loader rejects empty files, blank values and duplicate normalized source terms. To migrate the old four-column CSV, stack the crop and disease translations into two columns, collapse identical mappings and resolve conflicting translations before use. Review the names and update the glossary version. Start a new run when the policy or glossary changes.
 
 ## Input record
 
-Each Gold EN row becomes one `CuratedPair`:
+The reader in `backend/src/ingestion/curated_pair.py` maps source columns before translation. Override only the names that differ under `translation.columns` in the existing YAML section. For example, a table with `id`, `q_en`, `a_en` and `plant` can use this mapping.
+
+```yaml
+columns:
+  pair_id: id
+  question_english: q_en
+  answer_english: a_en
+  crop: plant
+```
+
+Other columns keep the defaults below. The reader still requires image, group, split and label metadata for downstream checks. If `image_reference` is omitted, it uses the mapped image ID.
 
 | `CuratedPair` field | Gold EN field | Note |
 |---|---|---|
@@ -41,9 +55,9 @@ Each Gold EN row becomes one `CuratedPair`:
 | `image_reference` | `image_id` | Logical image reference in the joined table |
 | `group_id` | `split_group_id` | Same-leaf group |
 | `split` | `split` | `train`, `validation`, `test`, or `held` |
-| `question_type` | `question_category` | The answer leak rule reads the value `diagnosis` |
+| `question_type` | `question_category` | Preserved verbatim |
 | `question_english`, `answer_english` | `question`, `answer` | English source text |
-| `labels` | `crop`, `disease`, `category`, `severity` | Canonical labels for the glossary and the rules |
+| `labels` | `crop`, `disease`, `category`, `severity` | Metadata retained for validation |
 
 ## Output record
 
@@ -55,7 +69,7 @@ Attempt 2 also records `repair_feedback` so an identical retry can reuse the rep
 
 ## Running a selection
 
-Set `models.translation`, `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes. The provider receives the English QA. Each field gets only the canonical crop and disease terms present in that field, matched as complete phrases without regard to case. Unmentioned labels stay local. Repair adds the previous Vietnamese text and feedback.
+Set `models.translation`, `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes. The provider receives the English QA. Each field gets only its matched glossary entries. Unmentioned labels stay local. Repair adds the previous Vietnamese text and feedback.
 
 Send a JSON request to `POST /api/v1/translation`. The caller selects the batch and its members. Use actual QA IDs from the configured file.
 
@@ -74,3 +88,26 @@ For a repair, submit one previously translated ID in its original batch with fee
 ```
 
 A different second repair returns HTTP 409. Validation, pilot approval and batch scheduling remain separate stages.
+
+## Testing with the OpenAI Batch API
+
+The local endpoint processes selected pairs sequentially. It does not submit a provider batch. For small interactive tests, send the desired IDs to the local endpoint and reuse the same run and batch IDs on retry.
+
+For an offline [Batch API](https://developers.openai.com/api/docs/guides/batch) test, construct one `/v1/responses` request per pair with the same `translation_payload` function, configured prompt and model. Use `VietnamesePair.model_json_schema()` for structured output. Keep a local mapping from unique `custom_id` values to pair IDs. Send only source text and matched terms.
+
+Check completion and failures before scoring. Join responses by `custom_id` because output order can change. Validate each response with `VietnamesePair.model_validate_json` and compare the two fields separately with the source. Review possible added terms manually, including synonyms and shorter terms inside a longer phrase.
+
+### Smoke test on 100 training pairs
+
+The `draft-3` policy used the `terms-1` glossary and GPT-6 Luna with low reasoning effort. The selection included the previous 50 training pairs plus 50 more, with distinct questions and leaf groups. Both runs used the same IDs, instructions and JSON payloads. The direct run used the application's Pydantic AI agent. The offline run used the Responses API with a JSON schema.
+
+| Observation | Direct, sequential | OpenAI Batch API |
+|---|---:|---:|
+| Valid pairs | 100/100 | 100/100 |
+| Elapsed time | 126.74 s | 1,049 s including queue time |
+| Input tokens | 26,000 | 24,800 |
+| Output tokens | 12,514 | 13,734 |
+| Pairs flagged for possible added terms | 11 | 12 |
+| Questions flagged for possible added terms | 0 | 1 |
+
+The batch translation of one comparison question named the correct diagnosis even though the source question mentioned only the alternative. The direct translation kept it implicit. Both runs passed number and leftover-English checks. Reviewing the 11 direct warnings found ambiguous terms and paraphrases, including the crop name `bầu` inside `hình bầu dục` (“oval”). These results do not establish a quality difference between transports. Model responses can vary, and the output formats differed. Repeating the direct request reused all saved attempts.

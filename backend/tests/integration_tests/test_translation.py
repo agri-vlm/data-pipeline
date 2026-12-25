@@ -31,7 +31,7 @@ def translation(tmp_path, monkeypatch):
             }
         )
     )
-    (tmp_path / "names.csv").write_text("crop,disease,crop_vi,disease_vi\ntea,red leaf spot,chè,đốm lá đỏ\n")
+    (tmp_path / "names.csv").write_text("source,target\ntea,chè\nred leaf spot,đốm lá đỏ\n")
     with duckdb.connect() as connection:
         connection.sql("""
             SELECT id AS qa_id, 'image' AS image_id, 'leaf' AS split_group_id, 'val' AS split,
@@ -111,9 +111,9 @@ def test_invalid_request_makes_no_calls(translation, changes):
     assert not calls
 
 
-def test_missing_term_stops_before_inference(translation, tmp_path):
+def test_empty_glossary_stops_before_inference(translation, tmp_path):
     client, calls = translation
-    (tmp_path / "names.csv").write_text("crop,disease,crop_vi,disease_vi\n")
+    (tmp_path / "names.csv").write_text("source,target\n")
     assert client.post(URL, json=BATCH).status_code == 422
     assert not calls
 
@@ -130,7 +130,7 @@ def test_run_rejects_changed_glossary_and_group_reassignment(translation, tmp_pa
     client, calls = translation
     assert client.post(URL, json=dict(BATCH, pair_ids=["a"])).status_code == 200
     assert client.post(URL, json=dict(BATCH, pair_ids=["b"], batch_id="other")).status_code == 409
-    (tmp_path / "names.csv").write_text("crop,disease,crop_vi,disease_vi\ntea,red leaf spot,trà,đốm lá đỏ\n")
+    (tmp_path / "names.csv").write_text("source,target\ntea,trà\nred leaf spot,đốm lá đỏ\n")
     assert client.post(URL, json=BATCH).status_code == 409
     assert len(calls) == 1
 
@@ -138,3 +138,13 @@ def test_run_rejects_changed_glossary_and_group_reassignment(translation, tmp_pa
 def test_unconfigured_model_disables_translation():
     with TestClient(app) as client:
         assert client.post(URL, json=BATCH).status_code == 503
+
+
+def test_glossary_can_contain_only_non_label_terms(translation, tmp_path):
+    client, calls = translation
+    (tmp_path / "names.csv").write_text("source,target\nleaf,lá\n", encoding="utf-8")
+    response = client.post(URL, json=BATCH)
+    assert response.status_code == 200
+    assert calls[0]["answer_glossary"] == {"leaf": "lá"}
+    assert "question_glossary" not in calls[0]
+    assert response.json()[0]["labels"]["crop"] == "tea"

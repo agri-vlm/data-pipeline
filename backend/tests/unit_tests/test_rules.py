@@ -131,3 +131,12 @@ def test_disease_from_answer_is_flagged_when_inserted_into_question():
     )
     assert flags == [RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",))]
     assert not check_translation("It is powdery mildew.", "Đây là phấn trắng.", DEFAULT_SETTINGS, glossary=glossary)
+
+
+def test_shared_translations_and_nested_terms_do_not_raise_duplicate_warnings():
+    glossary = {"burned leaf": "cháy lá", "leaf blight": "cháy lá", "gray blight": "cháy lá xám"}
+    assert not check_translation("Burned leaf", "Cháy lá", DEFAULT_SETTINGS, glossary=glossary)
+    assert not check_translation("Gray blight", "Cháy lá xám", DEFAULT_SETTINGS, glossary=glossary)
+    assert check_translation("Gray blight", "Cháy lá xám và cháy lá", DEFAULT_SETTINGS, glossary=glossary) == [
+        RuleFlag(TranslationRule.ADDED_LABEL, ("cháy lá",))
+    ]

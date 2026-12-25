@@ -14,7 +14,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from src.translation.glossary import mentions_term
+from src.translation.glossary import mentions_term, term_spans
 
 
 class TranslationRuleSettings(BaseModel):
@@ -57,12 +57,23 @@ def check_translation(
         TranslationRule.LEFTOVER_ENGLISH: _find_english_words(vietnamese_text, settings.english_words),
     }
     if glossary:
-        details_by_rule[TranslationRule.ADDED_LABEL] = tuple(
-            vi
-            for en, vi in glossary.items()
-            if mentions_term(vietnamese_text, vi) and not mentions_term(english_text, en)
-        )
+        details_by_rule[TranslationRule.ADDED_LABEL] = _added_terms(english_text, vietnamese_text, glossary)
     return [RuleFlag(rule, details) for rule, details in details_by_rule.items() if details]
+
+
+def _added_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -> tuple[str, ...]:
+    """Ignore shorter matches only where a translated source phrase covers them."""
+    expected = {target for source, target in glossary.items() if mentions_term(english, source)}
+    covered = [span for target in expected for span in term_spans(vietnamese, target)]
+    added = []
+    for target in dict.fromkeys(glossary.values()):
+        if target in expected:
+            continue
+        for start, end in term_spans(vietnamese, target):
+            if not any(left <= start and end <= right for left, right in covered):
+                added.append(target)
+                break
+    return tuple(added)
 
 
 def _find_number_differences(english_text: str, vietnamese_text: str) -> tuple[str, ...]:

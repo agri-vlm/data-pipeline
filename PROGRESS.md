@@ -9,6 +9,8 @@
 
 Check: 162 backend tests and all pre-commit hooks passed. On the same 50 training pairs, the live rerun removed all 15 previously observed crop additions. One new question revealed the diagnosis and was repaired. Three other label warnings were false positives.
 
+Follow-up: The text glossary and configurable column mapping passed 169 backend tests. The same 100 training pairs returned valid records in both direct and offline batch tests. See the [translation smoke test](docs/architecture/translation.md#smoke-test-on-100-training-pairs).
+
 ### 2026-12-23 18:30 UTC+07:00 — OpenAI provider
 
 | Commit | Change |

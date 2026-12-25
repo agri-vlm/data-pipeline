@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from src.ingestion.curated_pair import CuratedColumns, CuratedPair
+
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -13,6 +15,7 @@ class TranslationSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     source: Path
+    columns: CuratedColumns = Field(default_factory=CuratedColumns)
     policy_version: Text
     prompt: Text
 
@@ -33,25 +36,6 @@ class TranslationRequest(BaseModel):
         if self.repair_feedback and len(self.pair_ids) != 1:
             raise ValueError("Repair selects exactly one pair")
         return self
-
-
-class ImageLabels(BaseModel):
-    crop: Text
-    disease: Text
-    category: Text
-    severity: Text
-
-
-class CuratedPair(BaseModel):
-    pair_id: Text
-    image_id: Text
-    image_reference: Text
-    group_id: Text
-    split: Literal["train", "validation", "test", "held"]
-    question_type: Text
-    question_english: Text
-    answer_english: Text
-    labels: ImageLabels
 
 
 class VietnamesePair(BaseModel):

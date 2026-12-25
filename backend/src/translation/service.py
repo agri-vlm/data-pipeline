@@ -10,9 +10,9 @@ from typing import TextIO
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
+from src.ingestion.curated_pair import CuratedPair, load_pairs
 from src.translation.glossary import GlossarySettings, mentions_term
-from src.translation.schema import CuratedPair, TranslatedPair, TranslationRequest, TranslationSettings, VietnamesePair
-from src.translation.source import load_pairs
+from src.translation.schema import TranslatedPair, TranslationRequest, TranslationSettings, VietnamesePair
 
 
 class RunConflict(Exception):
@@ -31,8 +31,8 @@ class TranslationService:
 
     async def translate(self, request: TranslationRequest) -> list[TranslatedPair]:
         """Check the whole selection before inference and resume saved attempts."""
-        pairs = await asyncio.to_thread(load_pairs, self._settings.source, request.pair_ids)
-        names = self._glossary.load((pair.labels.crop, pair.labels.disease) for pair in pairs)
+        pairs = await asyncio.to_thread(load_pairs, self._settings.source, request.pair_ids, self._settings.columns)
+        names = self._glossary.load()
         directory = self._runs / request.run_id
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / "translations.jsonl").open("a+", encoding="utf-8") as artifact:
@@ -49,9 +49,8 @@ class TranslationService:
                 if existing := saved.get((pair.pair_id, attempt)):
                     results.append(existing)
                     continue
-                terms = names[pair.labels.crop, pair.labels.disease]
                 previous = saved.get((pair.pair_id, 1))
-                row = await self._translate_pair(request, pair, terms, previous)
+                row = await self._translate_pair(request, pair, names, previous)
                 artifact.write(row.model_dump_json(exclude_none=True) + "\n")
                 artifact.flush()
                 results.append(row)
@@ -69,7 +68,7 @@ class TranslationService:
             saved[key] = row
         return saved
 
-    def _check_policy(self, directory: Path, names: dict[tuple[str, str], tuple[str, str]]) -> None:
+    def _check_policy(self, directory: Path, names: dict[str, str]) -> None:
         policy = {
             **self._settings.model_dump(mode="json"),
             "model": self._model.model_name,
@@ -109,17 +108,9 @@ class TranslationService:
                     raise RunConflict("This pair has already been repaired")
 
     async def _translate_pair(
-        self, request: TranslationRequest, pair: CuratedPair, terms: tuple[str, str], previous: TranslatedPair | None
+        self, request: TranslationRequest, pair: CuratedPair, glossary: dict[str, str], previous: TranslatedPair | None
     ) -> TranslatedPair:
-        payload: dict[str, object] = {
-            "question_english": pair.question_english,
-            "answer_english": pair.answer_english,
-        }
-        glossary = {pair.labels.crop: terms[0], pair.labels.disease: terms[1]}
-        for field, text in (("question", pair.question_english), ("answer", pair.answer_english)):
-            matches = {name: translation for name, translation in glossary.items() if mentions_term(text, name)}
-            if matches:
-                payload[f"{field}_glossary"] = matches
+        payload = translation_payload(pair.question_english, pair.answer_english, glossary)
         if previous:
             payload["previous_translation"] = previous.model_dump(include=set(VietnamesePair.model_fields))
             payload["repair_feedback"] = request.repair_feedback
@@ -132,3 +123,16 @@ class TranslationService:
             attempt=2 if previous else 1,
             repair_feedback=request.repair_feedback,
         )
+
+
+def translation_payload(question: str, answer: str, glossary: dict[str, str]) -> dict[str, object]:
+    """Match every glossary entry independently against each source field."""
+    payload: dict[str, object] = {
+        "question_english": question,
+        "answer_english": answer,
+    }
+    for field, text in (("question", question), ("answer", answer)):
+        matches = {name: translation for name, translation in glossary.items() if mentions_term(text, name)}
+        if matches:
+            payload[f"{field}_glossary"] = matches
+    return payload

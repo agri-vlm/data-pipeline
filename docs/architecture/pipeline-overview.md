@@ -59,7 +59,7 @@ The app validates the file at startup. The app does not start if a section is un
 | `models` | Model of each role, and the settings that override the provider settings |
 | `question_table` | Column names of the question table export |
 | `glossary` | CSV path relative to the YAML file and glossary version |
-| `translation` | Joined English Parquet path, policy version and model instructions |
+| `translation` | Joined English Parquet path, column overrides, policy version and model instructions |
 | `translation_rules` | Words that count as leftover English |
 
 To add a section, add a model to the module that uses it and a field to `PipelineConfig`.
@@ -96,9 +96,10 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `ingestion/source_definition.py` | Declares a source and loads its YAML file. | Done |
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
+| `ingestion/curated_pair.py` | Maps selected English Parquet rows to curated pairs for translation. | Done |
 | `ingestion/service.py` | Ingests one declared source into Bronze. | Done, no endpoint |
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
-| `translation/service.py` | Loads Gold EN and stops on a missing or conflicting assignment. Translates with the glossary and writes each attempt. | Batch and repair endpoint |
+| `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt. | Batch and repair endpoint |
 | `validation/service.py` | Runs steps `5` to `7`, the repair, and the MLflow export. | Planned |
 | `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |

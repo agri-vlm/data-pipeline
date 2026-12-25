@@ -240,15 +240,18 @@ translation_rules:
 #       output_price: 0.0
 #   judges:
 #     - *luna
-#     - name: sol
+#     - &sol
+#       name: sol
 #       model: openai:gpt-6-sol
 #       input_price: 0.0
 #       output_price: 0.0
-#     - name: terra
+#     - &terra
+#       name: terra
 #       model: openai:gpt-6.1-terra
 #       input_price: 0.0
 #       output_price: 0.0
-#     - name: fourth
+#     - &fourth
+#       name: fourth
 #       model: openai:your-fourth-model
 #       input_price: 0.0
 #       output_price: 0.0
@@ -257,6 +260,15 @@ translation_rules:
 #   seed: 0
 #   bootstrap_resamples: 1000
 #   min_pass_votes_options: [2, 3]
+#   # The configuration to beat. It may use one model four times, and a PASS always needs all three votes.
+#   baseline:
+#     translator: *luna
+#     judges: [*luna, *luna, *luna]
+#   # Four different models that translate and judge the small samples of prompt refinement.
+#   refinement_models:
+#     translator: *luna
+#     judges: [*sol, *terra, *fourth]
+#   refinement_sample_size: 50
 #   thresholds:
 #     agreement_floor: 0.85
 #     recall_floor: 0.9
@@ -264,3 +276,4 @@ translation_rules:
 #     human_share_ceiling: 0.2
 #     recall_margin: 0.02
 #     missed_error_margin: 0.01
+#     refinement_error_ceiling: 0.05

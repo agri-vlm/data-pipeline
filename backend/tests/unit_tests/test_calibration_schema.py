@@ -22,6 +22,12 @@ def calibration_config(**overrides) -> dict:
         "seed": 7,
         "bootstrap_resamples": 100,
         "min_pass_votes_options": [2, 3],
+        "baseline": {"translator": candidate("base"), "judges": [candidate("base")] * 3},
+        "refinement_models": {
+            "translator": candidate("alpha"),
+            "judges": [candidate("beta"), candidate("gamma"), candidate("delta")],
+        },
+        "refinement_sample_size": 10,
         "thresholds": {
             "agreement_floor": 0.8,
             "recall_floor": 0.9,
@@ -29,6 +35,7 @@ def calibration_config(**overrides) -> dict:
             "human_share_ceiling": 0.1,
             "recall_margin": 0.05,
             "missed_error_margin": 0.01,
+            "refinement_error_ceiling": 0.1,
         },
     }
     return config | overrides
@@ -98,3 +105,22 @@ def test_two_settings_of_one_model_never_share_a_combination():
 def test_invalid_calibration_settings_are_rejected(overrides, message):
     with pytest.raises(ValueError, match=message):
         CalibrationSettings.model_validate(calibration_config(**overrides))
+
+
+def test_baseline_may_repeat_one_model_but_refinement_models_may_not():
+    base = candidate("base")
+
+    settings = CalibrationSettings.model_validate(calibration_config())
+
+    assert settings.baseline.name == "base_base_base_base"
+    with pytest.raises(ValueError, match="refinement_models"):
+        CalibrationSettings.model_validate(
+            calibration_config(refinement_models={"translator": base, "judges": [base] * 3})
+        )
+
+
+def test_one_name_cannot_define_two_candidates_across_sections():
+    baseline = {"translator": candidate("alpha", "openai:other"), "judges": [candidate("base")] * 3}
+
+    with pytest.raises(ValueError, match="alpha has two different definitions"):
+        CalibrationSettings.model_validate(calibration_config(baseline=baseline))

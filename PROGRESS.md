@@ -5,8 +5,9 @@
 | Commit | Change |
 |---|---|
 | `d5c7482` feat(generation): translate selected pairs and resume saved attempts | Check glossary coverage before inference and retain the first translation when validation requests a repair |
+| `cad3e73` fix(translation): limit glossary hints and flag added labels | Supply only source terms and check each translated field for new labels |
 
-Check: 156 backend tests and all pre-commit hooks passed. Local Parquet preflight passed. A test model exercised translation, resume and one repair. Live translation quality remains unverified.
+Check: 162 backend tests and all pre-commit hooks passed. On the same 50 training pairs, the live rerun removed all 15 previously observed crop additions. One new question revealed the diagnosis and was repaired. Three other label warnings were false positives.
 
 ### 2026-12-23 18:30 UTC+07:00 — OpenAI provider
 

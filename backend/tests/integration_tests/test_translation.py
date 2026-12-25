@@ -1,0 +1,136 @@
+"""Translation from joined English Parquet through a local structured model."""
+
+import json
+
+import duckdb
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
+
+from src.app_config import app_config
+from src.main import app
+
+
+@pytest.fixture
+def translation(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_config.pipeline, "data_dir", tmp_path)
+    config = tmp_path / "config.yaml"
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    config.write_text(
+        yaml.safe_dump(
+            {
+                "glossary": {"path": "names.csv", "version": "v1"},
+                "translation": {
+                    "source": str(tmp_path / "pairs.parquet"),
+                    "policy_version": "locked",
+                    "prompt": "Translate.",
+                },
+            }
+        )
+    )
+    (tmp_path / "names.csv").write_text("crop,disease,crop_vi,disease_vi\ntea,red leaf spot,chè,đốm lá đỏ\n")
+    with duckdb.connect() as connection:
+        connection.sql("""
+            SELECT id AS qa_id, 'image' AS image_id, 'leaf' AS split_group_id, 'val' AS split,
+                   'diagnosis' AS question_category, 'What ' || id AS question, 'Red leaf spot' AS answer,
+                   'tea' AS crop, 'red leaf spot' AS disease, 'disease' AS category, 'UNKNOWN' AS severity
+            FROM (VALUES ('a'), ('b')) pairs(id)
+        """).write_parquet(str(tmp_path / "pairs.parquet"))
+    calls = []
+
+    def respond(messages, info):
+        calls.append(json.loads(messages[0].parts[-1].content))
+        if len(calls) == 2 and (tmp_path / "interrupt").exists():
+            raise UnexpectedModelBehavior("No reply")
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    info.output_tools[0].name,
+                    {
+                        "question_vietnamese": "Bệnh gì?",
+                        "answer_vietnamese": "Đốm lá đỏ",
+                    },
+                )
+            ]
+        )
+
+    monkeypatch.setattr("src.main.build_models", lambda *_: {"translation": FunctionModel(respond)})
+    with TestClient(app) as client:
+        yield client, calls
+
+
+URL = "/api/v1/generation/translate"
+BATCH = {"run_id": "run1", "batch_id": "pilot", "pair_ids": ["a", "b"]}
+
+
+def test_translate_resume_and_repair(translation, tmp_path):
+    client, calls = translation
+    response = client.post(URL, json=BATCH)
+    assert response.status_code == 200, response.text
+    first, second = response.json()
+    assert first["split"] == "validation"
+    assert first["group_id"] == "leaf"
+    assert first["image_reference"] == "image"
+    assert first["attempt"] == 1
+    assert "translation_flags" not in first
+    assert [call["question_english"] for call in calls] == ["What a", "What b"]
+    assert calls[0]["disease_vi"] == "đốm lá đỏ"
+    assert client.post(URL, json=BATCH).json() == [first, second]
+    assert len(calls) == 2
+    repair = dict(BATCH, pair_ids=["a"], repair_feedback="Correct the name")
+    repaired = client.post(URL, json=repair).json()
+    assert repaired == [dict(first, attempt=2, repair_feedback="Correct the name")]
+    assert calls[-1]["repair_feedback"] == "Correct the name"
+    assert calls[-1]["previous_translation"]["question_vietnamese"] == "Bệnh gì?"
+    assert client.post(URL, json=repair).json() == repaired
+    assert client.post(URL, json=dict(repair, repair_feedback="Different")).status_code == 409
+    assert len(calls) == 3
+    rows = (tmp_path / "runs/run1/translations.jsonl").read_text().splitlines()
+    assert [json.loads(row)["attempt"] for row in rows] == [1, 1, 2]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pair_ids": ["a", "missing"]},
+        {"pair_ids": ["a", "a"]},
+        {"run_id": "../x"},
+        {"pair_ids": ["a"], "repair_feedback": "Fix this"},
+    ],
+)
+def test_invalid_request_makes_no_calls(translation, changes):
+    client, calls = translation
+    assert client.post(URL, json=BATCH | changes).status_code in {409, 422}
+    assert not calls
+
+
+def test_missing_term_stops_before_inference(translation, tmp_path):
+    client, calls = translation
+    (tmp_path / "names.csv").write_text("crop,disease,crop_vi,disease_vi\n")
+    assert client.post(URL, json=BATCH).status_code == 422
+    assert not calls
+
+
+def test_resume_after_second_call_fails(translation, tmp_path):
+    client, calls = translation
+    (tmp_path / "interrupt").touch()
+    assert client.post(URL, json=BATCH).status_code == 502
+    assert client.post(URL, json=BATCH).status_code == 200
+    assert [call["question_english"] for call in calls] == ["What a", "What b", "What b"]
+
+
+def test_run_rejects_changed_glossary_and_group_reassignment(translation, tmp_path):
+    client, calls = translation
+    assert client.post(URL, json=dict(BATCH, pair_ids=["a"])).status_code == 200
+    assert client.post(URL, json=dict(BATCH, pair_ids=["b"], batch_id="other")).status_code == 409
+    (tmp_path / "names.csv").write_text("crop,disease,crop_vi,disease_vi\ntea,red leaf spot,trà,đốm lá đỏ\n")
+    assert client.post(URL, json=BATCH).status_code == 409
+    assert len(calls) == 1
+
+
+def test_unconfigured_model_disables_translation():
+    with TestClient(app) as client:
+        assert client.post(URL, json=BATCH).status_code == 503

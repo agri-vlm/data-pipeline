@@ -7,6 +7,7 @@ from fastapi import APIRouter, FastAPI
 
 from src.app_config import app_config, load_pipeline_config
 from src.generation.router import router as generation_router
+from src.generation.service import TranslationService
 from src.inference.model_factory import build_models, build_providers
 from src.runs.router import router as runs_router
 from src.validation.router import router as validation_router
@@ -27,6 +28,12 @@ async def lifespan(app: FastAPI):
             await stack.enter_async_context(provider)
         app.state.providers = providers
         app.state.models = build_models(config.providers, config.models, providers)
+        app.state.translation = None
+        model = app.state.models.get("translation")
+        if model is not None and config.translation and config.glossary:
+            app.state.translation = TranslationService(
+                model, config.translation, config.glossary, app_config.pipeline.data_dir / "runs"
+            )
         yield
 
 

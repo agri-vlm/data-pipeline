@@ -2,11 +2,11 @@
 
 Builds an English–Vietnamese visual question answering (VQA) dataset for plant diseases.
 
-Phase 1 builds a curated English VQA release (Bronze → Silver → Gold EN); Phase 2 translates it into Vietnamese, validates every pair, and gates each batch before releasing Gold VI. The repository currently holds the FastAPI scaffold and architecture docs for the local-first pipeline; see the [pipeline overview](docs/architecture/pipeline-overview.md).
+Phase 1 builds the curated English VQA pairs (Bronze → Silver → Curated English); Phase 2 translates them into Vietnamese, validates every pair, gates each batch, and releases the Vietnamese dataset (Gold). The repository currently holds the FastAPI scaffold and architecture docs for the local-first pipeline; see the [pipeline overview](docs/architecture/pipeline-overview.md).
 
 ## High-level design
 
-[![High-level design: ingestion, preprocessing and curation, then translation, validation and release of Gold VI](docs/architecture/hld.excalidraw.svg)](docs/architecture/hld.excalidraw.svg?raw=true)
+[![High-level design: ingestion, preprocessing, calibration, translation and validation, then release of the Vietnamese dataset (Gold)](docs/architecture/hld.excalidraw.svg)](docs/architecture/hld.excalidraw.svg?raw=true)
 
 Click the diagram to open it at full size. To change it, open the SVG file in [Excalidraw](https://excalidraw.com).
 

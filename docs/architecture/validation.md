@@ -1,11 +1,11 @@
 # Validation
 
-Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, or `HUMAN`.
+Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, or `HUMAN`. A check that needs only one pair belongs here. A check that needs the full batch or a sample belongs in the [batch gate](batch-gate.md).
 
 | Item | Value |
 |---|---|
-| Steps | `4`–`6` (LLD v10 block 4) |
-| Input | `TranslatedPair` from [translation](translation.md) |
+| Steps | `4`–`6` (diagram 4.3–4.6) |
+| Input | Full artifact of `TranslatedPair` rows from [translation](translation.md#full-artifact) |
 | Output | One `PairVerdict` for each `pair_id` and `attempt` |
 | Next stage | [Batch gate](batch-gate.md) |
 | Code | `backend/src/validation/`: `service.py`, `rules.py`, `decision.py` |
@@ -13,12 +13,11 @@ Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, 
 
 ## Steps
 
-4. **Batch.** A batch holds `N` translated pairs.
+4. **Small batches.** Read the artifact in [small batches](translation.md#batches). If a small batch stops with an error, do only that batch again.
 5. **Pair checks.** Do these checks in sequence:
-   - `5.1` **Rules.** The rules are deterministic, and each rule below is mandatory. If a rule fails, do not run the judges or Jev.
-   - `5.2` **Judges.** Three independent judges vote on the pair.
-   - `5.3` **Jev.** Jev reads the pair, the votes, the flags, and the image. The image can show an error, but it is not a reason to pass a pair.
-6. **`decide()`.** Use the first row that applies in [Routes](#routes-step-6).
+   - `5.1` **Deterministic rules.** Each rule below is mandatory. If a rule fails, do not run the judges.
+   - `5.2` **Judges.** Three independent judges examine the pair. Each judge gives a vote and a reason. If the vote is "fail" and the correction is clear, the judge also gives the correction.
+6. **`decide()`.** Code counts the votes. Use the first row that applies in [Routes](#routes-step-6).
 
 ## Rules (step 5.1)
 
@@ -38,24 +37,33 @@ When given the English-to-Vietnamese term list, `check_translation` flags a Viet
 | Order | Condition (`6`) | Route | `status` |
 |---|---|---|---|
 | 1 | A rule fails. | `HUMAN` | `pending` |
-| 2 | A vote is missing or not valid. | `TBD` | `TBD` |
-| 3 | Jev gives no valid verdict, or the verdict is `need_human`. | `HUMAN` | `pending` |
-| 4 | The verdict is `fixable` on attempt `1`. | `REPAIR` | `repair` |
-| 5 | The verdict is `fixable` on attempt `2`. | `HUMAN` | `pending` |
-| 6 | The verdict is `ok`. | `PASS` | `pass` |
+| 2 | A vote is missing or not valid. | `HUMAN` | `pending` |
+| 3 | All three votes are "pass". | `PASS` | `pass` |
+| 4 | Each "fail" vote gives a clear correction, on attempt `1`. | `REPAIR` | `repair` |
+| 5 | All other results. | `HUMAN` | `pending` |
 
-- **`REPAIR`:** Save the feedback from Jev and keep the `pair_id`. Translate the pair again with the feedback, then return to step 5. Repair a pair one time only.
-- **`HUMAN`:** Send the reason and the evidence to the [review queue](ingestion.md#held-images-and-review). The reviewer accepts, edits and accepts, or rejects the translation. The `status` becomes `accepted` or `rejected`.
+- **`REPAIR`:** Save the reasons and the corrections from the judges, and keep the `pair_id`. Translate the pair again with this feedback, then return to step 5. Repair a pair one time only.
+- **`HUMAN`:** Send the reason and the evidence to the [review queue](ingestion.md#held-images-and-review). A reviewer [examines the pair](#human-review).
+
+## Human review
+
+The reviewer selects one result:
+
+| Result | Next step |
+|---|---|
+| Accept | The `status` becomes `accepted`. The pair goes to the batch gate. |
+| Edit | The edited text goes back to step `5.1`. |
+| Reject | The `status` becomes `rejected`. The batch gate counts the pair, but the release does not contain it. |
 
 ## Output record
 
 A `PairVerdict` keeps all the fields of the `TranslatedPair` and adds these fields:
 
-`rule_flags`, `judge_votes`, `visual_verdict`, `repair_feedback`, `status`.
+`rule_flags`, `judge_votes`, `repair_feedback`, `status`.
 
 ## Open decisions
 
-1. What is the route for a missing or not valid vote? Without a route, the pair fails `7.1`.
-2. Where does the pipeline store the text that a reviewer edits?
-3. How does a reviewer override a false rule failure? The batch gate runs the rules again and blocks the batch.
+1. Do the judges see the image, or does only the reviewer see it?
+2. After a reviewer edits a pair and the rules pass, do the judges vote again? If they do, the pair must not go to `REPAIR`, because a new translation replaces the edited text.
+3. Where does the pipeline store the text that a reviewer edits?
 4. Does the language rule fail on one English word or only on a full sentence? `rules.py` flags one word.

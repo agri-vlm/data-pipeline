@@ -1,1 +1,1 @@
-"""Pure calibration metrics (C3): judge and Jev escalation recall/precision against human audit labels."""
+"""Pure calibration metrics (C3): judge recall/precision against human audit labels."""

@@ -5,12 +5,12 @@
 | Document | Read when |
 |---|---|
 | [Pipeline overview](architecture/pipeline-overview.md) | Changing any stage or the rules stages share |
-| [Ingestion](architecture/ingestion.md) | Adding a data source, or changing the image record, linking, splits or review |
+| [Ingestion](architecture/ingestion.md) | Adding a data source, or changing the image record, new QA pairs, linking, splits or review |
 | [Calibration](architecture/calibration.md) | Changing how models, prompts and thresholds are selected and locked |
-| [Translation](architecture/translation.md) | Changing how Gold EN is loaded or translated |
-| [Validation](architecture/validation.md) | Changing the pair rules, the judges, Jev or the routes |
+| [Translation](architecture/translation.md) | Changing how Curated English is loaded, divided into batches or translated |
+| [Validation](architecture/validation.md) | Changing the pair rules, the judges, the routes or the human review |
 | [Batch gate](architecture/batch-gate.md) | Changing the batch checks, the blind audit or the handling of a blocked batch |
-| [Release](architecture/release.md) | Changing the release conditions or the Gold VI output |
+| [Release](architecture/release.md) | Changing the release conditions or the Gold output |
 | [ADR 0001: Data ingestion](adr/0001-data-ingestion-groups-and-split-ledger.md) | Questioning why images are grouped by content or why the split ledger is keyed by image |
 | [Local development](development/local-development.md) | Setting up, running the app, or building the Docker image |
 | [Contributing](../CONTRIBUTING.md) | Branching, committing, opening a PR, or logging progress |

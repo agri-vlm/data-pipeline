@@ -6,20 +6,20 @@ This pipeline builds an English–Vietnamese visual question answering (VQA) dat
 
 | Phase | Work | Output | Specification |
 |---|---|---|---|
-| 1. English build | Load the primary source, remove duplicate images, group same-leaf photos, score quality, select the QA pairs | Gold EN | [Ingestion](ingestion.md) |
-| 2. Vietnamese build | Translate Gold EN, check each pair, audit each batch | Gold VI | The stage pages below |
+| 1. English build | Load the primary source, remove duplicate images, group same-leaf photos, score quality, select the QA pairs | Curated English | [Ingestion](ingestion.md) |
+| 2. Vietnamese build | Translate Curated English, check each pair, audit each batch, check all batches together | Gold | The stage pages below |
 
-Phase 2 has these stages. The code and the reports use the step numbers. The design board uses the LLD v10 block numbers.
+Phase 2 has these stages. The code and the reports use the step numbers. The [diagram](hld.excalidraw.svg) has its own numbers.
 
-Each stage page describes the design in LLD v10, not the code. `TBD` marks an open decision. The pages tell what each check compares. The threshold values go in the [configuration](#configuration), not in the pages.
+Each stage page describes the design, not the code. `TBD` marks an open decision. The pages tell what each check compares. The threshold values go in the [configuration](#configuration), not in the pages.
 
-| LLD v10 block | Stage | Steps | Output |
+| Diagram | Stage | Steps | Output |
 |---|---|---|---|
-| 2 | [Calibration](calibration.md) | `C1`–`C4` | Locked configuration with a `policy_version` |
-| 3 | [Translation](translation.md) | `1`–`3` | `TranslatedPair` |
-| 4 | [Validation](validation.md) | `4`–`6` | `PairVerdict` |
-| 5 | [Batch gate](batch-gate.md) | `7` | Batch report |
-| 5 | [Release](release.md) | `8` | Gold VI |
+| 3.1–3.5 | [Calibration](calibration.md) | `C1`–`C4` | Locked configuration with a `policy_version` |
+| 4.1–4.2 | [Translation](translation.md) | `1`–`3` | Full artifact of `TranslatedPair` rows |
+| 4.3–4.6 | [Validation](validation.md) | `4`–`6` | `PairVerdict` |
+| 4.7–4.10 | [Batch gate](batch-gate.md) | `7` | Batch report |
+| 5.1 | [Release](release.md) | `8` | Gold |
 
 The linker thresholds have a separate calibration. See [Linking](ingestion.md#linking).
 
@@ -72,7 +72,7 @@ Status: proposed. The app runs locally with Uvicorn or in one Docker container. 
 |---|---|---|---|
 | FastAPI pipeline orchestrator | Local CPU (Docker Compose planned) | VPS | Stages share on-disk caches and exchange Parquet and JSONL files. |
 | Image models for [linking](ingestion.md#linking) | Local CPU on small samples | Cloud GPU, such as a Kaggle GPU with the internet off | Attach the weights to an offline GPU job as datasets or models. Log `metrics.json` back locally. |
-| LLM calls (translation, judges, Jev) | Local machine that calls the provider APIs | VPS | See the model cache and MLflow rules above. |
+| LLM calls (generation, translation, judges) | Local machine that calls the provider APIs | VPS | See the model cache and MLflow rules above. |
 | Data steps without a model | Local CPU | — | DuckDB queries the Parquet [data layers](ingestion.md#data-layers-and-storage). |
 | Split ledger and review queue | Local PostgreSQL | Neon | All runs share this [state](ingestion.md#data-layers-and-storage). |
 | Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Change `MLFLOW_TRACKING_URI` to switch. The code does not change. |
@@ -96,10 +96,10 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `ingestion/source_definition.py` | Declares a source and loads its YAML file. | Done |
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
-| `ingestion/curated_pair.py` | Maps selected English Parquet rows to curated pairs for translation. | Done |
+| `ingestion/curated_pair.py` | Maps selected Curated English Parquet rows to curated pairs for translation. | Done |
 | `ingestion/service.py` | Ingests one declared source into Bronze. | Done, no endpoint |
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
-| `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt. | Batch and repair endpoint |
+| `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt to the full artifact. | Batch and repair endpoint |
 | `validation/service.py` | Runs steps `5` to `7`, the repair, and the MLflow export. | Planned |
 | `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |
@@ -113,8 +113,9 @@ These parts have no module yet:
 
 1. Linker, split ledger, and review queue
 2. Phase 1 curation jobs
-3. Blind audit, text-only check, and monitoring in the batch gate
-4. Release (step `8`)
-5. Review UI connected to the API
+3. Generation of [more QA pairs](ingestion.md#more-qa-pairs)
+4. Blind audit, text-only check, and monitoring in the batch gate
+5. Release (step `8`)
+6. Review UI connected to the API
 
 `backend/notebooks/` will import from `backend/src/` for data exploration and prompt trials.

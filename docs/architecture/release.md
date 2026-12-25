@@ -1,22 +1,22 @@
 # Release
 
-The release step checks the release conditions and publishes Gold VI.
+The release step checks all batches together and publishes Gold, the Vietnamese dataset. Some errors show only when the batches are together. For example, one batch has a leaf in `train`, and a different batch has the same leaf in `test`. The release step does not check the translations again.
 
 | Item | Value |
 |---|---|
-| Step | `8` (LLD v10 block 5) |
-| Input | Batch that passes the [batch gate](batch-gate.md), and the split ledger |
-| Output | Gold VI snapshot, SHA-256 manifest, and dataset card |
+| Step | `8` (diagram 5.1) |
+| Input | All batches that pass the [batch gate](batch-gate.md), and the split ledger |
+| Output | Gold snapshot, SHA-256 manifest, and dataset card |
 | Code | No module yet |
 | Status | Design |
 
 ## Conditions
 
-If a condition fails, the batch becomes a [blocked batch](batch-gate.md#blocked-batch).
+If a condition fails, the batches with the errors become [blocked batches](batch-gate.md#blocked-batch).
 
 | ID | Condition | Pass rule |
 |---|---|---|
-| — | English source | The batch uses the correct Gold EN release. |
+| — | English source | All batches use the same Curated English version. The [batch gate](batch-gate.md#deterministic-checks) compares the rows. |
 | — | Rights | Each asset has a verified rights basis for its release form. |
 | — | Leaf groups | Each known leaf group is in only one split. |
 | — | Held images | The release contains no held images. |
@@ -24,9 +24,13 @@ If a condition fails, the batch becomes a [blocked batch](batch-gate.md#blocked-
 | — | Linker | The linker passes its [measurement](ingestion.md#linker-measurement). |
 | `7.8` | Blind image audit | Upper bound of same-leaf leakage between splits ≤ leakage ceiling |
 
+## Language bias
+
+Do the two [language bias checks](batch-gate.md#statistical-checks) on all batches together: the text-only check and PMI. They warn, but they do not block the release.
+
 ## Output
 
-The release step writes a Gold VI snapshot, a SHA-256 manifest, and a dataset card. The dataset card comes from the manifest and shows:
+The release step writes a Gold snapshot, a SHA-256 manifest, and a dataset card. The dataset card comes from the manifest and shows:
 
 1. Overlap of each source with the split ledger
 2. Rights basis of each release form
@@ -35,7 +39,7 @@ The release step writes a Gold VI snapshot, a SHA-256 manifest, and a dataset ca
 
 ## Output record
 
-Gold EN and Gold VI use one row type, `GoldQARecord`. Its fields are `pair_id`, `image_id`, `group_id`, `split`, `question_type`, `lang`, `question`, `answer`, and `labels`.
+Curated English and Gold use one row type, `GoldQARecord`. Its fields are `pair_id`, `image_id`, `group_id`, `split`, `question_type`, `lang`, `question`, `answer`, and `labels`.
 
 ## Open decisions
 

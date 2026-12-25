@@ -77,7 +77,7 @@ Send a JSON request to `POST /api/v1/translation`. The caller selects the batch 
 {"run_id":"run1","batch_id":"pilot","pair_ids":["P01","P02"]}
 ```
 
-The response follows request order. The service maps `val` to `validation`, preserves category and severity strings, and translates from English even if a draft Vietnamese column exists. It pins the model, settings digest, prompt, source path, policy version and glossary digest in `data/runs/<run_id>/translation-policy.json`. Keep the source file immutable during the run.
+The response follows request order. The service maps `val` to `validation`, preserves category and severity strings, and translates from English even if a draft Vietnamese column exists. It pins the model, settings digest, prompt, source path, policy version and glossary digest in `data/runs/<run_id>/translation-policy.json`. Keep the source file immutable during the run. If saved translations exist and the policy file is missing, resume and repair return HTTP 409 without calling the model or changing the saved rows. Start a new run with a new ID.
 
 Each completed call appends a row to `translations.jsonl` in that folder. Retry the same selection after a model failure. The service skips saved attempts. A group must stay in one split and batch across requests. Only one writer can use a run at a time.
 

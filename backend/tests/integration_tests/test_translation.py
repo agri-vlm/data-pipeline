@@ -139,3 +139,22 @@ def test_glossary_can_contain_only_non_label_terms(translation, tmp_path):
     assert calls[0]["answer_glossary"] == {"leaf": "lá"}
     assert "question_glossary" not in calls[0]
     assert response.json()[0]["labels"]["crop"] == "tea"
+
+
+@pytest.mark.parametrize("request_body", [BATCH, dict(BATCH, pair_ids=["a"], repair_feedback="Fix the name")])
+def test_missing_policy_blocks_resume_and_repair(translation, tmp_path, request_body):
+    client, calls = translation
+    assert client.post(URL, json=dict(BATCH, pair_ids=["a"])).status_code == 200
+    directory = tmp_path / "runs/run1"
+    artifact = directory / "translations.jsonl"
+    original = artifact.read_bytes()
+    policy = directory / "translation-policy.json"
+    policy.unlink()
+
+    response = client.post(URL, json=request_body)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Missing policy for existing translations. Start a new run."
+    assert not policy.exists()
+    assert artifact.read_bytes() == original
+    assert len(calls) == 1

@@ -43,7 +43,7 @@ class TranslationService:
                 raise RunConflict("Translation is already running for this run") from error
             saved = await asyncio.to_thread(self._read_attempts, artifact, request.run_id)
             await asyncio.to_thread(self._check_assignments, request, pairs, saved)
-            self._check_policy(directory, glossary)
+            self._check_policy(directory, glossary, has_translations=bool(saved))
             attempt = 2 if request.repair_feedback else 1
             results = []
             for pair in pairs:
@@ -68,7 +68,7 @@ class TranslationService:
             saved[key] = row
         return saved
 
-    def _check_policy(self, directory: Path, glossary: dict[str, str]) -> None:
+    def _check_policy(self, directory: Path, glossary: dict[str, str], *, has_translations: bool) -> None:
         policy = {
             **self._settings.model_dump(mode="json"),
             "model": self._model.model_name,
@@ -79,6 +79,8 @@ class TranslationService:
         }
         path = directory / "translation-policy.json"
         if not path.exists():
+            if has_translations:
+                raise RunConflict("Missing policy for existing translations. Start a new run.")
             path.write_text(json.dumps(policy, ensure_ascii=False, indent=2), encoding="utf-8")
         elif json.loads(path.read_text(encoding="utf-8")) != policy:
             raise RunConflict("Translation policy changed. Start a new run.")

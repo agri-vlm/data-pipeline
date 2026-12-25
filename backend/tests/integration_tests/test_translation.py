@@ -62,7 +62,7 @@ def translation(tmp_path, monkeypatch):
         yield client, calls
 
 
-URL = "/api/v1/generation/translate"
+URL = "/api/v1/translation"
 BATCH = {"run_id": "run1", "batch_id": "pilot", "pair_ids": ["a", "b"]}
 
 

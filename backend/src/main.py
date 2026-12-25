@@ -6,10 +6,10 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import APIRouter, FastAPI
 
 from src.app_config import app_config, load_pipeline_config
-from src.generation.router import router as generation_router
-from src.generation.service import TranslationService
 from src.inference.model_factory import build_models, build_providers
 from src.runs.router import router as runs_router
+from src.translation.router import router as translation_router
+from src.translation.service import TranslationService
 from src.validation.router import router as validation_router
 
 logging.basicConfig(
@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
 # The version covers the whole HTTP contract, so feature routers never name it. A breaking change gets a new prefix.
 api_v1 = APIRouter(prefix="/api/v1")
 api_v1.include_router(runs_router)
-api_v1.include_router(generation_router)
+api_v1.include_router(translation_router)
 api_v1.include_router(validation_router)
 
 app = FastAPI(title=app_config.app_title, version="0.1.0", lifespan=lifespan)

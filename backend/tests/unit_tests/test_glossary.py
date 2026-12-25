@@ -3,7 +3,7 @@
 import pytest
 
 from src.app_config import load_pipeline_config
-from src.generation.glossary import require_glossary_coverage
+from src.translation.glossary import require_glossary_coverage
 
 
 def test_accepts_repeated_pairs_with_both_vietnamese_names():

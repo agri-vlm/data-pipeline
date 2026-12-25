@@ -10,9 +10,9 @@ from typing import TextIO
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
-from src.generation.glossary import GlossarySettings
-from src.generation.schema import CuratedPair, TranslatedPair, TranslationRequest, TranslationSettings, VietnamesePair
-from src.generation.source import load_pairs
+from src.translation.glossary import GlossarySettings
+from src.translation.schema import CuratedPair, TranslatedPair, TranslationRequest, TranslationSettings, VietnamesePair
+from src.translation.source import load_pairs
 
 
 class RunConflict(Exception):

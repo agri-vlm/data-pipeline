@@ -6,13 +6,13 @@ import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 
-from src.generation.schema import TranslatedPair, TranslationRequest
-from src.generation.service import RunConflict, TranslationService
+from src.translation.schema import TranslatedPair, TranslationRequest
+from src.translation.service import RunConflict, TranslationService
 
-router = APIRouter(prefix="/generation", tags=["generation"])
+router = APIRouter(prefix="/translation", tags=["translation"])
 
 
-@router.post("/translate", response_model_exclude_none=True)
+@router.post("", response_model_exclude_none=True)
 async def translate(batch: TranslationRequest, request: Request) -> list[TranslatedPair]:
     """Translate selected pairs or repair one pair from a prior batch."""
     service: TranslationService | None = request.app.state.translation

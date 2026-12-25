@@ -43,7 +43,7 @@ The model cache key is a hash of these items:
 2. Image hash or image bytes
 3. Provider and model revision
 4. Rendered prompt
-5. Generation options
+5. Model inference settings
 6. Glossary version
 7. Rules version
 
@@ -72,7 +72,7 @@ Status: proposed. The app runs locally with Uvicorn or in one Docker container. 
 |---|---|---|---|
 | FastAPI pipeline orchestrator | Local CPU (Docker Compose planned) | VPS | Stages share on-disk caches and exchange Parquet and JSONL files. |
 | Image models for [linking](ingestion.md#linking) | Local CPU on small samples | Cloud GPU, such as a Kaggle GPU with the internet off | Attach the weights to an offline GPU job as datasets or models. Log `metrics.json` back locally. |
-| LLM calls (generation, translation, judges, Jev) | Local machine that calls the provider APIs | VPS | See the model cache and MLflow rules above. |
+| LLM calls (translation, judges, Jev) | Local machine that calls the provider APIs | VPS | See the model cache and MLflow rules above. |
 | Data steps without a model | Local CPU | — | DuckDB queries the Parquet [data layers](ingestion.md#data-layers-and-storage). |
 | Split ledger and review queue | Local PostgreSQL | Neon | All runs share this [state](ingestion.md#data-layers-and-storage). |
 | Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Change `MLFLOW_TRACKING_URI` to switch. The code does not change. |
@@ -97,8 +97,8 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
 | `ingestion/service.py` | Ingests one declared source into Bronze. | Done, no endpoint |
-| `generation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
-| `generation/service.py` | Loads Gold EN and stops on a missing or conflicting assignment. Translates with the glossary and writes each attempt. | Batch and repair endpoint |
+| `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
+| `translation/service.py` | Loads Gold EN and stops on a missing or conflicting assignment. Translates with the glossary and writes each attempt. | Batch and repair endpoint |
 | `validation/service.py` | Runs steps `5` to `7`, the repair, and the MLflow export. | Planned |
 | `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers and leftover English only |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from src.app_config import load_pipeline_config
-from src.generation.question_table import QuestionTableSettings, export_question_table
+from src.translation.question_table import QuestionTableSettings, export_question_table
 
 COLUMNS = ["split", "question", "question_category", "answer"]
 HEADER = ["question_en", "question_category", "train_pair_count", "unique_train_answer_count", "question_vi"]

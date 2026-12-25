@@ -4,7 +4,7 @@ from pathlib import Path
 
 import duckdb
 
-from src.generation.schema import CuratedPair
+from src.translation.schema import CuratedPair
 
 
 def load_pairs(source: Path, pair_ids: list[str]) -> list[CuratedPair]:

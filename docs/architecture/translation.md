@@ -8,7 +8,7 @@ Translation loads the Gold EN pairs and translates each question and answer into
 | Input | Gold EN from [Phase 1](ingestion.md), and the glossary |
 | Output | One `TranslatedPair` for each pair and attempt |
 | Next stage | [Validation](validation.md) |
-| Code | `backend/src/generation/` |
+| Code | `backend/src/translation/` |
 | Status | Implemented for selected pairs in a joined English Parquet table. |
 
 ## Steps
@@ -57,7 +57,7 @@ Attempt 2 also records `repair_feedback` so an identical retry can reuse the rep
 
 Set `models.translation`, `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes. A configured provider receives the English QA and the matching glossary names. Repair adds the previous Vietnamese text and feedback.
 
-Send a JSON request to `POST /api/v1/generation/translate`. The caller selects the batch and its members. Use actual QA IDs from the configured file.
+Send a JSON request to `POST /api/v1/translation`. The caller selects the batch and its members. Use actual QA IDs from the configured file.
 
 ```json
 {"run_id":"run1","batch_id":"pilot","pair_ids":["P01","P02"]}

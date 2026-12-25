@@ -11,10 +11,10 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from src.generation.glossary import GlossarySettings
-from src.generation.question_table import QuestionTableSettings
-from src.generation.schema import TranslationSettings
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
+from src.translation.glossary import GlossarySettings
+from src.translation.question_table import QuestionTableSettings
+from src.translation.schema import TranslationSettings
 from src.validation.rules import TranslationRuleSettings
 
 

@@ -63,7 +63,7 @@ Silver maps Bronze rows to one shared image record:
 
 ## Labels
 
-Labels are resolved in Silver, before QA generation. `unknown` labels are ignored when checking for conflicts; unresolved label conflicts go to review and block generation until resolved.
+Labels are resolved in Silver, before QA translation. `unknown` labels are ignored when checking for conflicts; unresolved label conflicts go to review and block translation until resolved.
 
 ## Linking
 
@@ -94,7 +94,7 @@ When combining multiple sources, a three-band policy separates confident merges 
 - `review_min_inliers` to `auto_merge_inliers - 1`: borderline; sent to human review when the two images sit in different splits (same-split handling is still open).
 - `< review_min_inliers`: different leaves, dropped.
 
-Proposed starting values (not yet in `backend/configs/default.yaml` or validated): `sscd_k: 5`, `dino_k: 20`, `review_min_inliers: 40`, `auto_merge_inliers: 160`. These keys will live under `link` alongside pinned model revisions and are retuned from blind-audit false merges and misses—separately from generation/validation calibration.
+Proposed starting values (not yet in `backend/configs/default.yaml` or validated): `sscd_k: 5`, `dino_k: 20`, `review_min_inliers: 40`, `auto_merge_inliers: 160`. These keys will live under `link` alongside pinned model revisions and are retuned from blind-audit false merges and misses—separately from translation/validation calibration.
 
 ## Linker measurement
 

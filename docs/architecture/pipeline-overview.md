@@ -43,7 +43,7 @@ The model cache key is a hash of these items:
 2. Image hash or image bytes
 3. Provider and model revision
 4. Rendered prompt
-5. Generation options
+5. Model inference settings
 6. Glossary version
 7. Rules version
 
@@ -58,6 +58,8 @@ The app validates the file at startup. The app does not start if a section is un
 | `providers` | Connection and shared settings of each provider |
 | `models` | Model of each role, and the settings that override the provider settings |
 | `question_table` | Column names of the question table export |
+| `glossary` | CSV path relative to the YAML file and glossary version |
+| `translation` | Joined English Parquet path, column overrides, policy version and model instructions |
 | `translation_rules` | Words that count as leftover English |
 
 To add a section, add a model to the module that uses it and a field to `PipelineConfig`.
@@ -70,7 +72,7 @@ Status: proposed. The app runs locally with Uvicorn or in one Docker container. 
 |---|---|---|---|
 | FastAPI pipeline orchestrator | Local CPU (Docker Compose planned) | VPS | Stages share on-disk caches and exchange Parquet and JSONL files. |
 | Image models for [linking](ingestion.md#linking) | Local CPU on small samples | Cloud GPU, such as a Kaggle GPU with the internet off | Attach the weights to an offline GPU job as datasets or models. Log `metrics.json` back locally. |
-| LLM calls (generation, translation, judges, Jev) | Local machine that calls the provider APIs | VPS | See the model cache and MLflow rules above. |
+| LLM calls (translation, judges, Jev) | Local machine that calls the provider APIs | VPS | See the model cache and MLflow rules above. |
 | Data steps without a model | Local CPU | — | DuckDB queries the Parquet [data layers](ingestion.md#data-layers-and-storage). |
 | Split ledger and review queue | Local PostgreSQL | Neon | All runs share this [state](ingestion.md#data-layers-and-storage). |
 | Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Change `MLFLOW_TRACKING_URI` to switch. The code does not change. |
@@ -85,7 +87,7 @@ Open questions from the [Databricks Free Edition limitations](https://docs.datab
 
 ## Module layout
 
-Status: scaffold. A planned module holds only a docstring that gives its responsibility. No stage calls a model yet.
+Status: scaffold. A planned module holds only a docstring that gives its responsibility. Translation calls the configured model.
 
 | Module in `backend/src/` | Responsibility | Status |
 |---|---|---|
@@ -94,11 +96,12 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `ingestion/source_definition.py` | Declares a source and loads its YAML file. | Done |
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
+| `ingestion/curated_pair.py` | Maps selected English Parquet rows to curated pairs for translation. | Done |
 | `ingestion/service.py` | Ingests one declared source into Bronze. | Done, no endpoint |
-| `generation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
-| `generation/service.py` | Loads Gold EN and stops on a missing or conflicting assignment. Translates with the glossary and writes the batch. | Planned |
+| `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
+| `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt. | Batch and repair endpoint |
 | `validation/service.py` | Runs steps `5` to `7`, the repair, and the MLflow export. | Planned |
-| `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers and leftover English only |
+| `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
 | `calibration/` | Does `C1` to `C4` offline, with the parsing and `decision.py` from validation. It has no router. | Planned |

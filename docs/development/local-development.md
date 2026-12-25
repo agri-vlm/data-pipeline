@@ -43,7 +43,7 @@ import sys
 from pathlib import Path
 
 from src.app_config import app_config, load_pipeline_config
-from src.generation.question_table import export_question_table
+from src.translation.question_table import export_question_table
 
 source_path, release_id, output_directory = sys.argv[1:]
 settings = load_pipeline_config(app_config.pipeline.config_path).question_table

@@ -1,0 +1,51 @@
+"""Checks the locked glossary before translating English QA pairs."""
+
+import csv
+import re
+import unicodedata
+from collections.abc import Iterator
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class GlossarySettings(BaseModel):
+    """Versioned CSV of English terms and their Vietnamese translations."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
+
+    path: Path
+    version: str = Field(min_length=1)
+
+    def load(self) -> dict[str, str]:
+        """Read a nonempty glossary with unique normalized English terms."""
+        glossary = {}
+        with self.path.open(encoding="utf-8-sig", newline="") as source:
+            rows = csv.reader(source, strict=True)
+            if next(rows, None) != ["source", "target"]:
+                raise ValueError(f"Expected source,target in {self.path}")
+            for row in rows:
+                if len(row) != 2 or not all(value.strip() for value in row):
+                    raise ValueError(f"Invalid glossary row at {self.path}:{rows.line_num}")
+                term = _normalize(row[0])
+                if term in glossary:
+                    raise ValueError(f"Duplicate glossary term {term} at {self.path}:{rows.line_num}")
+                glossary[term] = row[1].strip()
+        if not glossary:
+            raise ValueError(f"Empty glossary: {self.path}")
+        return glossary
+
+
+def _normalize(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+
+def term_spans(text: str, term: str) -> Iterator[tuple[int, int]]:
+    """Yield whole-phrase positions in normalized text."""
+    for match in re.finditer(rf"(?<!\w){re.escape(_normalize(term))}(?!\w)", _normalize(text)):
+        yield match.span()
+
+
+def mentions_term(text: str, term: str) -> bool:
+    """Match a complete glossary phrase, including names with punctuation."""
+    return any(term_spans(text, term))

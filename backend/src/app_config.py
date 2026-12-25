@@ -11,8 +11,10 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from src.generation.question_table import QuestionTableSettings
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
+from src.translation.glossary import GlossarySettings
+from src.translation.question_table import QuestionTableSettings
+from src.translation.schema import TranslationSettings
 from src.validation.rules import TranslationRuleSettings
 
 
@@ -50,7 +52,9 @@ class PipelineConfig(BaseModel):
 
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     models: dict[str, RoleModelConfig] = Field(default_factory=dict)
+    glossary: GlossarySettings | None = None
     question_table: QuestionTableSettings | None = None
+    translation: TranslationSettings | None = None
     translation_rules: TranslationRuleSettings | None = None
 
     @field_validator("models", mode="before")
@@ -67,7 +71,14 @@ def load_pipeline_config(config_path: Path) -> PipelineConfig:
         ValueError: The file has an unknown section or an invalid value; the message names its location.
     """
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    return PipelineConfig.model_validate({} if config is None else config)
+    pipeline = PipelineConfig.model_validate({} if config is None else config)
+    directory = config_path.resolve().parent
+    updates = {}
+    if glossary := pipeline.glossary:
+        updates["glossary"] = glossary.model_copy(update={"path": directory / glossary.path})
+    if translation := pipeline.translation:
+        updates["translation"] = translation.model_copy(update={"source": directory / translation.source})
+    return pipeline.model_copy(update=updates)
 
 
 app_config = AppConfig()

@@ -4,7 +4,16 @@ from pathlib import Path
 import pytest
 
 from src.app_config import load_pipeline_config
-from src.validation.rules import RuleFlag, TranslationRule, TranslationRuleSettings, check_translation
+from src.translation.schema import TranslatedPair
+from src.validation.rules import (
+    RuleField,
+    RuleFlag,
+    RuleSeverity,
+    TranslationRule,
+    TranslationRuleSettings,
+    check_pair,
+    check_translation,
+)
 
 DEFAULT_SETTINGS = load_pipeline_config(Path("configs/default.yaml")).translation_rules
 
@@ -116,7 +125,7 @@ def test_word_that_could_never_match_is_rejected(word):
 def test_added_labels_are_checked_per_field():
     terms = {"tea": "chè", "red leaf spot": "đốm lá đỏ"}
     assert check_translation("What disease?", "Chè bị đốm lá đỏ?", DEFAULT_SETTINGS, glossary=terms) == [
-        RuleFlag(TranslationRule.ADDED_LABEL, ("chè", "đốm lá đỏ"))
+        RuleFlag(TranslationRule.ADDED_LABEL, ("chè", "đốm lá đỏ"), severity=RuleSeverity.WARNING)
     ]
     assert not check_translation("Red LEAF spot", "Đốm lá đỏ", DEFAULT_SETTINGS, glossary=terms)
 
@@ -129,7 +138,7 @@ def test_disease_from_answer_is_flagged_when_inserted_into_question():
         DEFAULT_SETTINGS,
         glossary=glossary,
     )
-    assert flags == [RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",))]
+    assert flags == [RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",), severity=RuleSeverity.WARNING)]
     assert not check_translation("It is powdery mildew.", "Đây là phấn trắng.", DEFAULT_SETTINGS, glossary=glossary)
 
 
@@ -138,5 +147,223 @@ def test_shared_translations_and_nested_terms_do_not_raise_duplicate_warnings():
     assert not check_translation("Burned leaf", "Cháy lá", DEFAULT_SETTINGS, glossary=glossary)
     assert not check_translation("Gray blight", "Cháy lá xám", DEFAULT_SETTINGS, glossary=glossary)
     assert check_translation("Gray blight", "Cháy lá xám và cháy lá", DEFAULT_SETTINGS, glossary=glossary) == [
-        RuleFlag(TranslationRule.ADDED_LABEL, ("cháy lá",))
+        RuleFlag(TranslationRule.ADDED_LABEL, ("cháy lá",), severity=RuleSeverity.WARNING)
+    ]
+
+
+def test_rule_settings_and_flag_defaults():
+    settings = TranslationRuleSettings(english_words=["leaf"])
+    assert settings.min_english_words == 1
+    assert settings.diagnosis_question_types == frozenset({"diagnosis", "specific disease identification"})
+    flag = RuleFlag(TranslationRule.NUMBER_MISMATCH, ("missing 1",))
+    assert flag.severity == RuleSeverity.BLOCKING
+    assert flag.field == RuleField.PAIR
+    assert {rule.value for rule in TranslationRule} == {
+        "input",
+        "missing_label",
+        "added_label",
+        "number_mismatch",
+        "answer_type",
+        "leftover_english",
+        "answer_leak",
+    }
+    with pytest.raises(ValueError):
+        TranslationRuleSettings(english_words=["leaf"], min_english_words=0)
+
+
+def make_pair(**overrides) -> TranslatedPair:
+    base = {
+        "pair_id": "p1",
+        "image_id": "img1",
+        "image_reference": "img1.jpg",
+        "group_id": "g1",
+        "split": "train",
+        "question_type": "diagnosis",
+        "question_english": "What disease is on this leaf?",
+        "answer_english": "Powdery mildew.",
+        "answer_type": None,
+        "labels": {"crop": "tea", "disease": "powdery mildew", "category": "disease", "severity": "UNKNOWN"},
+        "question_vietnamese": "Bệnh gì đang xuất hiện trên lá này?",
+        "answer_vietnamese": "Bệnh phấn trắng.",
+        "run_id": "run1",
+        "batch_id": "batch1",
+        "attempt": 1,
+    }
+    return TranslatedPair.model_validate(base | overrides)
+
+
+def test_check_pair_flags_blank_fields_and_bad_images(tmp_path):
+    blank = make_pair().model_copy(update={"answer_vietnamese": "   "})
+    assert check_pair(blank, DEFAULT_SETTINGS) == [
+        RuleFlag(TranslationRule.INPUT, ("empty answer_vietnamese",), RuleSeverity.BLOCKING, RuleField.INPUT)
+    ]
+
+    pair = make_pair()
+    assert check_pair(pair, DEFAULT_SETTINGS, images_root=tmp_path) == [
+        RuleFlag(TranslationRule.INPUT, ("missing image img1.jpg",), RuleSeverity.BLOCKING, RuleField.INPUT)
+    ]
+
+    bad_image = tmp_path / "img1.jpg"
+    bad_image.write_bytes(b"not an image")
+    assert check_pair(pair, DEFAULT_SETTINGS, images_root=tmp_path) == [
+        RuleFlag(TranslationRule.INPUT, ("unreadable image img1.jpg",), RuleSeverity.BLOCKING, RuleField.INPUT)
+    ]
+
+    bad_image.unlink()
+    fallback_image = tmp_path / "img1"
+    fallback_image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+    assert check_pair(pair, DEFAULT_SETTINGS, images_root=tmp_path) == []
+
+    # JPEG and WEBP headers are also accepted
+    jpeg_pair = make_pair(image_reference="photo.jpg")
+    (tmp_path / "photo.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+    assert check_pair(jpeg_pair, DEFAULT_SETTINGS, images_root=tmp_path) == []
+
+    webp_pair = make_pair(image_reference="photo.webp")
+    (tmp_path / "photo.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * 8)
+    assert check_pair(webp_pair, DEFAULT_SETTINGS, images_root=tmp_path) == []
+
+
+def test_check_pair_separates_question_and_answer_fields_for_numbers_and_english():
+    settings = TranslationRuleSettings(english_words=["leaf", "spot", "mildew"], min_english_words=2)
+    pair = make_pair(
+        question_english="How many of the 3 leaves show symptoms?",
+        question_vietnamese="Có bao nhiêu trong 2 lá có triệu chứng leaf?",
+        answer_english="Around 2 leaves.",
+        answer_vietnamese="Khoảng 2 leaf spot.",
+    )
+    flags = check_pair(pair, settings)
+    assert flags == [
+        RuleFlag(
+            TranslationRule.NUMBER_MISMATCH,
+            ("missing 3", "extra 2"),
+            RuleSeverity.BLOCKING,
+            RuleField.QUESTION,
+        ),
+        RuleFlag(
+            TranslationRule.LEFTOVER_ENGLISH,
+            ("leaf", "spot"),
+            RuleSeverity.BLOCKING,
+            RuleField.ANSWER,
+        ),
+    ]
+
+
+def test_check_pair_does_not_flag_scientific_names_as_leftover_english():
+    pair = make_pair(
+        question_english="Which pathogen causes this?",
+        question_vietnamese="Tác nhân nào gây bệnh này?",
+        answer_english="Alternaria solani.",
+        answer_vietnamese="Nấm Alternaria solani.",
+    )
+    assert check_pair(pair, DEFAULT_SETTINGS) == []
+
+
+def test_check_pair_missing_and_added_labels_with_shared_translation_and_warnings():
+    glossary = {
+        "burned leaf": "cháy lá",
+        "leaf blight": "cháy lá",
+        "powdery mildew": "phấn trắng",
+    }
+    pair = make_pair(
+        question_english="Does this burned leaf show symptoms?",
+        question_vietnamese="Lá này có biểu hiện hình bầu dục không?",
+        answer_english="No, leaf blight is absent.",
+        answer_vietnamese="Không, không có cháy lá.",
+    )
+    flags = check_pair(pair, DEFAULT_SETTINGS, glossary=glossary)
+    assert flags == [
+        RuleFlag(TranslationRule.MISSING_LABEL, ("cháy lá",), RuleSeverity.BLOCKING, RuleField.QUESTION),
+    ]
+
+    added_pair = make_pair(
+        question_english="What shape is this spot?",
+        question_vietnamese="Đốm hình bầu dục này có phải phấn trắng không?",
+        answer_english="Oval.",
+        answer_vietnamese="Hình bầu dục.",
+    )
+    flags = check_pair(added_pair, DEFAULT_SETTINGS, glossary=glossary)
+    assert RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",), RuleSeverity.WARNING, RuleField.QUESTION) in flags
+
+
+@pytest.mark.parametrize(
+    ("answer_english", "answer_vietnamese", "answer_type", "expected_flagged"),
+    [
+        ("Yes.", "Có.", None, False),
+        ("No.", "Không.", None, False),
+        ("Yes, it is infected.", "Đúng, cây bị nhiễm bệnh.", None, False),
+        ("No", "Chưa thấy dấu hiệu.", None, False),
+        ("Yes.", "Không.", None, True),
+        ("Yes.", "Có phải bệnh phấn trắng không?", None, True),
+        ("No.", "Có.", None, True),
+        ("3", "Có phải 3 không?", "closed", True),
+        ("3", "3", "closed", False),
+        ("Oval brown spots with yellow halos.", "Đốm nâu hình bầu dục có quầng vàng.", "open", False),
+    ],
+)
+def test_check_pair_answer_type(answer_english, answer_vietnamese, answer_type, expected_flagged):
+    pair = make_pair(
+        question_type="observation",
+        question_english="Is there a spot?",
+        question_vietnamese="Có đốm không?",
+        answer_english=answer_english,
+        answer_vietnamese=answer_vietnamese,
+        answer_type=answer_type,
+    )
+    flags = [flag for flag in check_pair(pair, DEFAULT_SETTINGS) if flag.rule is TranslationRule.ANSWER_TYPE]
+    assert bool(flags) is expected_flagged
+    if expected_flagged:
+        assert flags[0].severity is RuleSeverity.BLOCKING
+        assert flags[0].field is RuleField.ANSWER
+
+
+def test_check_pair_answer_leak_flags_diagnosis_but_protects_comparison():
+    glossary = {"powdery mildew": "phấn trắng", "downy mildew": "sương mai"}
+
+    leaked_vi = make_pair(
+        question_type="Diagnosis",
+        question_english="Which disease is affecting this leaf?",
+        question_vietnamese="Lá này bị bệnh phấn trắng phải không?",
+    )
+    flags = [
+        flag
+        for flag in check_pair(leaked_vi, DEFAULT_SETTINGS, glossary=glossary)
+        if flag.rule is TranslationRule.ANSWER_LEAK
+    ]
+    assert flags == [RuleFlag(TranslationRule.ANSWER_LEAK, ("phấn trắng",), RuleSeverity.BLOCKING, RuleField.QUESTION)]
+
+    leaked_en = make_pair(
+        question_type="specific disease identification",
+        question_english="Identify the disease shown.",
+        question_vietnamese="Xác định bệnh powdery mildew này.",
+    )
+    flags = [
+        flag
+        for flag in check_pair(leaked_en, DEFAULT_SETTINGS, glossary=glossary)
+        if flag.rule is TranslationRule.ANSWER_LEAK
+    ]
+    assert flags == [
+        RuleFlag(TranslationRule.ANSWER_LEAK, ("powdery mildew",), RuleSeverity.BLOCKING, RuleField.QUESTION)
+    ]
+
+    comparison = make_pair(
+        question_type="diagnosis",
+        question_english="Is this powdery mildew or downy mildew?",
+        question_vietnamese="Đây là bệnh phấn trắng hay sương mai?",
+    )
+    assert not [
+        flag
+        for flag in check_pair(comparison, DEFAULT_SETTINGS, glossary=glossary)
+        if flag.rule is TranslationRule.ANSWER_LEAK
+    ]
+
+    non_diagnosis = make_pair(
+        question_type="treatment",
+        question_english="How should I treat this leaf?",
+        question_vietnamese="Nên điều trị bệnh phấn trắng này thế nào?",
+    )
+    assert not [
+        flag
+        for flag in check_pair(non_diagnosis, DEFAULT_SETTINGS, glossary=glossary)
+        if flag.rule is TranslationRule.ANSWER_LEAK
     ]

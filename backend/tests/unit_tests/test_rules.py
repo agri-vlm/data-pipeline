@@ -111,3 +111,23 @@ def test_both_rules_can_flag_one_translation():
 def test_word_that_could_never_match_is_rejected(word):
     with pytest.raises(ValueError, match="english_words"):
         TranslationRuleSettings(english_words=[word])
+
+
+def test_added_labels_are_checked_per_field():
+    terms = {"tea": "chè", "red leaf spot": "đốm lá đỏ"}
+    assert check_translation("What disease?", "Chè bị đốm lá đỏ?", DEFAULT_SETTINGS, glossary=terms) == [
+        RuleFlag(TranslationRule.ADDED_LABEL, ("chè", "đốm lá đỏ"))
+    ]
+    assert not check_translation("Red LEAF spot", "Đốm lá đỏ", DEFAULT_SETTINGS, glossary=terms)
+
+
+def test_disease_from_answer_is_flagged_when_inserted_into_question():
+    glossary = {"powdery mildew": "phấn trắng"}
+    flags = check_translation(
+        "Could this be downy mildew instead?",
+        "Đây có thể là sương mai thay vì phấn trắng không?",
+        DEFAULT_SETTINGS,
+        glossary=glossary,
+    )
+    assert flags == [RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",))]
+    assert not check_translation("It is powdery mildew.", "Đây là phấn trắng.", DEFAULT_SETTINGS, glossary=glossary)

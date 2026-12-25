@@ -77,7 +77,11 @@ def test_translate_resume_and_repair(translation, tmp_path):
     assert first["attempt"] == 1
     assert "translation_flags" not in first
     assert [call["question_english"] for call in calls] == ["What a", "What b"]
-    assert calls[0]["disease_vi"] == "đốm lá đỏ"
+    assert calls[0] == {
+        "question_english": "What a",
+        "answer_english": "Red leaf spot",
+        "answer_glossary": {"red leaf spot": "đốm lá đỏ"},
+    }
     assert client.post(URL, json=BATCH).json() == [first, second]
     assert len(calls) == 2
     repair = dict(BATCH, pair_ids=["a"], repair_feedback="Correct the name")

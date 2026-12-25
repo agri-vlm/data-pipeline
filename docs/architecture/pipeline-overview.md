@@ -100,7 +100,7 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
 | `translation/service.py` | Loads Gold EN and stops on a missing or conflicting assignment. Translates with the glossary and writes each attempt. | Batch and repair endpoint |
 | `validation/service.py` | Runs steps `5` to `7`, the repair, and the MLflow export. | Planned |
-| `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers and leftover English only |
+| `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
 | `calibration/` | Does `C1` to `C4` offline, with the parsing and `decision.py` from validation. It has no router. | Planned |

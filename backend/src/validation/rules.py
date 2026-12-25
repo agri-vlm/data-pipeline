@@ -1,17 +1,20 @@
 """Deterministic checks (5.1) of one English text against its Vietnamese translation.
 
-A flag is a hint for `decide()`, not a verdict. The checks for label match and answer type are not implemented yet.
+A flag is a hint for `decide()`, not a verdict. Full label equivalence and answer type remain unchecked.
 """
 
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from src.translation.glossary import mentions_term
 
 
 class TranslationRuleSettings(BaseModel):
@@ -24,6 +27,7 @@ class TranslationRuleSettings(BaseModel):
 
 
 class TranslationRule(StrEnum):
+    ADDED_LABEL = "added_label"
     NUMBER_MISMATCH = "number_mismatch"
     LEFTOVER_ENGLISH = "leftover_english"
 
@@ -40,12 +44,24 @@ class RuleFlag:
     details: tuple[str, ...]
 
 
-def check_translation(english_text: str, vietnamese_text: str, settings: TranslationRuleSettings) -> list[RuleFlag]:
-    """Returns one flag per rule that the translation triggers, or an empty list."""
+def check_translation(
+    english_text: str,
+    vietnamese_text: str,
+    settings: TranslationRuleSettings,
+    *,
+    glossary: Mapping[str, str] | None = None,
+) -> list[RuleFlag]:
+    """Check one field against its source and optional English-to-Vietnamese label map."""
     details_by_rule = {
         TranslationRule.NUMBER_MISMATCH: _find_number_differences(english_text, vietnamese_text),
         TranslationRule.LEFTOVER_ENGLISH: _find_english_words(vietnamese_text, settings.english_words),
     }
+    if glossary:
+        details_by_rule[TranslationRule.ADDED_LABEL] = tuple(
+            vi
+            for en, vi in glossary.items()
+            if mentions_term(vietnamese_text, vi) and not mentions_term(english_text, en)
+        )
     return [RuleFlag(rule, details) for rule, details in details_by_rule.items() if details]
 
 

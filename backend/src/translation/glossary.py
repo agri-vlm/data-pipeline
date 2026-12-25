@@ -1,6 +1,8 @@
 """Checks the locked glossary before translating English QA pairs."""
 
 import csv
+import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
@@ -54,3 +56,10 @@ def require_glossary_coverage(
             missing.append(f"{crop} / {disease}")
     if missing:
         raise ValueError(f"Missing Vietnamese names for: {', '.join(missing)}")
+
+
+def mentions_term(text: str, term: str) -> bool:
+    """Match a complete glossary phrase, including names with punctuation."""
+    normalized = " ".join(unicodedata.normalize("NFC", text).casefold().split())
+    phrase = " ".join(unicodedata.normalize("NFC", term).casefold().split())
+    return re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", normalized) is not None

@@ -31,6 +31,8 @@ Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, 
 | Language | A full sentence is still in English. |
 | Answer leak | A diagnosis question contains its answer, or a different name for the answer. |
 
+When given the pair’s English-to-Vietnamese glossary mapping, `check_translation` flags a Vietnamese label whose canonical English name is missing from the corresponding source field. Check questions and answers separately. Review `added_label` before deciding because synonyms can trigger it.
+
 ## Routes (step 6)
 
 | Order | Condition (`6`) | Route | `status` |

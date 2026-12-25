@@ -55,7 +55,7 @@ Attempt 2 also records `repair_feedback` so an identical retry can reuse the rep
 
 ## Running a selection
 
-Set `models.translation`, `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes. A configured provider receives the English QA and the matching glossary names. Repair adds the previous Vietnamese text and feedback.
+Set `models.translation`, `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes. The provider receives the English QA. Each field gets only the canonical crop and disease terms present in that field, matched as complete phrases without regard to case. Unmentioned labels stay local. Repair adds the previous Vietnamese text and feedback.
 
 Send a JSON request to `POST /api/v1/translation`. The caller selects the batch and its members. Use actual QA IDs from the configured file.
 

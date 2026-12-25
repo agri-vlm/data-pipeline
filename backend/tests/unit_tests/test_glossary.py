@@ -3,7 +3,7 @@
 import pytest
 
 from src.app_config import load_pipeline_config
-from src.translation.glossary import require_glossary_coverage
+from src.translation.glossary import mentions_term, require_glossary_coverage
 
 
 def test_accepts_repeated_pairs_with_both_vietnamese_names():
@@ -42,3 +42,16 @@ def test_loads_configured_glossary_relative_to_yaml(tmp_path):
     path.write_text(header + row + row, encoding="utf-8")
     with pytest.raises(ValueError, match="Duplicate"):
         glossary.load(labels)
+
+
+@pytest.mark.parametrize(
+    ("text", "term", "expected"),
+    [
+        ("Steady growth", "tea", False),
+        ("Tea, healthy", "tea", True),
+        ("Esca (Black Measles)?", "esca (black measles)", True),
+        ("ĐỐM  LA\u0301 đỏ", "đốm lá đỏ", True),
+    ],
+)
+def test_mentions_term(text, term, expected):
+    assert mentions_term(text, term) is expected

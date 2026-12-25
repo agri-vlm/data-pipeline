@@ -10,7 +10,7 @@ from typing import TextIO
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
-from src.translation.glossary import GlossarySettings
+from src.translation.glossary import GlossarySettings, mentions_term
 from src.translation.schema import CuratedPair, TranslatedPair, TranslationRequest, TranslationSettings, VietnamesePair
 from src.translation.source import load_pairs
 
@@ -114,11 +114,12 @@ class TranslationService:
         payload: dict[str, object] = {
             "question_english": pair.question_english,
             "answer_english": pair.answer_english,
-            "crop": pair.labels.crop,
-            "disease": pair.labels.disease,
-            "crop_vi": terms[0],
-            "disease_vi": terms[1],
         }
+        glossary = {pair.labels.crop: terms[0], pair.labels.disease: terms[1]}
+        for field, text in (("question", pair.question_english), ("answer", pair.answer_english)):
+            matches = {name: translation for name, translation in glossary.items() if mentions_term(text, name)}
+            if matches:
+                payload[f"{field}_glossary"] = matches
         if previous:
             payload["previous_translation"] = previous.model_dump(include=set(VietnamesePair.model_fields))
             payload["repair_feedback"] = request.repair_feedback

@@ -54,9 +54,8 @@ def load_pairs(source: Path, pair_ids: list[str], columns: CuratedColumns) -> li
         mapping["image_reference"] = columns.image_reference or columns.image_id
         if missing := set(mapping.values()) - set(table.columns):
             raise ValueError(f"Missing source columns: {sorted(missing)}")
-        table.select(*(duckdb.ColumnExpression(name).alias(field) for field, name in mapping.items())).create_view(
-            "curated"
-        )
+        projection = [duckdb.ColumnExpression(name).alias(field) for field, name in mapping.items()]
+        table.select(*projection).create_view("curated")
         rows = connection.execute("SELECT * FROM curated WHERE pair_id IN (SELECT unnest(?))", [pair_ids])
         pairs = {}
         for row in rows.fetchall():

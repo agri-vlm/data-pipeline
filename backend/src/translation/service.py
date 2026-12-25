@@ -4,6 +4,7 @@ import asyncio
 import fcntl
 import hashlib
 import json
+from itertools import chain
 from pathlib import Path
 from typing import TextIO
 
@@ -32,7 +33,7 @@ class TranslationService:
     async def translate(self, request: TranslationRequest) -> list[TranslatedPair]:
         """Check the whole selection before inference and resume saved attempts."""
         pairs = await asyncio.to_thread(load_pairs, self._settings.source, request.pair_ids, self._settings.columns)
-        names = self._glossary.load()
+        glossary = self._glossary.load()
         directory = self._runs / request.run_id
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / "translations.jsonl").open("a+", encoding="utf-8") as artifact:
@@ -42,17 +43,16 @@ class TranslationService:
                 raise RunConflict("Translation is already running for this run") from error
             saved = await asyncio.to_thread(self._read_attempts, artifact, request.run_id)
             await asyncio.to_thread(self._check_assignments, request, pairs, saved)
-            self._check_policy(directory, names)
+            self._check_policy(directory, glossary)
             attempt = 2 if request.repair_feedback else 1
             results = []
             for pair in pairs:
-                if existing := saved.get((pair.pair_id, attempt)):
-                    results.append(existing)
-                    continue
-                previous = saved.get((pair.pair_id, 1))
-                row = await self._translate_pair(request, pair, names, previous)
-                artifact.write(row.model_dump_json(exclude_none=True) + "\n")
-                artifact.flush()
+                row = saved.get((pair.pair_id, attempt))
+                if row is None:
+                    previous = saved.get((pair.pair_id, 1))
+                    row = await self._translate_pair(request, pair, glossary, previous)
+                    artifact.write(row.model_dump_json(exclude_none=True) + "\n")
+                    artifact.flush()
                 results.append(row)
             return results
 
@@ -68,21 +68,20 @@ class TranslationService:
             saved[key] = row
         return saved
 
-    def _check_policy(self, directory: Path, names: dict[str, str]) -> None:
+    def _check_policy(self, directory: Path, glossary: dict[str, str]) -> None:
         policy = {
             **self._settings.model_dump(mode="json"),
             "model": self._model.model_name,
             "provider": self._model.system,
             "settings_sha256": hashlib.sha256(json.dumps(self._model.settings, sort_keys=True).encode()).hexdigest(),
             "glossary_version": self._glossary.version,
-            "glossary_sha256": hashlib.sha256(json.dumps(sorted(names.items())).encode()).hexdigest(),
+            "glossary_sha256": hashlib.sha256(json.dumps(sorted(glossary.items())).encode()).hexdigest(),
         }
         path = directory / "translation-policy.json"
-        if path.exists():
-            if json.loads(path.read_text(encoding="utf-8")) != policy:
-                raise RunConflict("Translation policy changed. Start a new run.")
-        else:
+        if not path.exists():
             path.write_text(json.dumps(policy, ensure_ascii=False, indent=2), encoding="utf-8")
+        elif json.loads(path.read_text(encoding="utf-8")) != policy:
+            raise RunConflict("Translation policy changed. Start a new run.")
 
     @staticmethod
     def _check_assignments(
@@ -90,7 +89,7 @@ class TranslationService:
     ) -> None:
         groups = {}
         images = {}
-        for pair in [*saved.values(), *pairs]:
+        for pair in chain(saved.values(), pairs):
             assignment = (pair.split, pair.batch_id if isinstance(pair, TranslatedPair) else request.batch_id)
             if groups.setdefault(pair.group_id, assignment) != assignment:
                 raise RunConflict(f"Conflicting split or batch for group {pair.group_id}")
@@ -100,12 +99,13 @@ class TranslationService:
             first = saved.get((pair.pair_id, 1))
             if first and first.model_dump(include=set(CuratedPair.model_fields)) != pair.model_dump():
                 raise RunConflict(f"English input changed for {pair.pair_id}")
-            if request.repair_feedback:
-                if not first:
-                    raise RunConflict("Repair requires an existing translation")
-                repair = saved.get((pair.pair_id, 2))
-                if repair and repair.repair_feedback != request.repair_feedback:
-                    raise RunConflict("This pair has already been repaired")
+            if not request.repair_feedback:
+                continue
+            if first is None:
+                raise RunConflict("Repair requires an existing translation")
+            repair = saved.get((pair.pair_id, 2))
+            if repair and repair.repair_feedback != request.repair_feedback:
+                raise RunConflict("This pair has already been repaired")
 
     async def _translate_pair(
         self, request: TranslationRequest, pair: CuratedPair, glossary: dict[str, str], previous: TranslatedPair | None

@@ -45,17 +45,8 @@ def translation(tmp_path, monkeypatch):
         calls.append(json.loads(messages[0].parts[-1].content))
         if len(calls) == 2 and (tmp_path / "interrupt").exists():
             raise UnexpectedModelBehavior("No reply")
-        return ModelResponse(
-            parts=[
-                ToolCallPart(
-                    info.output_tools[0].name,
-                    {
-                        "question_vietnamese": "Bệnh gì?",
-                        "answer_vietnamese": "Đốm lá đỏ",
-                    },
-                )
-            ]
-        )
+        output = {"question_vietnamese": "Bệnh gì?", "answer_vietnamese": "Đốm lá đỏ"}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
 
     monkeypatch.setattr("src.main.build_models", lambda *_: {"translation": FunctionModel(respond)})
     with TestClient(app) as client:
@@ -97,17 +88,17 @@ def test_translate_resume_and_repair(translation, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "changes",
+    ("changes", "status"),
     [
-        {"pair_ids": ["a", "missing"]},
-        {"pair_ids": ["a", "a"]},
-        {"run_id": "../x"},
-        {"pair_ids": ["a"], "repair_feedback": "Fix this"},
+        ({"pair_ids": ["a", "missing"]}, 422),
+        ({"pair_ids": ["a", "a"]}, 422),
+        ({"run_id": "../x"}, 422),
+        ({"pair_ids": ["a"], "repair_feedback": "Fix this"}, 409),
     ],
 )
-def test_invalid_request_makes_no_calls(translation, changes):
+def test_invalid_request_makes_no_calls(translation, changes, status):
     client, calls = translation
-    assert client.post(URL, json=BATCH | changes).status_code in {409, 422}
+    assert client.post(URL, json=BATCH | changes).status_code == status
     assert not calls
 
 

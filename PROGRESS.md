@@ -1,5 +1,17 @@
 # Progress
 
+### 2026-12-25 23:40 UTC+07:00 — Validation pipeline (steps 4.3–4.5)
+
+| Commit | Change |
+|---|---|
+| `159716e` feat(validation): add pair-level deterministic rules and answer_type | Check input, numbers, leftover English, missing glossary terms, answer type, answer leak, and warning-level added labels |
+| `09816dc` feat(validation): add independent judge panel evaluation | Run independent judge agents in parallel with isolated failure handling |
+| `dab1515` feat(validation): add verdict schema, decision policy and service | Persist resumable verdicts per `(pair_id, attempt)` with policy pinning, one-repair routing, and `POST /api/v1/validation` |
+| `7dcc210` refactor(validation): wire check_pair and JudgePanel and fix review findings | Connect full rules and judge panel in lifespan, normalize blank corrections, and ignore covered shorter glossary terms |
+| `a7a3f6e` refactor(validation): tighten rules, judges and service and update prompts | Guard image path traversal and run ID mismatches, simplify adapters, and refine translation and judge prompts (`draft-4`, `val-draft-2`) |
+
+Check: 234 backend tests and all 7 pre-commit hooks passed. On 100 random `phase1-en-v3.2` pairs with `openai:gpt-6-luna` (`gen=low`, `val=medium`, updated prompts), attempt 1 had 0 blocking rule errors and 300/300 valid judge votes; 16 of 19 repaired pairs passed attempt 2 (final: 97 pass, 3 pending), and full-batch resume took 0.005 s with 0 model calls.
+
 ### 2026-12-25 21:10 UTC+07:00 — HLD diagram and stage docs alignment
 
 | Commit | Change |

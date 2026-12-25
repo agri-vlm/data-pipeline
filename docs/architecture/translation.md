@@ -1,23 +1,51 @@
 # Translation
 
-Translation loads the Gold EN pairs and translates each question and answer into Vietnamese.
+Translation loads the Curated English pairs and translates each question and answer into Vietnamese. It saves all the translations in one full artifact, and validation reads this artifact.
 
 | Item | Value |
 |---|---|
-| Steps | `1`–`3` (LLD v10 block 3) |
-| Input | Gold EN from [Phase 1](ingestion.md), and the glossary |
-| Output | One `TranslatedPair` for each pair and attempt |
+| Steps | `1`–`3` (diagram 4.1–4.2) |
+| Input | Curated English from [ingestion](ingestion.md), the glossary, and the [locked configuration](calibration.md#results) |
+| Output | Full artifact with one `TranslatedPair` for each pair and attempt |
 | Next stage | [Validation](validation.md) |
 | Code | `backend/src/translation/` |
 | Status | Implemented for selected pairs in a joined English Parquet table. |
 
 ## Steps
 
-1. **Load.** Ingestion maps the selected rows of a joined English table to `CuratedPair` records. Reject missing or duplicate pairs.
-2. **Groups and split.** Keep the group and the split from Phase 1. [Splits](ingestion.md#splits) gives the rules.
-3. **Translate.** Load the term list once per selection. Match the English question and answer separately against the entire glossary. Send one pair per call. Keep the original labels in the saved record for validation.
+1. **Load.** Ingestion maps the selected rows of a joined English table to `CuratedPair` records and assigns them to [gate batches](#batches). Reject missing or duplicate pairs.
+2. **Groups and split.** Keep the group and the split from Curated English. [Splits](ingestion.md#splits) gives the rules.
+3. **Translate.** Load the term list once per selection. Match the English question and answer separately against the entire glossary. Send one pair per call, so that one pair cannot change the translation of a different pair. Keep the original labels in the saved record for validation.
 
-If validation selects `REPAIR`, translate the pair again with the feedback. [Routes](validation.md#routes-step-6) gives the limit.
+If validation selects `REPAIR`, translate the pair again with the feedback from the judges. [Routes](validation.md#routes-step-6) gives the limit.
+
+## Batches
+
+There are two types of batch. They have different purposes:
+
+| | Gate batch | Small batch |
+|---|---|---|
+| Purpose | The [batch gate](batch-gate.md) accepts or blocks it. | It is a unit of work. After an error, only this part runs again. |
+| Content | The pilot batch, then one batch with all the other pairs | A small number of pairs from one gate batch |
+| Division | By `group_id`, with all splits and crop–disease classes in the pilot batch | In the sequence of `pair_id` |
+| Record | `batch_id` | Not in the `TranslatedPair` |
+
+1. Set the `batch_id` of each pair before the first translation. Do not change it after that.
+2. Keep all pairs of one `group_id` in the same gate batch.
+3. Send the pilot batch through translation, validation, and the batch gate first. This finds a systematic error before the cost of the full run.
+4. If the pilot batch passes, translate all the other pairs.
+5. If the pilot batch shows that a prompt or a model must change, do the [calibration](calibration.md) again. Then translate the pilot batch again with the new `policy_version`.
+
+There are few gate batches because each one needs its own blind audit sample. The necessary sample size changes only a little with the size of the batch, so many batches need much more work from people.
+
+## Full artifact
+
+The artifact is in the run folder, `data/runs/<run_id>/`. One run uses one `policy_version`.
+
+1. Save each small batch immediately after its translation. Do not wait for the end of the run.
+2. If a run stops, start the same `run_id` again. The run ignores each `pair_id` and `attempt` that the artifact contains.
+3. Do not overwrite a translation. A repaired pair is a new row with `attempt` `2`.
+4. Validation of a gate batch starts when the artifact contains all pairs of that batch. If validation stops, it reads the artifact again and does not translate again.
 
 ## Glossary
 
@@ -36,7 +64,7 @@ The loader rejects empty files, blank values and duplicate normalized source ter
 
 ## Input record
 
-The reader in `backend/src/ingestion/curated_pair.py` maps source columns before translation. Override only the names that differ under `translation.columns` in the existing YAML section. For example, a table with `id`, `q_en`, `a_en` and `plant` can use this mapping.
+Each Curated English row becomes one `CuratedPair`. The reader in `backend/src/ingestion/curated_pair.py` maps source columns before translation. Override only the names that differ under `translation.columns` in the existing YAML section. For example, a table with `id`, `q_en`, `a_en` and `plant` can use this mapping.
 
 ```yaml
 columns:
@@ -48,7 +76,7 @@ columns:
 
 Other columns keep the defaults below. The reader still requires image, group, split and label metadata for downstream checks. If `image_reference` is omitted, it uses the mapped image ID.
 
-| `CuratedPair` field | Gold EN field | Note |
+| `CuratedPair` field | Curated English field | Note |
 |---|---|---|
 | `pair_id` | `qa_id` | Does not change between attempts |
 | `image_id` | `image_id` | Joins the QA table to the image table |
@@ -111,3 +139,9 @@ The `draft-3` policy used the `terms-1` glossary and GPT-6 Luna with low reasoni
 | Questions flagged for possible added terms | 0 | 1 |
 
 The batch translation of one comparison question named the correct diagnosis even though the source question mentioned only the alternative. The direct translation kept it implicit. Both runs passed number and leftover-English checks. Reviewing the 11 direct warnings found ambiguous terms and paraphrases, including the crop name `bầu` inside `hình bầu dục` (“oval”). These results do not establish a quality difference between transports. Model responses can vary, and the output formats differed. Repeating the direct request reused all saved attempts.
+
+## Open decisions
+
+1. If pairs have the same text and labels, does the pipeline translate them one time and use the result for all of them? This decreases the cost and keeps the translations the same, but one error then applies to all these pairs. It is possible only if the translation does not use the image.
+2. What are the sizes of the pilot batch and of a small batch?
+3. How are the calls sent to the model? [Issue #7](https://github.com/agri-vlm/data-pipeline/issues/7) decides this.

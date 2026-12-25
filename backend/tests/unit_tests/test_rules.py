@@ -383,3 +383,16 @@ def test_missing_label_ignores_shorter_english_term_covered_by_longer_phrase():
         for flag in check_pair(pair, DEFAULT_SETTINGS, glossary=glossary)
         if flag.rule is TranslationRule.MISSING_LABEL
     ]
+
+
+def test_input_rule_rejects_image_path_escaping_images_root(tmp_path):
+    outside = tmp_path / "secret.jpg"
+    outside.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 16)
+    images_root = tmp_path / "images"
+    images_root.mkdir()
+    pair = make_pair(image_id="../secret.jpg", image_reference="../secret.jpg")
+
+    flags = check_pair(pair, DEFAULT_SETTINGS, images_root=images_root)
+
+    assert [flag.rule for flag in flags] == [TranslationRule.INPUT]
+    assert flags[0].details == ("missing image ../secret.jpg",)

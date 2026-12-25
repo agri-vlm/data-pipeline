@@ -132,22 +132,30 @@ def check_pair(
 
 
 def _check_input(pair: TranslatedPair, images_root: Path | None) -> tuple[str, ...]:
-    details = [
-        f"empty {name}"
-        for name in ("question_english", "answer_english", "question_vietnamese", "answer_vietnamese")
-        if not getattr(pair, name).strip()
-    ]
+    text_fields = (
+        ("question_english", pair.question_english),
+        ("answer_english", pair.answer_english),
+        ("question_vietnamese", pair.question_vietnamese),
+        ("answer_vietnamese", pair.answer_vietnamese),
+    )
+    details = [f"empty {name}" for name, value in text_fields if not value.strip()]
     if images_root is None:
         return tuple(details)
-    candidate = images_root / pair.image_reference
-    if not candidate.exists():
-        fallback = images_root / pair.image_id
-        candidate = fallback if fallback.exists() else candidate
-    if not candidate.exists():
+    candidate = _resolve_image_path(images_root, pair.image_reference, pair.image_id)
+    if candidate is None:
         details.append(f"missing image {pair.image_reference}")
     elif not _has_valid_image_header(candidate):
         details.append(f"unreadable image {pair.image_reference}")
     return tuple(details)
+
+
+def _resolve_image_path(images_root: Path, image_reference: str, image_id: str) -> Path | None:
+    root = images_root.resolve()
+    for relative_name in (image_reference, image_id):
+        candidate = (root / relative_name).resolve()
+        if candidate.is_relative_to(root) and candidate.is_file():
+            return candidate
+    return None
 
 
 def _has_valid_image_header(path: Path) -> bool:
@@ -180,29 +188,27 @@ def _missing_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -
 
 
 def _check_answer_type(pair: TranslatedPair) -> tuple[str, ...]:
-    english_norm = re.sub(r"[\s.!?,;:]+$", "", pair.answer_english.strip().casefold())
+    english_lower = pair.answer_english.strip().casefold()
+    english_norm = re.sub(r"[\s.!?,;:]+$", "", english_lower)
     vietnamese_stripped = pair.answer_vietnamese.strip()
     if not vietnamese_stripped:
         return ()
 
-    binary_match = re.match(r"^(yes|no)\b", english_norm)
-    is_binary_closed = binary_match is not None and (
-        english_norm in {"yes", "no"} or re.match(r"^(yes|no)[,;:—–-]", pair.answer_english.strip().casefold())
-    )
+    binary_match = re.match(r"^(yes|no)(?:$|[,;:—–-])", english_norm)
     is_numeric_closed = pair.answer_type == "closed" and bool(re.fullmatch(r"\d+(?:[.,]\d+)*", english_norm))
-
-    if not is_binary_closed and not is_numeric_closed:
+    if binary_match is None and not is_numeric_closed:
         return ()
     if vietnamese_stripped.endswith("?"):
         return ("answer became a question",)
-    if is_binary_closed and binary_match is not None:
-        answer_kind = binary_match.group(1)
-        first_clause = re.split(r"[,.;:!?—–-]", vietnamese_stripped, maxsplit=1)[0]
-        if answer_kind == "yes":
-            if not any(mentions_term(first_clause, marker) for marker in _AFFIRMATIVE_MARKERS):
-                return ("expected affirmative answer",)
-        elif not any(mentions_term(first_clause, marker) for marker in _NEGATIVE_MARKERS):
-            return ("expected negative answer",)
+    if binary_match is None:
+        return ()
+
+    first_clause = re.split(r"[,.;:!?—–-]", vietnamese_stripped, maxsplit=1)[0]
+    if binary_match.group(1) == "yes":
+        if not any(mentions_term(first_clause, marker) for marker in _AFFIRMATIVE_MARKERS):
+            return ("expected affirmative answer",)
+    elif not any(mentions_term(first_clause, marker) for marker in _NEGATIVE_MARKERS):
+        return ("expected negative answer",)
     return ()
 
 
@@ -215,16 +221,15 @@ def _check_answer_leak(
     disease = pair.labels.disease.strip()
     if not disease or mentions_term(pair.question_english, disease):
         return ()
-    candidates: list[str] = []
-    if glossary:
-        disease_key = " ".join(unicodedata.normalize("NFC", disease).casefold().split())
-        for source, target in glossary.items():
-            source_key = " ".join(unicodedata.normalize("NFC", source).casefold().split())
-            if source_key == disease_key:
-                candidates.append(target)
-                break
+    candidates = [
+        target for source, target in (glossary or {}).items() if _normalize_key(source) == _normalize_key(disease)
+    ]
     candidates.append(disease)
     return tuple(dict.fromkeys(term for term in candidates if mentions_term(pair.question_vietnamese, term)))
+
+
+def _normalize_key(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
 
 def _added_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -> tuple[str, ...]:

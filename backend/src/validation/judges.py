@@ -3,19 +3,18 @@
 import asyncio
 import json
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
+from pydantic_ai.run import AgentRunResult
 
 from src.translation.glossary import mentions_term
 from src.translation.schema import TranslatedPair
 from src.validation.rules import RuleFlag
-from src.validation.schema import JudgeVote, PersistedRuleFlag
-
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+from src.validation.schema import JudgeVote, PersistedRuleFlag, Text
 
 
 class JudgeOutput(BaseModel):
@@ -50,14 +49,13 @@ class JudgePanel:
     async def evaluate(
         self,
         pair: TranslatedPair,
-        *,
         glossary: Mapping[str, str] | None = None,
         warning_flags: Sequence[RuleFlag | PersistedRuleFlag] = (),
     ) -> list[JudgeVote]:
         """Collect one independent vote per role while preserving configured role order."""
         payload = json.dumps(self._build_payload(pair, glossary, warning_flags), ensure_ascii=False)
         results = await asyncio.gather(
-            *(self._run_judge(agent, payload) for _, agent in self._agents.values()),
+            *(agent.run(payload) for _, agent in self._agents.values()),
             return_exceptions=True,
         )
         return [
@@ -91,20 +89,16 @@ class JudgePanel:
         return payload
 
     @staticmethod
-    async def _run_judge(agent: Agent[None, JudgeOutput], payload: str) -> JudgeOutput:
-        result = await agent.run(payload)
-        return result.output
-
-    @staticmethod
-    def _to_vote(role: str, model_name: str, result: JudgeOutput | BaseException) -> JudgeVote:
-        if isinstance(result, JudgeOutput):
+    def _to_vote(role: str, model_name: str, result: AgentRunResult[JudgeOutput] | BaseException) -> JudgeVote:
+        if not isinstance(result, BaseException):
+            output = result.output
             return JudgeVote(
                 role=role,
                 model=model_name,
                 status="valid",
-                vote=result.vote,
-                reason=result.reason,
-                correction=result.correction,
+                vote=output.vote,
+                reason=output.reason,
+                correction=output.correction,
             )
         if isinstance(result, (UnexpectedModelBehavior, ValidationError)):
             return JudgeVote(role=role, model=model_name, status="invalid", error=str(result) or type(result).__name__)

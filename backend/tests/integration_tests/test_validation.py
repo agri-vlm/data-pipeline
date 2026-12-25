@@ -283,6 +283,13 @@ def test_validate_rejects_changed_translation_against_saved_verdict(validation_e
         assert client.post(URL, json={"run_id": "run1", "batch_id": "pilot"}).status_code == 409
 
 
+def test_validate_rejects_translation_artifact_with_mismatched_run_id(validation_env):
+    runs_dir, _, _, _, _, _, build_service = validation_env
+    _write_translation_run(runs_dir, [_make_pair("p1", run_id="other-run")], run_id="run1")
+    with _client_for(build_service()) as client:
+        assert client.post(URL, json={"run_id": "run1", "batch_id": "pilot"}).status_code == 409
+
+
 def test_validate_maps_errors_and_missing_inputs(validation_env):
     runs_dir, _, _, _, _, state, build_service = validation_env
 

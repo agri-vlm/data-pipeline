@@ -77,7 +77,7 @@ class ValidationService:
         """Validate selected pairs from a translated batch and resume any saved verdicts."""
         directory = self._runs / request.run_id
         translations_by_key, translation_policy_sha256 = await asyncio.to_thread(
-            self._load_translation_inputs, directory
+            self._load_translation_inputs, directory, request.run_id
         )
         selected_ids = self._select_pair_ids(request, translations_by_key)
         glossary = self._glossary.load()
@@ -117,7 +117,7 @@ class ValidationService:
         )
 
     @staticmethod
-    def _load_translation_inputs(directory: Path) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
+    def _load_translation_inputs(directory: Path, run_id: str) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
         policy_path = directory / "translation-policy.json"
         artifact_path = directory / "translations.jsonl"
         if not policy_path.is_file() or not artifact_path.is_file():
@@ -142,8 +142,8 @@ class ValidationService:
             except ValidationError as error:
                 raise ValidationConflict("Invalid translation artifact line") from error
             key = (pair.pair_id, pair.attempt)
-            if key in translations:
-                raise ValidationConflict("Duplicate translation entry in artifact")
+            if pair.run_id != run_id or key in translations:
+                raise ValidationConflict("Invalid or duplicate translation entry in artifact")
             translations[key] = pair
         return translations, policy_sha256
 
@@ -210,18 +210,15 @@ class ValidationService:
             "judge_prompt": self._settings.judge_prompt,
             "min_pass_votes": self._settings.min_pass_votes,
             "images_root": str(self._settings.images_root) if self._settings.images_root is not None else None,
-            "rules_sha256": hashlib.sha256(
-                json.dumps(
-                    {
-                        "english_words": sorted(self._rule_settings.english_words),
-                        "min_english_words": self._rule_settings.min_english_words,
-                        "diagnosis_question_types": sorted(self._rule_settings.diagnosis_question_types),
-                    },
-                    sort_keys=True,
-                ).encode()
-            ).hexdigest(),
+            "rules_sha256": _sha256_json(
+                {
+                    "english_words": sorted(self._rule_settings.english_words),
+                    "min_english_words": self._rule_settings.min_english_words,
+                    "diagnosis_question_types": sorted(self._rule_settings.diagnosis_question_types),
+                }
+            ),
             "glossary_version": self._glossary.version,
-            "glossary_sha256": hashlib.sha256(json.dumps(sorted(glossary.items())).encode()).hexdigest(),
+            "glossary_sha256": _sha256_json(sorted(glossary.items())),
         }
         path = directory / "validation-policy.json"
         if not path.exists():
@@ -327,7 +324,7 @@ def build_validation_service(
         role: {
             "model": judge_model.model_name,
             "provider": judge_model.system,
-            "settings_sha256": hashlib.sha256(json.dumps(judge_model.settings, sort_keys=True).encode()).hexdigest(),
+            "settings_sha256": _sha256_json(judge_model.settings),
         }
         for role, judge_model in judge_models.items()
     }
@@ -338,13 +335,6 @@ def build_validation_service(
             PersistedRuleFlag.from_rule_flag(flag)
             for flag in check_pair(pair, rule_settings, loaded_glossary, images_root=settings.images_root)
         ]
-
-    async def run_judges(
-        pair: TranslatedPair,
-        loaded_glossary: Mapping[str, str],
-        warning_flags: Sequence[PersistedRuleFlag],
-    ) -> list[JudgeVote]:
-        return await panel.evaluate(pair, glossary=loaded_glossary, warning_flags=warning_flags)
 
     repair_pair: RepairPair | None = None
     if translation_service is not None:
@@ -369,7 +359,11 @@ def build_validation_service(
         glossary=glossary,
         runs=runs,
         rule_checker=check_rules,
-        judge_runner=run_judges,
+        judge_runner=panel.evaluate,
         judge_models_metadata=judge_metadata,
         repair_pair=repair_pair,
     )
+
+
+def _sha256_json(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()

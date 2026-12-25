@@ -57,3 +57,20 @@ def test_invalid_pipeline_config_names_the_location(write_config, config_text, l
         load_pipeline_config(write_config(config_text))
 
     assert location in str(error.value)
+
+
+def test_pipeline_config_resolves_validation_images_root(write_config):
+    config_path = write_config(
+        """
+validation:
+  policy_version: val-1
+  judge_roles: [judge_a, judge_b]
+  judge_prompt: Judge.
+  images_root: ../images
+"""
+    )
+    config = load_pipeline_config(config_path)
+
+    assert config.validation is not None
+    assert config.validation.policy_version == "val-1"
+    assert config.validation.images_root == config_path.resolve().parent / "../images"

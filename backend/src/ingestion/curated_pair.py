@@ -21,6 +21,7 @@ class CuratedColumns(BaseModel):
     question_type: Text = "question_category"
     question_english: Text = "question"
     answer_english: Text = "answer"
+    answer_type: Text | None = None
     crop: Text = "crop"
     disease: Text = "disease"
     category: Text = "category"
@@ -43,6 +44,7 @@ class CuratedPair(BaseModel):
     question_type: Text
     question_english: Text
     answer_english: Text
+    answer_type: Literal["open", "closed"] | None = None
     labels: ImageLabels
 
 
@@ -52,6 +54,11 @@ def load_pairs(source: Path, pair_ids: list[str], columns: CuratedColumns) -> li
         table = connection.read_parquet(str(source))
         mapping = columns.model_dump()
         mapping["image_reference"] = columns.image_reference or columns.image_id
+        if columns.answer_type is None:
+            if "answer_type" in table.columns:
+                mapping["answer_type"] = "answer_type"
+            else:
+                mapping.pop("answer_type")
         if missing := set(mapping.values()) - set(table.columns):
             raise ValueError(f"Missing source columns: {sorted(missing)}")
         projection = [duckdb.ColumnExpression(name).alias(field) for field, name in mapping.items()]
@@ -63,6 +70,11 @@ def load_pairs(source: Path, pair_ids: list[str], columns: CuratedColumns) -> li
             record["labels"] = {name: record.pop(name) for name in ImageLabels.model_fields}
             if record["split"] == "val":
                 record["split"] = "validation"
+            if "answer_type" in record:
+                raw_type = record["answer_type"]
+                record["answer_type"] = (
+                    raw_type.strip().casefold() if isinstance(raw_type, str) and raw_type.strip() else None
+                )
             pair = CuratedPair.model_validate(record)
             if pair.pair_id in pairs:
                 raise ValueError(f"Duplicate English pair: {pair.pair_id}")

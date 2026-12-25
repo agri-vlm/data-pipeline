@@ -34,8 +34,12 @@ class World:
         self.invalid_translators: set[str] = set()
         self.calls_until_failure: int | None = None
 
-    def build_models(self) -> dict[str, FunctionModel]:
-        return {name: FunctionModel(self._answer_as(name), model_name=name) for name in MODEL_NAMES}
+    def build_models(self, config: PipelineConfig) -> dict[str, FunctionModel]:
+        # The model name is the configured one, so that equal models share cache keys as real ones do.
+        return {
+            candidate.name: FunctionModel(self._answer_as(candidate.name), model_name=candidate.model)
+            for candidate in config.calibration.list_candidates()
+        }
 
     def _answer_as(self, name: str):
         async def answer(messages: list, info: AgentInfo) -> ModelResponse:
@@ -150,7 +154,8 @@ class Workspace:
         )
 
     def run(self, command: str) -> str:
-        service = CalibrationService(self.config, self.world.build_models(), self.root / "calibration", "run1")
+        models = self.world.build_models(self.config)
+        service = CalibrationService(self.config, models, self.root / "calibration", "run1")
         return asyncio.run(getattr(service, command)())
 
     def grade(self, sheet: str, has_error=lambda row: "sai" in row["answer_vietnamese"]) -> None:
@@ -235,6 +240,8 @@ def test_full_path_locks_the_cheapest_candidate(workspace):
     assert "alpha_beta_delta_gamma" in report
     assert "costs more" in report
     assert "Reference gap: not measured" in report
+    assert "repeated models" not in report
+    assert not locked.validation.allow_same_model_as_translation
 
 
 def test_no_candidate_stops_and_leaves_held_out_unopened(workspace):
@@ -267,7 +274,9 @@ def test_second_candidate_cannot_open_held_out(workspace):
     workspace.complete("grid", "grid.csv")
     workspace.run("final")
     # New grades make every translation of the first candidate wrong, so the other translator wins.
-    workspace.grade("grid.csv", lambda row: row["question_vietnamese"].startswith("Câu") or "sai" in row["answer_vietnamese"])
+    workspace.grade(
+        "grid.csv", lambda row: row["question_vietnamese"].startswith("Câu") or "sai" in row["answer_vietnamese"]
+    )
     workspace.run("grid")
 
     with pytest.raises(CalibrationError, match="another candidate"):
@@ -322,7 +331,9 @@ def test_equal_baseline_judges_vote_independently(workspace):
 
     workspace.complete("grid", "grid.csv")
 
-    baseline_votes = Counter(payload for name, payload in workspace.world.paid if name == "luna" and "question_type" in payload)
+    baseline_votes = Counter(
+        payload for name, payload in workspace.world.paid if name == "luna" and "question_type" in payload
+    )
     assert set(baseline_votes.values()) == {3}
     assert [judge["judge"] for judge in workspace.read_state()["grid"]["judges"]] == [
         "beta",
@@ -341,7 +352,10 @@ def test_sheets_show_no_model_and_no_vote(workspace):
     for sheet in ("refine-round-1.csv", "grid.csv"):
         content = (workspace.run_directory / sheet).read_text(encoding="utf-8-sig")
         header = content.splitlines()[0]
-        assert header == "item_id,pair_id,question_english,answer_english,question_vietnamese,answer_vietnamese,has_error,note"
+        assert (
+            header
+            == "item_id,pair_id,question_english,answer_english,question_vietnamese,answer_vietnamese,has_error,note"
+        )
         assert not any(name in content for name in MODEL_NAMES)
 
 
@@ -357,14 +371,16 @@ def test_locked_file_is_plain_yaml(workspace):
 
 def test_command_builds_the_models_of_every_candidate_and_reports_a_refusal(workspace, monkeypatch, capsys):
     config_path = workspace.root / "pilot.yaml"
-    config_path.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True)), encoding="utf-8")
+    config_path.write_text(
+        yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True)), encoding="utf-8"
+    )
     monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
     monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
     built = {}
 
     def build_fakes(provider_configs, role_configs, providers):
         built.update(role_configs)
-        return workspace.world.build_models()
+        return workspace.world.build_models(workspace.config)
 
     monkeypatch.setattr(calibration_commands, "build_models", build_fakes)
     arguments = ["--config", str(config_path), "--run-id", "run1"]
@@ -381,9 +397,46 @@ def test_held_out_groups_of_an_earlier_run_are_not_held_out_again(workspace):
     workspace.complete("refine", "refine-round-1.csv")
     workspace.complete("grid", "grid.csv")
     workspace.run("final")
-    service = CalibrationService(workspace.config, workspace.world.build_models(), workspace.root / "calibration", "run2")
+    service = CalibrationService(
+        workspace.config, workspace.world.build_models(workspace.config), workspace.root / "calibration", "run2"
+    )
 
     asyncio.run(service.refine())
 
     state = json.loads((workspace.root / "calibration" / "run2" / "state.json").read_text(encoding="utf-8"))
     assert not set(state["division"]["held_out"]) & set(workspace.read_state()["division"]["held_out"])
+
+
+def test_two_models_can_fill_every_role_when_the_config_allows_it(workspace):
+    def candidate(name: str, model: str) -> dict:
+        return {"name": name, "model": f"openai:{model}", "input_price": 1.0, "output_price": 1.0}
+
+    # One model translates and also judges. Three equal candidates use the other model.
+    judges = [candidate("alpha", "alpha")] + [candidate(name, "beta") for name in ("beta", "gamma", "delta")]
+    calibration = workspace.config.calibration.model_dump(mode="json") | {
+        "allow_same_model": True,
+        "translators": [candidate("alpha", "alpha")],
+        "judges": judges,
+        "refinement_models": {"translator": candidate("sage", "alpha"), "judges": judges[1:]},
+    }
+    workspace.config = PipelineConfig.model_validate(
+        workspace.config.model_dump(mode="json") | {"calibration": calibration}
+    )
+    workspace.complete("refine", "refine-round-1.csv")
+    workspace.world.paid.clear()
+
+    workspace.complete("grid", "grid.csv")
+
+    # Each of the three equal candidates votes once on each translation, however many combinations seat it.
+    votes = Counter(
+        payload
+        for name, payload in workspace.world.paid
+        if name in ("beta", "gamma", "delta") and "question_type" in payload
+    )
+    assert set(votes.values()) == {3}
+    workspace.complete("final", "final.csv")
+    locked = load_pipeline_config(workspace.run_directory / "locked.yaml")
+    translator = locked.models["translation"].model
+    repeats = translator in {locked.models[role].model for role in locked.validation.judge_roles}
+    assert locked.validation.allow_same_model_as_translation == repeats
+    assert "repeated models" in workspace.read_report().split("## Sample")[0]

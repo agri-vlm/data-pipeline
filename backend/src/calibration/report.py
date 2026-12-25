@@ -4,9 +4,15 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 
-def render_report(run_id: str, state: Mapping[str, Any]) -> str:
+def render_report(run_id: str, state: Mapping[str, Any], repeated_models: bool) -> str:
     """Render every finished step, and the reason when the last command stopped."""
     lines = [f"# Calibration report: {run_id}", ""]
+    if repeated_models:
+        lines += [
+            "**This run repeated models: one model filled several roles. "
+            "Its result is not evidence for a choice of models.**",
+            "",
+        ]
     if state.get("stopped"):
         lines += [f"**Stopped:** {state['stopped']}", ""]
     division = state["division"]

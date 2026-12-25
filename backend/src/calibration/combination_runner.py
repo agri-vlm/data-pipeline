@@ -60,6 +60,7 @@ class CombinationRunner:
         validation: ValidationSettings,
         rules: TranslationRuleSettings,
         glossary: GlossarySettings,
+        judge_ranks: Mapping[str, int],
     ) -> None:
         self._models = models
         self._store = store
@@ -67,21 +68,23 @@ class CombinationRunner:
         self._validation = validation
         self._rules = rules
         self._glossary = glossary
+        self._judge_ranks = judge_ranks
 
-    @staticmethod
-    def seat_judges(judges: Sequence[CandidateModel]) -> list[Judge]:
-        """Give each judge a role and, when an equal judge is seated before it, its own replicate."""
+    def seat_judges(self, judges: Sequence[CandidateModel]) -> list[Judge]:
+        """Give each judge a role and a replicate that no other judge of the combination has."""
         seats: list[Judge] = []
         for role, candidate in zip(JUDGE_ROLES, judges, strict=True):
-            equal = sum(
-                (seat.candidate.model, seat.candidate.settings) == (candidate.model, candidate.settings)
-                for seat in seats
-            )
-            # The first seat has no replicate, so that all combinations share the votes of one model.
-            replicate = str(equal + 1) if equal else ""
-            label = f"{candidate.name}#{replicate}" if replicate else candidate.name
-            seats.append(Judge(role, label, replicate, candidate))
+            earlier = sum(seat.candidate.name == candidate.name for seat in seats)
+            label = f"{candidate.name}#{earlier + 1}" if earlier else candidate.name
+            seats.append(Judge(role, label, self._build_replicate(candidate, earlier), candidate))
         return seats
+
+    def _build_replicate(self, candidate: CandidateModel, earlier: int) -> str:
+        # The first judge of a model has no replicate, so that all combinations share its votes.
+        rank = self._judge_ranks[candidate.name]
+        if rank:
+            return f"{rank}.{earlier + 1}"
+        return str(earlier + 1) if earlier else ""
 
     async def run(
         self, combination: Combination, min_pass_votes: int, pair_ids: Sequence[str], directory: Path, run_id: str
@@ -100,8 +103,9 @@ class CombinationRunner:
             update={
                 "judge_roles": JUDGE_ROLES,
                 "min_pass_votes": min_pass_votes,
-                # Only the baseline can repeat the translator, and the schema decides that.
-                "allow_same_model_as_translation": True,
+                "allow_same_model_as_translation": any(
+                    judge.model == combination.translator.model for judge in combination.judges
+                ),
             }
         )
         validation = build_validation_service(

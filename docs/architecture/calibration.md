@@ -67,6 +67,7 @@ The files of a run are in `<PIPELINE_DATA_DIR>/calibration/<run_id>/`:
 - A later run does not put a held-out group of an earlier run into its own held-out set.
 - A provider error stops the command. Run it again. Invalid translator output rejects the combination.
 - The baseline needs all three votes. Equal judges vote independently.
+- `allow_same_model: true` lets one model fill several roles. The three judges stay different candidates. Use it only for a smoke test: the report says that the result is not evidence for a choice of models.
 - The `grid` plants errors in one correct translation of each pair and reports the recall of each judge for each kind.
 - A rate with no data passes only a threshold that asks for nothing. For example, a recall with no errors passes only a floor of 0.
 - The held-out test applies the recall floor, the missed error ceiling, and the two margins against the baseline. The margins use a paired bootstrap by leaf group with one-sided 95% bounds.

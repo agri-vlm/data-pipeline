@@ -172,6 +172,7 @@ class CalibrationService:
                     self._config.validation,
                     self._config.translation_rules,
                     self._config.glossary,
+                    self._settings.rank_judges(),
                 )
                 state["stopped"] = None
                 try:
@@ -238,7 +239,9 @@ class CalibrationService:
 
     def _save(self, state: dict[str, Any]) -> None:
         self._directory.write_state(state)
-        (self._directory.path / "report.md").write_text(render_report(self._run_id, state), encoding="utf-8")
+        (self._directory.path / "report.md").write_text(
+            render_report(self._run_id, state, self._settings.has_repeated_models()), encoding="utf-8"
+        )
 
     def _find_or_start_round(self, state: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """Return the round of the current prompts, or take a new sample for one."""

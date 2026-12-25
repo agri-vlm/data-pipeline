@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from src.calibration.combination_runner import CombinationRunner
+from src.calibration.combination_runner import JUDGE_ROLES
 from src.calibration.schema import Combination
 from src.inference.model_factory import RoleModelConfig
 
@@ -23,8 +23,8 @@ def write_locked_config(
 
     Paths are relative to the folder of `path`, so that the file names no home directory.
     """
-    seats = CombinationRunner.seat_judges(candidate.judges)
-    models = {"translation": candidate.translator, **{seat.role: seat.candidate for seat in seats}}
+    judges = dict(zip(JUDGE_ROLES, candidate.judges, strict=True))
+    models = {"translation": candidate.translator, **judges}
     directory = path.parent.resolve()
 
     def relate(target: Path) -> Path:
@@ -42,9 +42,11 @@ def write_locked_config(
             "validation": config.validation.model_copy(
                 update={
                     "policy_version": policy_version,
-                    "judge_roles": tuple(seat.role for seat in seats),
+                    "judge_roles": JUDGE_ROLES,
                     "min_pass_votes": min_pass_votes,
-                    "allow_same_model_as_translation": False,
+                    "allow_same_model_as_translation": any(
+                        judge.model == candidate.translator.model for judge in candidate.judges
+                    ),
                     "images_root": None
                     if config.validation.images_root is None
                     else relate(config.validation.images_root),

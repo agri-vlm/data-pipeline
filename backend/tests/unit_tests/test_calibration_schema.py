@@ -124,3 +124,26 @@ def test_one_name_cannot_define_two_candidates_across_sections():
 
     with pytest.raises(ValueError, match="alpha has two different definitions"):
         CalibrationSettings.model_validate(calibration_config(baseline=baseline))
+
+
+def test_allow_same_model_keeps_every_set_of_three_judge_candidates():
+    judges = [candidate("beta", "openai:one"), candidate("gamma", "openai:one"), candidate("delta", "openai:two")]
+    refinement = {"translator": judges[0], "judges": judges}
+
+    settings = CalibrationSettings.model_validate(
+        calibration_config(
+            translators=[candidate("alpha", "openai:one")],
+            judges=judges,
+            refinement_models=refinement,
+            allow_same_model=True,
+        )
+    )
+
+    assert [combination.name for combination in settings.list_combinations()] == ["alpha_beta_delta_gamma"]
+
+
+def test_repeated_models_give_no_combination_by_default():
+    judges = [candidate("one", "openai:one"), candidate("two", "openai:one"), candidate("three", "openai:two")]
+
+    with pytest.raises(ValueError, match="no combination"):
+        CalibrationSettings.model_validate(calibration_config(judges=judges))

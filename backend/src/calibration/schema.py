@@ -1,5 +1,6 @@
 """Settings of the calibration module: candidate models, sample plan, thresholds and their combinations."""
 
+from collections import Counter
 from itertools import combinations
 from typing import Annotated, Any, Literal
 
@@ -66,6 +67,8 @@ class CalibrationSettings(BaseModel):
     baseline: Combination
     refinement_models: Combination
     refinement_sample_size: int = Field(ge=1)
+    # For a smoke test with too few models. Its result is no evidence for a choice of models.
+    allow_same_model: bool = False
     thresholds: CalibrationThresholds
 
     @model_validator(mode="after")
@@ -79,21 +82,46 @@ class CalibrationSettings(BaseModel):
         for candidate in self._collect_candidates():
             if known.setdefault(candidate.name, candidate) != candidate:
                 raise ValueError(f"Candidate name {candidate.name} has two different definitions")
-        refinement = (self.refinement_models.translator, *self.refinement_models.judges)
-        if len({candidate.model for candidate in refinement}) != len(refinement):
+        if not self.allow_same_model and self._repeats_model(self.refinement_models):
             raise ValueError("refinement_models needs four different models")
         if not self.list_combinations():
-            raise ValueError("The candidates give no combination of one translator and three other judge models")
+            raise ValueError("The candidates give no combination of one translator and three judges")
         return self
 
     def list_combinations(self) -> list[Combination]:
-        """Every translator with every set of three judges, where all four use different models."""
-        return [
+        """Every translator with every set of three judge candidates.
+
+        All four use different models, unless `allow_same_model` is set.
+        """
+        every = [
             Combination(translator=translator, judges=judges)
             for translator in self.translators
             for judges in combinations(self.judges, 3)
-            if len({candidate.model for candidate in (translator, *judges)}) == 4
         ]
+        return every if self.allow_same_model else [each for each in every if not self._repeats_model(each)]
+
+    def has_repeated_models(self) -> bool:
+        """Whether a combination or the refinement models use one model more than once. The baseline may."""
+        return any(map(self._repeats_model, (*self.list_combinations(), self.refinement_models)))
+
+    def rank_judges(self) -> dict[str, int]:
+        """Number the judge candidates of each model, in config order.
+
+        Judges with different ranks vote on their own, and a rank does not depend on the combination.
+        """
+        judges = (*self.judges, *self.baseline.judges, *self.refinement_models.judges)
+        ranks: dict[str, int] = {}
+        seen: Counter[str] = Counter()
+        for candidate in judges:
+            if candidate.name not in ranks:
+                ranks[candidate.name] = seen[candidate.model]
+                seen[candidate.model] += 1
+        return ranks
+
+    @staticmethod
+    def _repeats_model(combination: Combination) -> bool:
+        candidates = (combination.translator, *combination.judges)
+        return len({candidate.model for candidate in candidates}) != len(candidates)
 
     def list_candidates(self) -> list[CandidateModel]:
         """Every candidate of every section, once for each name."""

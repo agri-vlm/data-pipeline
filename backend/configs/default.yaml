@@ -269,6 +269,8 @@ translation_rules:
 #     translator: *luna
 #     judges: [*sol, *terra, *fourth]
 #   refinement_sample_size: 50
+#   # true lets one model fill several roles, for a smoke test only: the result chooses no model.
+#   allow_same_model: false
 #   thresholds:
 #     agreement_floor: 0.85
 #     recall_floor: 0.9

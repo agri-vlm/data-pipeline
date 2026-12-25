@@ -244,16 +244,10 @@ class ValidationService:
         if existing := saved.get(key):
             return existing
 
-        rule_flags = [
-            PersistedRuleFlag.from_rule_flag(flag) if not isinstance(flag, PersistedRuleFlag) else flag
-            for flag in self._rule_checker(pair, glossary)
-        ]
-        has_blocking = any(flag.severity == "blocking" for flag in rule_flags)
-        if has_blocking:
-            judges_skipped = True
-            judge_votes: list[JudgeVote] = []
-        else:
-            judges_skipped = False
+        rule_flags = list(self._rule_checker(pair, glossary))
+        judges_skipped = any(flag.severity == "blocking" for flag in rule_flags)
+        judge_votes: list[JudgeVote] = []
+        if not judges_skipped:
             warning_flags = [flag for flag in rule_flags if flag.severity == "warning"]
             judge_votes = list(await self._judge_runner(pair, glossary, warning_flags))
 

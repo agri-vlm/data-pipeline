@@ -188,8 +188,7 @@ def _missing_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -
 
 
 def _check_answer_type(pair: TranslatedPair) -> tuple[str, ...]:
-    english_lower = pair.answer_english.strip().casefold()
-    english_norm = re.sub(r"[\s.!?,;:]+$", "", english_lower)
+    english_norm = re.sub(r"[\s.!?,;:]+$", "", pair.answer_english.strip().casefold())
     vietnamese_stripped = pair.answer_vietnamese.strip()
     if not vietnamese_stripped:
         return ()

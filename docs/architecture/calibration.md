@@ -9,7 +9,7 @@ Calibration refines the prompts, selects one combination of models, tests it on 
 | Output | Locked configuration with a `policy_version`, and the Calibration Report |
 | Used by | [Translation](translation.md), [validation](validation.md), and the [batch gate](batch-gate.md) |
 | Code | `backend/src/calibration/` |
-| Status | Commands implemented and tested with fake models. Not yet run with real models. Some checks are [not measured](#not-measured-yet). |
+| Status | Commands implemented. A smoke test with one real model in every role finished all steps. No configuration is locked for real use. Some checks are [not measured](#not-measured-yet). |
 
 ## Before the first trial
 

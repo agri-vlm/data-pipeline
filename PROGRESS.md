@@ -1,5 +1,13 @@
 # Progress
 
+### 2026-12-25 10:58 UTC+07:00 — Translation and repair
+
+| Commit | Change |
+|---|---|
+| `d5c7482` feat(generation): translate selected pairs and resume saved attempts | Check glossary coverage before inference and retain the first translation when validation requests a repair |
+
+Check: 156 backend tests and all pre-commit hooks passed. Local Parquet preflight passed. A test model exercised translation, resume and one repair. Live translation quality remains unverified.
+
 ### 2026-12-23 18:30 UTC+07:00 — OpenAI provider
 
 | Commit | Change |

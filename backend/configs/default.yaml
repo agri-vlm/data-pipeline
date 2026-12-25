@@ -200,3 +200,17 @@ translation_rules:
     - stress
     - white
     - yellow
+
+# Activate judge roles under `models` above before enabling validation.
+# validation:
+#   policy_version: val-draft-1
+#   judge_roles:
+#     - judge_a
+#     - judge_b
+#     - judge_c
+#   min_pass_votes: null
+#   allow_same_model_as_translation: false
+#   images_root: ../data/images
+#   judge_prompt: >-
+#     Judge whether the Vietnamese translation matches the English source accurately.
+#     Return pass or fail, a concise reason, and a concrete correction when failing.

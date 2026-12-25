@@ -227,3 +227,40 @@ translation_rules:
 #     Return vote="pass" with a concise reason and correction=null when acceptable.
 #     Return vote="fail" with a concise reason and a concrete Vietnamese correction
 #     when a clear fix exists, or correction=null when human review is needed.
+
+# Offline calibration. The values below are examples, not decisions: set every candidate, price and threshold first.
+# calibration:
+#   translators:
+#     - &luna
+#       name: luna
+#       model: openai:gpt-6-luna
+#       settings:
+#         thinking: low
+#       input_price: 0.0  # USD per million tokens
+#       output_price: 0.0
+#   judges:
+#     - *luna
+#     - name: sol
+#       model: openai:gpt-6-sol
+#       input_price: 0.0
+#       output_price: 0.0
+#     - name: terra
+#       model: openai:gpt-6.1-terra
+#       input_price: 0.0
+#       output_price: 0.0
+#     - name: fourth
+#       model: openai:your-fourth-model
+#       input_price: 0.0
+#       output_price: 0.0
+#   held_out_share: 0.2
+#   fold_count: 5
+#   seed: 0
+#   bootstrap_resamples: 1000
+#   min_pass_votes_options: [2, 3]
+#   thresholds:
+#     agreement_floor: 0.85
+#     recall_floor: 0.9
+#     missed_error_ceiling: 0.02
+#     human_share_ceiling: 0.2
+#     recall_margin: 0.02
+#     missed_error_margin: 0.01

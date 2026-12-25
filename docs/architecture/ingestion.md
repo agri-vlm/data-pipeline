@@ -2,16 +2,57 @@
 
 This page specifies how images enter the pipeline, how they are deduplicated and grouped by leaf, how Phase 1 curates the English release, and how splits are assigned and protected. [ADR 0001](../adr/0001-data-ingestion-groups-and-split-ledger.md) records why grouping and the split ledger work this way; update this page when details change, and update the ADR only when the decision itself changes.
 
+## Sources
+
+Each source is one YAML file, read by the same code; there is no per-source adapter. A source is one of three kinds:
+
+| Kind | Input |
+|---|---|
+| Published dataset | One Parquet QA table for each split, and large image zips |
+| Field photos | A CSV file and an image folder; it may have no QA yet |
+| Extra QA | A QA table for images already in Bronze, and no images |
+
+| YAML key | Meaning |
+|---|---|
+| `name`, `revision` | Identify the snapshot. Letters, digits, `.`, `_` and `-`, starting with a letter or digit |
+| `license` | Licence and rights basis of the source |
+| `root` | Folder that holds the files |
+| `tables` | Comma-separated CSV (UTF-8) or Parquet files, each with a `path` under `root` and an optional `source_split` |
+| `images` | Patterns under `root` that match zip files or images |
+| `image_source` | `<name>/<revision>` of the snapshot that holds the images; give this or `images` |
+| `columns` | Record field to column name in the files |
+| `required_values` | Record fields that must not be blank |
+| `train_only` | The source may only enter `train` |
+
+- A source's quirks (such as a `leaf_id` column) belong in its YAML file.
+- Per-source notes (dataset names and raw counts) stay outside this public repository under `docs/private/`.
+
+## Bronze layout
+
+```
+data/bronze/images/<first 2 hash characters>/<sha256>
+data/bronze/sources/<name>/<revision>/{records.parquet,images.parquet,manifest.json}
+```
+
+Bronze keeps source values as raw strings, including empty rows and duplicate or corrupt images. An unreadable zip file stops the run. Labels are resolved later in Silver, not at ingest. A revision cannot change: changed tables, images or definition need a new revision.
+
+The next stage relies on these rules:
+
+- An image is identified by its snapshot plus `image_id`, which is its file name.
+- `train_only` is recorded here and enforced by curation after the split.
+- Extra QA takes `crop`, `disease`, `group_key`, `captured_at` and `source_split` from the image's own snapshot.
+- Labels must be collected before rows without a question are dropped.
+
 ## Image record
 
-Every source adapter maps its input rows to one shared image record:
+Silver maps Bronze rows to one shared image record:
 
 | Field | Meaning |
 |---|---|
-| `image_id` | Assigned by the pipeline from source and source reference |
+| `image_id` | File name of the image; unique within its source snapshot |
 | `source`, `source_ref` | Source name and the image's ID in that source |
 | `content_hash` | Hash of the image bytes |
-| `license` | Licence and rights basis of the image; see [Adapters](#adapters) |
+| `license` | Licence and rights basis of the image; see [Sources](#sources) |
 | `labels` | Canonical crop and disease labels, mapped through the versioned glossary |
 | `group_key` | Best grouping key the source offers (such as a leaf ID), or `None` |
 | `group_method` | How `group_key` was derived: `metadata`, `filename`, `content`, or `none` |
@@ -20,12 +61,9 @@ Every source adapter maps its input rows to one shared image record:
 | `capture_setting` | `lab`, `field`, or `unknown`; controls eligibility for a field test slice and is reported in the dataset card |
 | `acquisition` | How the photo was collected (such as web or field survey); optional |
 
-## Adapters
+## Labels
 
-- Only an adapter knows a source's quirks (such as a `leaf_id` column or capture-order filenames). Everything downstream reads `group_key` and `group_method` only.
-- Each source's config entry states its licence and rights basis. The adapter copies that into `license` and overrides it only when a source licenses images individually.
-- Per-source notes (dataset names and raw counts) stay outside this public repository under `docs/private/`.
-- Labels are resolved at ingest, before QA generation. `unknown` labels are ignored when checking for conflicts; unresolved label conflicts go to review and block generation until resolved.
+Labels are resolved in Silver, before QA generation. `unknown` labels are ignored when checking for conflicts; unresolved label conflicts go to review and block generation until resolved.
 
 ## Linking
 
@@ -142,6 +180,6 @@ Data layers are Parquet files queried with DuckDB. The split ledger and review q
 - **Residual leakage ceiling:** acceptable upper bound on audit-estimated leakage for general multi-source releases (Phase 1 uses `≤ 1%`).
 - **Same-split mid-band pairs:** what to do with `40–159` XFeat matches when both images already sit in the same split.
 - **Test augmentation:** whether augmenting test images is forbidden.
-- **Content hash algorithm:** Phase 1 uses MD5 + pixel hash for exact dedup; confirm whether multi-source Bronze `content_hash` standardizes on SHA-256.
+- **Content hash algorithm (resolved):** Bronze `content_hash` is SHA-256; MD5 and pixel hash stay in exact dedup.
 - **Byte-identical conflicts:** which record wins when two sources hold identical bytes with different licences or labels.
 - **Cloud transfer:** whether dataset images or text may be sent to cloud storage (such as R2) or hosted VLM APIs.

@@ -58,6 +58,48 @@ PYTHON
 
 The export refuses to run when either file is already there, so filled-in translations are never overwritten. Use a new directory for each export.
 
+## Ingest a source
+
+A YAML file declares each [source](../architecture/ingestion.md#sources). Keep it in the git-ignored `data/sources/`. This one, `data/sources/field_photos.yaml`, reads a CSV file of field photos and its image folder:
+
+```yaml
+name: field_photos
+revision: "2026-01-15"  # quoted, or YAML reads it as a date
+license: CC-BY-4.0
+root: data/sources/field_photos
+tables:
+  - path: photos.csv
+images:
+  - images/*
+columns:
+  image_id: file
+  crop: crop
+  disease: disease
+  group_key: leaf_id
+  captured_at: captured_at
+required_values: [image_id, crop, disease, group_key, captured_at]
+```
+
+Ingest it into `data/bronze/`; the command prints the manifest path:
+
+```bash
+uv run python - data/sources/field_photos.yaml <<'PYTHON'
+import sys
+from pathlib import Path
+
+from src.app_config import app_config
+from src.ingestion.bronze_store import BronzeStore
+from src.ingestion.source_definition import load_source_definition
+from src.ingestion.service import IngestionService
+
+definition = load_source_definition(Path(sys.argv[1]))
+service = IngestionService(BronzeStore(app_config.pipeline.data_dir / "bronze"))
+print(service.ingest(definition))
+PYTHON
+```
+
+Rerunning the same revision returns the stored manifest. Changed inputs need a new revision.
+
 ## Frontend
 
 `frontend/` is the review console in plain HTML, CSS and JavaScript, with no build step. It holds no sample data: the lists stay empty, and buttons that need a missing endpoint are disabled. The only call it makes is `GET /health` on `http://127.0.0.1:8000`, to show whether the API answers; the other endpoints it shows are proposals. The command below serves it at `http://localhost:5173` with Python, so there is nothing to install. From the repository root:

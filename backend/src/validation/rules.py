@@ -164,7 +164,18 @@ def _has_valid_image_header(path: Path) -> bool:
 
 
 def _missing_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -> tuple[str, ...]:
-    expected = dict.fromkeys(target for source, target in glossary.items() if mentions_term(english, source))
+    """Ignore shorter source matches covered by a longer glossary phrase in the English text."""
+    matched_spans = [
+        (start, end, target) for source, target in glossary.items() for start, end in term_spans(english, source)
+    ]
+    expected: dict[str, None] = {}
+    for start, end, target in matched_spans:
+        is_covered = any(
+            other_start <= start and end <= other_end and (other_start, other_end) != (start, end)
+            for other_start, other_end, _ in matched_spans
+        )
+        if not is_covered:
+            expected[target] = None
     return tuple(target for target in expected if not mentions_term(vietnamese, target))
 
 

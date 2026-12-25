@@ -62,10 +62,11 @@ class PersistedRuleFlag(BaseModel):
     field: RuleField = "pair"
 
     @classmethod
-    def from_rule_flag(cls, flag: Any, field: RuleField = "pair") -> "PersistedRuleFlag":
+    def from_rule_flag(cls, flag: Any, field: RuleField | None = None) -> "PersistedRuleFlag":
         """Convert a RuleFlag dataclass or mapping into a validated PersistedRuleFlag."""
         data = asdict(flag) if is_dataclass(flag) and not isinstance(flag, type) else dict(flag)
-        data.setdefault("field", field)
+        if field is not None:
+            data["field"] = field
         return cls.model_validate(data)
 
 

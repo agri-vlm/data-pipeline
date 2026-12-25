@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, field_validator
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
@@ -13,6 +13,7 @@ from pydantic_ai.models import Model
 from src.translation.glossary import mentions_term
 from src.translation.schema import TranslatedPair
 from src.validation.rules import RuleFlag
+from src.validation.schema import JudgeVote, PersistedRuleFlag
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -26,19 +27,13 @@ class JudgeOutput(BaseModel):
     reason: Text
     correction: Text | None = None
 
-
-class JudgeVote(BaseModel):
-    """One judge's recorded outcome, keeping failures isolated per role."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    role: Text
-    model: Text
-    status: Literal["valid", "invalid", "error"]
-    vote: Literal["pass", "fail"] | None = None
-    reason: Text | None = None
-    correction: Text | None = None
-    error: Text | None = None
+    @field_validator("correction", mode="before")
+    @classmethod
+    def _normalize_blank_correction(cls, value: object) -> object:
+        # OpenAI structured outputs often emit "" instead of null for optional string fields.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class JudgePanel:
@@ -57,7 +52,7 @@ class JudgePanel:
         pair: TranslatedPair,
         *,
         glossary: Mapping[str, str] | None = None,
-        warning_flags: Sequence[RuleFlag] = (),
+        warning_flags: Sequence[RuleFlag | PersistedRuleFlag] = (),
     ) -> list[JudgeVote]:
         """Collect one independent vote per role while preserving configured role order."""
         payload = json.dumps(self._build_payload(pair, glossary, warning_flags), ensure_ascii=False)
@@ -72,7 +67,9 @@ class JudgePanel:
 
     @staticmethod
     def _build_payload(
-        pair: TranslatedPair, glossary: Mapping[str, str] | None, warning_flags: Sequence[RuleFlag]
+        pair: TranslatedPair,
+        glossary: Mapping[str, str] | None,
+        warning_flags: Sequence[RuleFlag | PersistedRuleFlag],
     ) -> dict[str, object]:
         payload: dict[str, object] = {
             "question_english": pair.question_english,
@@ -88,7 +85,7 @@ class JudgePanel:
                     payload[f"{field}_glossary"] = matches
         if warning_flags:
             payload["warnings"] = [
-                {"rule": flag.rule.value, "field": flag.field.value, "details": list(flag.details)}
+                {"rule": str(flag.rule), "field": str(flag.field), "details": list(flag.details)}
                 for flag in warning_flags
             ]
         return payload

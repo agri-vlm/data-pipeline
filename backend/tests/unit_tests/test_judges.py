@@ -78,9 +78,7 @@ def test_judges_run_in_parallel_receive_identical_payloads_and_keep_role_order()
     votes = asyncio.run(panel.evaluate(make_pair(), glossary=glossary, warning_flags=warnings))
 
     assert [vote.role for vote in votes] == ["judge_a", "judge_b", "judge_c"]
-    assert votes[0] == JudgeVote(
-        role="judge_a", model="model-judge_a", status="valid", vote="pass", reason="Accurate."
-    )
+    assert votes[0] == JudgeVote(role="judge_a", model="model-judge_a", status="valid", vote="pass", reason="Accurate.")
     assert votes[1] == JudgeVote(
         role="judge_b",
         model="model-judge_b",
@@ -89,9 +87,7 @@ def test_judges_run_in_parallel_receive_identical_payloads_and_keep_role_order()
         reason="Awkward wording.",
         correction="Lá chè này bị bệnh gì?",
     )
-    assert votes[2] == JudgeVote(
-        role="judge_c", model="model-judge_c", status="valid", vote="pass", reason="Clear."
-    )
+    assert votes[2] == JudgeVote(role="judge_c", model="model-judge_c", status="valid", vote="pass", reason="Clear.")
     expected_payload = {
         "question_english": "What disease affects this tea leaf?",
         "answer_english": "Powdery mildew.",
@@ -155,3 +151,19 @@ def test_invalid_and_error_judges_do_not_drop_other_votes():
     assert votes[3].role == "other_error"
     assert votes[3].model == "reset-judge"
     assert "Socket reset" in (votes[3].error or "")
+
+
+def test_blank_correction_normalizes_to_none_and_persisted_warning_flags_serialize():
+    from src.validation.schema import PersistedRuleFlag
+
+    seen: list[dict[str, object]] = []
+    panel = JudgePanel(
+        {"judge_a": _reply({"vote": "pass", "reason": "Accurate.", "correction": "   "}, seen=seen)},
+        "Judge.",
+    )
+    warnings = [PersistedRuleFlag(rule="added_label", details=("bầu",), severity="warning", field="answer")]
+
+    votes = asyncio.run(panel.evaluate(make_pair(), warning_flags=warnings))
+
+    assert votes == [JudgeVote(role="judge_a", model="fake-judge", status="valid", vote="pass", reason="Accurate.")]
+    assert seen[0]["warnings"] == [{"rule": "added_label", "field": "answer", "details": ["bầu"]}]

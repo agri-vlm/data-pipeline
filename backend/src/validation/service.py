@@ -7,22 +7,21 @@ import json
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal, Protocol, TextIO
+from typing import Any, Protocol, TextIO
 
-from pydantic import BaseModel, ConfigDict, ValidationError
-from pydantic_ai import Agent
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
+from pydantic import ValidationError
 from pydantic_ai.models import Model
 
 from src.translation.glossary import GlossarySettings
-from src.translation.schema import TranslatedPair
+from src.translation.schema import TranslatedPair, TranslationRequest
+from src.translation.service import RunConflict, TranslationService
 from src.validation.decision import decide
-from src.validation.rules import TranslationRuleSettings, check_translation
+from src.validation.judges import JudgePanel
+from src.validation.rules import TranslationRuleSettings, check_pair
 from src.validation.schema import (
     JudgeVote,
     PairVerdict,
     PersistedRuleFlag,
-    Text,
     ValidationRequest,
     ValidationSettings,
     ValidationSummary,
@@ -49,14 +48,6 @@ class JudgeRunner(Protocol):
 
 
 RepairPair = Callable[[str, str, str, str], Awaitable[TranslatedPair]]
-
-
-class _JudgeOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    vote: Literal["pass", "fail"]
-    reason: Text
-    correction: Text | None = None
 
 
 class ValidationService:
@@ -218,8 +209,16 @@ class ValidationService:
             "judge_models_metadata": self._judge_models_metadata,
             "judge_prompt": self._settings.judge_prompt,
             "min_pass_votes": self._settings.min_pass_votes,
+            "images_root": str(self._settings.images_root) if self._settings.images_root is not None else None,
             "rules_sha256": hashlib.sha256(
-                json.dumps({"english_words": sorted(self._rule_settings.english_words)}, sort_keys=True).encode()
+                json.dumps(
+                    {
+                        "english_words": sorted(self._rule_settings.english_words),
+                        "min_english_words": self._rule_settings.min_english_words,
+                        "diagnosis_question_types": sorted(self._rule_settings.diagnosis_question_types),
+                    },
+                    sort_keys=True,
+                ).encode()
             ).hexdigest(),
             "glossary_version": self._glossary.version,
             "glossary_sha256": hashlib.sha256(json.dumps(sorted(glossary.items())).encode()).hexdigest(),
@@ -304,66 +303,73 @@ class ValidationService:
         return repaired
 
 
-def build_default_rule_checker(rule_settings: TranslationRuleSettings) -> RuleChecker:
-    """Adapt `check_translation` for both question and answer fields until Track 1 lands."""
+def build_validation_service(
+    settings: ValidationSettings,
+    rule_settings: TranslationRuleSettings,
+    glossary: GlossarySettings,
+    models: Mapping[str, Model],
+    runs: Path,
+    *,
+    translation_service: TranslationService | None = None,
+) -> ValidationService | None:
+    """Build a wired ValidationService when all configured judge roles exist in `models`."""
+    judge_models = {role: models[role] for role in settings.judge_roles if role in models}
+    if len(judge_models) != len(settings.judge_roles):
+        return None
+    translation_model = models.get("translation")
+    if not settings.allow_same_model_as_translation and translation_model is not None:
+        translation_key = (translation_model.system, translation_model.model_name)
+        for role, judge_model in judge_models.items():
+            if (judge_model.system, judge_model.model_name) == translation_key:
+                raise ValueError(f"Judge role '{role}' cannot use the same model as translation")
 
-    def check(pair: TranslatedPair, glossary: Mapping[str, str]) -> list[PersistedRuleFlag]:
-        flags: list[PersistedRuleFlag] = []
-        for field, english, vietnamese in (
-            ("question", pair.question_english, pair.question_vietnamese),
-            ("answer", pair.answer_english, pair.answer_vietnamese),
-        ):
-            for flag in check_translation(english, vietnamese, rule_settings, glossary=glossary):
-                flags.append(PersistedRuleFlag.from_rule_flag(flag, field=field))
-        return flags
-
-    return check
-
-
-def build_default_judge_runner(
-    judge_models: Mapping[str, Model],
-    prompt: str,
-) -> JudgeRunner:
-    """Run configured Pydantic AI judge models independently until Track 1's JudgePanel lands."""
-    agents = {
-        role: Agent(model, instructions=prompt, output_type=_JudgeOutput, retries=0)
-        for role, model in judge_models.items()
+    judge_metadata = {
+        role: {
+            "model": judge_model.model_name,
+            "provider": judge_model.system,
+            "settings_sha256": hashlib.sha256(json.dumps(judge_model.settings, sort_keys=True).encode()).hexdigest(),
+        }
+        for role, judge_model in judge_models.items()
     }
+    panel = JudgePanel(judge_models, settings.judge_prompt)
 
-    async def run_one(role: str, payload: str) -> JudgeVote:
-        model = judge_models[role]
-        model_label = f"{model.system}:{model.model_name}"
-        try:
-            result = await agents[role].run(payload)
-        except UnexpectedModelBehavior as error:
-            return JudgeVote(role=role, model=model_label, status="invalid", error=str(error))
-        except ModelAPIError as error:
-            return JudgeVote(role=role, model=model_label, status="error", error=str(error))
-        return JudgeVote(
-            role=role,
-            model=model_label,
-            status="valid",
-            vote=result.output.vote,
-            reason=result.output.reason,
-            correction=result.output.correction,
-        )
+    def check_rules(pair: TranslatedPair, loaded_glossary: Mapping[str, str]) -> list[PersistedRuleFlag]:
+        return [
+            PersistedRuleFlag.from_rule_flag(flag)
+            for flag in check_pair(pair, rule_settings, loaded_glossary, images_root=settings.images_root)
+        ]
 
-    async def run_all(
+    async def run_judges(
         pair: TranslatedPair,
-        glossary: Mapping[str, str],
+        loaded_glossary: Mapping[str, str],
         warning_flags: Sequence[PersistedRuleFlag],
     ) -> list[JudgeVote]:
-        payload = json.dumps(
-            {
-                "question_english": pair.question_english,
-                "answer_english": pair.answer_english,
-                "question_vietnamese": pair.question_vietnamese,
-                "answer_vietnamese": pair.answer_vietnamese,
-                "glossary": dict(glossary),
-                "warning_flags": [flag.model_dump(mode="json") for flag in warning_flags],
-            },
-            ensure_ascii=False,
-        )
-        return list(await asyncio.gather(*(run_one(role, payload) for role in judge_models)))
+        return await panel.evaluate(pair, glossary=loaded_glossary, warning_flags=warning_flags)
 
-    return run_all
+    repair_pair: RepairPair | None = None
+    if translation_service is not None:
+
+        async def _repair(run_id: str, batch_id: str, pair_id: str, repair_feedback: str) -> TranslatedPair:
+            request = TranslationRequest(
+                run_id=run_id,
+                batch_id=batch_id,
+                pair_ids=[pair_id],
+                repair_feedback=repair_feedback,
+            )
+            try:
+                return (await translation_service.translate(request))[0]
+            except RunConflict as error:
+                raise ValidationConflict(str(error)) from error
+
+        repair_pair = _repair
+
+    return ValidationService(
+        settings=settings,
+        rule_settings=rule_settings,
+        glossary=glossary,
+        runs=runs,
+        rule_checker=check_rules,
+        judge_runner=run_judges,
+        judge_models_metadata=judge_metadata,
+        repair_pair=repair_pair,
+    )

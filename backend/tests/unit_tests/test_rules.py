@@ -367,3 +367,19 @@ def test_check_pair_answer_leak_flags_diagnosis_but_protects_comparison():
         for flag in check_pair(non_diagnosis, DEFAULT_SETTINGS, glossary=glossary)
         if flag.rule is TranslationRule.ANSWER_LEAK
     ]
+
+
+def test_missing_label_ignores_shorter_english_term_covered_by_longer_phrase():
+    glossary = {"blight": "cháy lá", "late blight": "mốc sương"}
+    pair = make_pair(
+        question_english="What disease is this?",
+        question_vietnamese="Đây là bệnh gì?",
+        answer_english="This is late blight.",
+        answer_vietnamese="Đây là bệnh mốc sương.",
+        labels={"crop": "tomato", "disease": "late blight", "category": "disease", "severity": "UNKNOWN"},
+    )
+    assert not [
+        flag
+        for flag in check_pair(pair, DEFAULT_SETTINGS, glossary=glossary)
+        if flag.rule is TranslationRule.MISSING_LABEL
+    ]

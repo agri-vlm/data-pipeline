@@ -100,9 +100,9 @@ class JudgePanel:
                 reason=output.reason,
                 correction=output.correction,
             )
-        if isinstance(result, (UnexpectedModelBehavior, ValidationError)):
-            return JudgeVote(role=role, model=model_name, status="invalid", error=str(result) or type(result).__name__)
-        # Maps ModelAPIError and other provider/runtime exceptions to an isolated error vote.
-        if isinstance(result, Exception):
-            return JudgeVote(role=role, model=model_name, status="error", error=str(result) or type(result).__name__)
-        raise result
+        # Cancellation and other BaseExceptions must stop the run, not become a vote.
+        if not isinstance(result, Exception):
+            raise result
+        # A malformed output is "invalid"; ModelAPIError and other provider failures are "error".
+        status = "invalid" if isinstance(result, (UnexpectedModelBehavior, ValidationError)) else "error"
+        return JudgeVote(role=role, model=model_name, status=status, error=str(result) or type(result).__name__)

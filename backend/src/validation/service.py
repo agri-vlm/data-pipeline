@@ -7,7 +7,7 @@ import json
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol, TextIO
+from typing import Any, TextIO
 
 from pydantic import ValidationError
 from pydantic_ai.models import Model
@@ -34,19 +34,8 @@ class ValidationConflict(Exception):
     """The request conflicts with the run's pinned policy, lock or saved artifacts."""
 
 
-class RuleChecker(Protocol):
-    def __call__(self, pair: TranslatedPair, glossary: Mapping[str, str]) -> Sequence[PersistedRuleFlag]: ...
-
-
-class JudgeRunner(Protocol):
-    def __call__(
-        self,
-        pair: TranslatedPair,
-        glossary: Mapping[str, str],
-        warning_flags: Sequence[PersistedRuleFlag],
-    ) -> Awaitable[Sequence[JudgeVote]]: ...
-
-
+RuleChecker = Callable[[TranslatedPair, Mapping[str, str]], Sequence[PersistedRuleFlag]]
+JudgeRunner = Callable[[TranslatedPair, Mapping[str, str], Sequence[PersistedRuleFlag]], Awaitable[Sequence[JudgeVote]]]
 RepairPair = Callable[[str, str, str, str], Awaitable[TranslatedPair]]
 
 
@@ -94,19 +83,15 @@ class ValidationService:
             verdicts: list[PairVerdict] = []
             counts: Counter[VerdictStatus] = Counter()
             for pair_id in selected_ids:
-                first_pair = translations_by_key[(pair_id, 1)]
-                first_verdict = await self._ensure_verdict(artifact, first_pair, glossary, saved)
-                latest_verdict = first_verdict
-                verdicts.append(first_verdict)
-
-                if first_verdict.route is VerdictRoute.REPAIR:
-                    second_pair = await self._resolve_attempt_two(request, pair_id, first_verdict, translations_by_key)
+                verdict = await self._ensure_verdict(artifact, translations_by_key[(pair_id, 1)], glossary, saved)
+                verdicts.append(verdict)
+                if verdict.route is VerdictRoute.REPAIR:
+                    second_pair = await self._resolve_attempt_two(request, pair_id, verdict, translations_by_key)
                     if second_pair is not None:
-                        second_verdict = await self._ensure_verdict(artifact, second_pair, glossary, saved)
-                        verdicts.append(second_verdict)
-                        latest_verdict = second_verdict
-
-                counts[latest_verdict.status] += 1
+                        verdict = await self._ensure_verdict(artifact, second_pair, glossary, saved)
+                        verdicts.append(verdict)
+                # A pair counts once, by its latest attempt.
+                counts[verdict.status] += 1
 
         return ValidationSummary(
             run_id=request.run_id,

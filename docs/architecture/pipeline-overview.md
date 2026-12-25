@@ -91,6 +91,10 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 |---|---|---|
 | `main.py` | Loads the configuration and mounts the routers under `/api/v1`. `/health` stays outside the version because probes must not change with the API. | Done |
 | `inference/model_factory.py` | Builds one shared client for each provider and one Pydantic AI model for each role. The lifespan keeps them in `app.state.providers` and `app.state.models`, and closes the clients at shutdown. | OpenAI only |
+| `ingestion/source_definition.py` | Declares a source and loads its YAML file. | Done |
+| `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
+| `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
+| `ingestion/service.py` | Ingests one declared source into Bronze. | Done, no endpoint |
 | `generation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
 | `generation/service.py` | Loads Gold EN and stops on a missing or conflicting assignment. Translates with the glossary and writes the batch. | Planned |
 | `validation/service.py` | Runs steps `5` to `7`, the repair, and the MLflow export. | Planned |
@@ -104,11 +108,10 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 
 These parts have no module yet:
 
-1. `backend/src/ingestion/`: source adapters, linker, split ledger, and review queue
+1. Linker, split ledger, and review queue
 2. Phase 1 curation jobs
-3. Generation of more QA pairs (`1b`)
-4. Blind audit, text-only check, and monitoring in the batch gate
-5. Release (step `8`)
-6. Review UI connected to the API
+3. Blind audit, text-only check, and monitoring in the batch gate
+4. Release (step `8`)
+5. Review UI connected to the API
 
 `backend/notebooks/` will import from `backend/src/` for data exploration and prompt trials.

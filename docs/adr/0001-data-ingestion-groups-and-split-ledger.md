@@ -1,4 +1,4 @@
-# Data ingestion: per-source adapters, image groups, and a split ledger
+# Data ingestion: one record shape for every source, image groups, and a split ledger
 
 Status: proposed
 
@@ -14,7 +14,7 @@ Measured on one lab-photo source (Source B), joined to its upstream release by C
 
 ## Decision
 
-- **Group by content, across sources.** Source metadata finds at best part of the repeat photos (the 7% residual above), and the same leaf can reach us through two sources. Each source gets an adapter that maps it to one shared image record; nothing after the adapter reads source-specific fields, so the split never depends on one source's metadata.
+- **Group by content, across sources.** Source metadata finds at best part of the repeat photos (the 7% residual above), and the same leaf can reach us through two sources. Each source is a definition file that maps its columns to one shared record, read by the same code; nothing after ingestion reads source-specific fields, so the split never depends on one source's metadata.
 - **Key the split ledger by `image_id`, not `group_id`.** Group ids change when a new source merges groups; an image's split must not.
 - **Freeze test images once released, and hold instead of moving.** Moving a released test image into train would invalidate results already reported on that test set. An image that would join groups already in different splits stays out of every split until a person reviews it.
 - **Augmented images inherit their parent's group and split.** Recomputing could put an augment of a test image into train.

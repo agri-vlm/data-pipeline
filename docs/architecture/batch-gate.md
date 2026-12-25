@@ -73,8 +73,7 @@ The previous release stays in place.
 
 ## Open decisions
 
-1. How do pairs from step `1b` pass the English source check? They are not in Gold EN.
-2. What happens if κ is too low?
-3. Who audits the unchanged pairs if the batch changes before the first sample?
-4. What is the maximum number of gate runs? Each new sample adds a chance of a false pass.
-5. Which `GateResult` fields hold the `gate_run_id`, the reason, and a check that did not run?
+1. What happens if κ is too low?
+2. Who audits the unchanged pairs if the batch changes before the first sample?
+3. What is the maximum number of gate runs? Each new sample adds a chance of a false pass.
+4. Which `GateResult` fields hold the `gate_run_id`, the reason, and a check that did not run?

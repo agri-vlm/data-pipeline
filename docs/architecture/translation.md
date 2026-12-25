@@ -13,7 +13,7 @@ Translation loads the Gold EN pairs and translates each question and answer into
 
 ## Steps
 
-1. **Load.** Join each question and answer to its image by `image_id`. The optional step `1b` generates more pairs for the `train` split only.
+1. **Load.** Join each question and answer to its image by `image_id`.
 2. **Groups and split.** Keep the group and the split from Phase 1. [Splits](ingestion.md#splits) gives the rules.
 3. **Translate.** Translate the question and the answer with the glossary. Add the applicable flags to `translation_flags`.
 

@@ -1,5 +1,13 @@
 # Progress
 
+### 2026-12-25 21:10 UTC+07:00 — HLD diagram and stage docs alignment
+
+| Commit | Change |
+|---|---|
+| `599596f` docs(architecture): redraw hld diagram and align stage docs | Redrew the HLD diagram, removed Jev, renamed Gold EN/VI to Curated English/Gold, and aligned stage docs |
+
+Check: 171 backend tests and all pre-commit hooks passed.
+
 ### 2026-12-25 10:58 UTC+07:00 — Translation and repair
 
 | Commit | Change |

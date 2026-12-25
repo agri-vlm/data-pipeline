@@ -11,6 +11,7 @@ from src.runs.router import router as runs_router
 from src.translation.router import router as translation_router
 from src.translation.service import TranslationService
 from src.validation.router import router as validation_router
+from src.validation.service import build_validation_service
 
 logging.basicConfig(
     level=app_config.log.level,
@@ -23,6 +24,7 @@ async def lifespan(app: FastAPI):
     # Read once per process so every run started from this app uses the same pipeline choices.
     app.state.pipeline_config = config = load_pipeline_config(app_config.pipeline.config_path)
     providers = build_providers(config.providers, config.models, api_keys={"openai": app_config.openai.api_key})
+    runs_dir = app_config.pipeline.data_dir / "runs"
     async with AsyncExitStack() as stack:
         for provider in providers.values():
             await stack.enter_async_context(provider)
@@ -31,8 +33,16 @@ async def lifespan(app: FastAPI):
         app.state.translation = None
         model = app.state.models.get("translation")
         if model is not None and config.translation and config.glossary:
-            app.state.translation = TranslationService(
-                model, config.translation, config.glossary, app_config.pipeline.data_dir / "runs"
+            app.state.translation = TranslationService(model, config.translation, config.glossary, runs_dir)
+        app.state.validation = None
+        if config.validation is not None and config.translation_rules and config.glossary:
+            app.state.validation = build_validation_service(
+                config.validation,
+                config.translation_rules,
+                config.glossary,
+                app.state.models,
+                runs_dir,
+                translation_service=app.state.translation,
             )
         yield
 

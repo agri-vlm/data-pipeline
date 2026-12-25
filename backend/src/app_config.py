@@ -16,6 +16,7 @@ from src.translation.glossary import GlossarySettings
 from src.translation.question_table import QuestionTableSettings
 from src.translation.schema import TranslationSettings
 from src.validation.rules import TranslationRuleSettings
+from src.validation.schema import ValidationSettings
 
 
 class LogSettings(BaseModel):
@@ -56,6 +57,7 @@ class PipelineConfig(BaseModel):
     question_table: QuestionTableSettings | None = None
     translation: TranslationSettings | None = None
     translation_rules: TranslationRuleSettings | None = None
+    validation: ValidationSettings | None = None
 
     @field_validator("models", mode="before")
     @classmethod
@@ -78,6 +80,8 @@ def load_pipeline_config(config_path: Path) -> PipelineConfig:
         updates["glossary"] = glossary.model_copy(update={"path": directory / glossary.path})
     if translation := pipeline.translation:
         updates["translation"] = translation.model_copy(update={"source": directory / translation.source})
+    if (validation := pipeline.validation) and validation.images_root is not None:
+        updates["validation"] = validation.model_copy(update={"images_root": directory / validation.images_root})
     return pipeline.model_copy(update=updates)
 
 

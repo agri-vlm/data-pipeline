@@ -78,7 +78,7 @@ SCREENS.report = {
 // ================= Glossary: CRUD + version =================
 function glState() { return (S.gl ||= { q: '', edit: null, draft: {}, add: { key: '', en: '', vi: '', alias: '' }, err: '', version: 0, changes: [], history: [] }); }
 const GL_KEY = /^[a-z_]+\.[a-z_]+$/;
-const glText = (g) => [g.en, g.vi, g.alias].filter(Boolean).join(' · ');
+const glText = (g) => [g.en, g.vi, g.alias].filter(Boolean).join(', ');
 function glCheck(row, ignoreKey) {
   if (!GL_KEY.test(row.key)) return 'Write the key as crop.disease, in lowercase.';
   if (!row.en.trim() || !row.vi.trim()) return 'Write the English term and the Vietnamese term.';

@@ -41,7 +41,7 @@ class Pipeline {
       if (revision === this.revision) apply(result);
     } catch (error) {
       if (revision === this.revision) {
-        this.error = error instanceof TypeError ? `Cannot reach the pipeline API at ${SERVER}. Refresh to check its state.` : error.message;
+        this.error = error instanceof TypeError ? `The console cannot connect to the pipeline API at ${SERVER}. Refresh the page to check its state.` : error.message;
       }
     } finally {
       if (revision === this.revision) {
@@ -60,7 +60,7 @@ class Pipeline {
     const id = this.runId;
     if (!id) {
       this.run = this.verdicts = null;
-      this.perform(this.runs.length ? '' : 'Loading history…', () => Promise.all([
+      this.perform(this.runs.length ? '' : 'Loading history', () => Promise.all([
         this.request('/runs'), this.datasets.length ? this.datasets : this.request('/datasets')
       ]), ([runs, datasets]) => {
         this.runs = runs;
@@ -74,7 +74,7 @@ class Pipeline {
       this.filter = this.pairId = '';
     }
     const path = '/runs/' + encodeURIComponent(id);
-    const label = action === 'cancel' ? 'Stopping after the current chunk…' : action ? 'Resuming…' : this.run ? '' : 'Loading run…';
+    const label = action === 'cancel' ? 'The run stops after the current chunk.' : action ? 'Resuming the run' : this.run ? '' : 'Loading the run';
     this.perform(label, async () => {
       const run = await (action ? this.request(path + '/' + action, {}) : this.request(path));
       // The API publishes the validated count after the whole chunk has finished.
@@ -89,7 +89,7 @@ class Pipeline {
   }
 
   loadSources() {
-    this.perform('Loading sources…', () => Promise.all([this.request('/datasets'), this.request('/pipeline/config')]),
+    this.perform('Loading sources', () => Promise.all([this.request('/datasets'), this.request('/pipeline/config')]),
       ([datasets, config]) => {
         this.datasets = datasets;
         this.config = config;
@@ -106,7 +106,7 @@ class Pipeline {
   }
 
   upload(file) {
-    this.perform('Importing Parquet…', () => this.request('/datasets/import', file), dataset => {
+    this.perform('Importing the Parquet file', () => this.request('/datasets/import', file), dataset => {
       this.datasets = [dataset, ...this.datasets.filter(d => d.dataset_id !== dataset.dataset_id)];
       this.choose(dataset);
     });
@@ -114,7 +114,7 @@ class Pipeline {
 
   sample(confirm) {
     const path = confirm ? '/selections' : '/selections/preview';
-    this.perform(confirm ? 'Confirming…' : 'Sampling…', () => this.request(path, this.options), result => {
+    this.perform(confirm ? 'Saving the selection' : 'Selecting samples', () => this.request(path, this.options), result => {
       this.preview = result;
       this.selection = confirm ? result : null;
     });
@@ -131,8 +131,8 @@ function renderFilters(dataset) {
   return card('Selection', `<form class="add-form" data-submit="sample_preview">
     <label class="field">Dataset<select class="input" data-change="sample_dataset">
       ${pipeline.datasets.map(d => opt(d.dataset_id, o.dataset_id)).join('')}</select></label>
-    <p class="sub">${fmt(dataset.eligible_pairs)} eligible of ${fmt(dataset.total_pairs)} pairs · ${fmt(dataset.images)} images · ${fmt(dataset.groups)} groups</p>
-    <span class="hint">Empty filters include all eligible values. Sampling keeps matching pairs in each group together. The final count may differ from the target.</span>
+    <p class="sub">Eligible pairs: ${fmt(dataset.eligible_pairs)} of ${fmt(dataset.total_pairs)}. The dataset has ${fmt(dataset.images)} images in ${fmt(dataset.groups)} groups.</p>
+    <span class="hint">An empty filter includes all eligible values. The pairs of one group stay together. Thus, the final count can be different from the sample size.</span>
     ${chips('splits', 'Splits', Object.keys(dataset.splits).filter(split => split !== 'held'))}
     ${chips('crops', 'Crops', dataset.crops)}
     ${chips('question_types', 'Question types', dataset.question_types)}
@@ -149,8 +149,8 @@ function renderSample() {
   const rows = p.preview.map(row => `<tr><td class="id" title="${esc(row.pair_id)}">${esc(row.pair_id)}</td><td class="one-line">${esc(row.split)}</td>
     <td>${esc(row.question_english)}</td><td>${esc(row.answer_english)}</td></tr>`).join('');
   return card(pipeline.selection ? 'Confirmed selection' : 'Sample preview', `
-    <p>${fmt(p.selected_pairs)} selected of ${fmt(p.eligible_pairs)} eligible pairs · ${fmt(p.groups)} groups</p>
-    ${table(['Pair', 'Split', 'Question', 'Answer'], rows, { empty: 'No matching pairs' })}
+    <p>Selected pairs: ${fmt(p.selected_pairs)} of ${fmt(p.eligible_pairs)}. They come from ${fmt(p.groups)} ${p.groups === 1 ? 'group' : 'groups'}.</p>
+    ${table(['Pair', 'Split', 'Question', 'Answer'], rows, { empty: 'No pairs match the filters.' })}
     ${pipeline.selection ? `<div class="row">
       ${pipeline.config?.capabilities.calibration ? '<button class="btn" data-act="sample_calibrate">Open Calibration</button>' : ''}
       ${route() !== 'dryrun' ? '<button class="btn" data-go="dryrun">Dry run</button>' : ''}

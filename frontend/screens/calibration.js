@@ -14,7 +14,7 @@ function updateGradeDraft(field, value) {
   try {
     sessionStorage.setItem(`calibration.${cal.id}.${revision}`, JSON.stringify(items.map(({ has_error, note }) => [has_error, note])));
   } catch (_) {
-    cal.error = 'Cannot keep a draft in this tab. Save the complete sheet before reloading.';
+    cal.error = 'This tab cannot keep a draft. Save the complete sheet before you reload the page.';
   }
 }
 
@@ -45,7 +45,7 @@ async function requestCalibration(action, path = '', method = 'GET', body) {
     } catch (_) { /* The sheet from the API is still usable. */ }
     cal.index = result.sheet ? Math.max(0, result.sheet.items.findIndex((item) => item.has_error === null)) : 0;
   } catch (error) {
-    cal.error = error instanceof TypeError ? `Cannot reach the pipeline API at ${SERVER}. Open the run again to check progress.` : error.message;
+    cal.error = error instanceof TypeError ? `The console cannot connect to the pipeline API at ${SERVER}. Open the run again to check its progress.` : error.message;
   } finally {
     cal.busy = '';
     if (route() === 'calibration') render();
@@ -94,7 +94,7 @@ function renderBlindSheet(items) {
         <button class="btn" data-act="cal_move" data-by="1" ${index + 1 === items.length ? 'disabled' : ''}>Next</button>
         <span class="spacer"></span><button class="btn primary" data-act="cal_save" ${graded === items.length ? '' : 'disabled'}>Save grades</button>
       </div>
-      <span class="hint">Drafts stay in this tab. Save all grades to continue the run.</span>
+      <span class="hint">The drafts stay in this tab. To continue the run, save all grades.</span>
     </fieldset>`, `<span class="muted">${esc(item.pair_id)}</span>`);
 }
 
@@ -103,15 +103,15 @@ function renderCalibrationRun(run) {
   const title = CAL_STEPS[run.step][0];
   let body;
   if (run.status === 'locked') {
-    body = `${status('LOCKED')} <b>${esc(run.policy_version)}</b><p>Restart the API with this run’s locked.yaml to use this policy.</p>`;
+    body = `${status('LOCKED')} <b>${esc(run.policy_version)}</b><p>To use this policy, restart the API with the locked.yaml file of this run.</p>`;
   } else if (run.status === 'failed') {
-    const advice = run.step === 'refine' ? 'Update the prompts, restart the API and reopen this run.' : 'Review the report before starting a new run.';
+    const advice = run.step === 'refine' ? 'Update the prompts, restart the API and open this run again.' : 'Read the report before you start a new run.';
     body = `${status('FAILED')} ${advice}`;
   } else {
     body = `<div class="cal-line"><button class="btn primary" data-act="cal_step" ${cal.busy ? 'disabled' : ''}>Run ${title}</button>
-      <span class="hint">This step can incur model charges.${run.step === 'final' ? ' It reserves held-out groups for this candidate.' : ''}</span></div>`;
+      <span class="hint">This step can cause model costs.${run.step === 'final' ? ' It reserves held-out groups for this candidate.' : ''}</span></div>`;
   }
-  return card(esc(run.run_id), body, run.candidate ? `Candidate · ${esc(run.candidate)}` : '') +
+  return card(esc(run.run_id), body, run.candidate ? `Candidate: ${esc(run.candidate)}` : '') +
     (run.report ? `<details class="card"><summary class="card-h">Calibration report</summary><pre class="card-b cal-report">${esc(run.report)}</pre></details>` : '');
 }
 
@@ -120,7 +120,7 @@ SCREENS.calibration = {
   render() {
     const { run, busy, error } = cal;
     const steps = Object.entries(CAL_STEPS).map(([id, [label, description]], index) =>
-      `<li ${run?.step === id ? 'aria-current="step"' : ''}><b>${index + 1} · ${label}</b><span class="hint">${description}</span></li>`).join('');
+      `<li ${run?.step === id ? 'aria-current="step"' : ''}><b>Step ${index + 1}: ${label}</b><span class="hint">${description}</span></li>`).join('');
     return `${head('Calibration', 'Refine prompts, select a model combination and lock the tested policy.')}
       <form class="cal-line" data-submit="cal_open">
         <label for="cal-id">Run ID</label>
@@ -129,11 +129,11 @@ SCREENS.calibration = {
         <span class="hint">Use a new ID to start a trial.</span>
       </form>
       ${cal.selection || run?.selection_id ? `<div class="cal-line">
-        <span>Confirmed sample · ${esc((cal.selection || run.selection_id).slice(0, 12))}</span>
+        <span>Confirmed sample: ${esc((cal.selection || run.selection_id).slice(0, 12))}</span>
         <button class="btn sm" data-act="cal_clear" ${busy ? 'disabled' : ''}>Switch run</button>
       </div>` : '<span class="hint">A new run uses the configured Parquet file. <a href="#/sources">Select a sample</a></span>'}
       <ol class="cal-steps">${steps}</ol>
-      ${busy ? `<div role="status" class="cal-line">${stIcon('run')} ${esc(busy)}…</div>` : ''}
+      ${busy ? `<div role="status" class="cal-line">${stIcon('run')} ${esc(busy)}</div>` : ''}
       ${error ? `<div role="alert" class="msg">${esc(error)}</div>` : ''}
       ${run ? renderCalibrationRun(run) : ''}`;
   },

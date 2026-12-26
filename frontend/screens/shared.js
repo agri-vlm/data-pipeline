@@ -76,7 +76,7 @@ function openQueueItem(it) {
 // Moves a pending pair of the batch to accepted or rejected, or back again.
 function moveOutcome(id, verdict, by) {
   if (!QA[id]) return;
-  const [crop, disease] = QA[id].label.split(' · '), { batch } = CLASSES.find((c) => c.crop === crop && c.disease === disease);
+  const [crop, disease] = QA[id].label.split(', '), { batch } = CLASSES.find((c) => c.crop === crop && c.disease === disease);
   batch[2] -= by;
   batch[verdict === 'REJECTED' ? 3 : 1] += by;
 }

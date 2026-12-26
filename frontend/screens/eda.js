@@ -38,7 +38,7 @@ const CLASS_HEADS = ['Crop', 'Disease'], BAR_HEAD = ['<span class="sr">Bar</span
 function classRows(classes, total, cells, { attrs = () => '', figure = fmt, order = EDA_ORDERS.most[1] } = {}) {
   const crops = [...Map.groupBy(classes, (c) => c.crop)].map(([crop, list]) => ({ crop, list, n: sum(list.map(total)) }));
   return crops.sort(order).map(({ crop, list, n }) => list.sort(order).map((c, i) => `<tr ${i ? '' : 'class="first"'} ${attrs(c)}>
-    ${i ? '' : `<th scope="row" class="crop" rowspan="${list.length}">${esc(words(crop))}${c.disease ? `<span>${figure(n)}</span>` : ''}</th>`}
+    ${i ? '' : `<th scope="row" class="crop" rowspan="${list.length}"><div>${esc(sentence(crop))}<span>${figure(n)}</span></div></th>`}
     ${c.disease ? `<th scope="row">${esc(words(c.disease))}</th>` : ''}${cells(c)}</tr>`).join('')).join('');
 }
 
@@ -77,7 +77,7 @@ ACTIONS.eda_find = (el) => { const st = edaState(); st.find = st.find === el.dat
 
 function shareBars(title, parts) {
   const total = sum(parts.map((p) => p[1])), shown = parts.filter((p) => p[1]).sort((a, b) => b[1] - a[1]);
-  return `<section class="share"><h3>${title}</h3>${shown.map(([label, n]) => `<div class="share-row"><span class="ln"><span>${esc(label)}</span><span>${fmt(n)}</span><b>${pct(n, total, 0)}</b></span>
+  return `<section class="share"><h3>${title}</h3>${shown.map(([label, n]) => `<div class="share-row" title="${fmt(n)} samples"><span class="ln"><span>${esc(label)}</span><b>${pct(n, total, 0)}</b></span>
     <span class="meter"><span style="width:${100 * n / total}%"></span></span></div>`).join('')}</section>`;
 }
 function edaSelect(key, label, options) {
@@ -124,10 +124,10 @@ function edaSection(isBatch) {
   const marked = view.findings.find((f) => f.id === st.find);
   // A crop row is marked when one of its classes is.
   const isMarked = (r) => (r.disease ? marked.has(r) : classes.some((c) => c.crop === r.crop && marked.has(c)));
-  const title = (r) => `${sentence(className(r))}: ${view.parts.filter(([, , i]) => r[by][i]).map(([label, , i]) => `${label} ${fmt(r[by][i])}`).join(', ')}`;
+  const title = (r) => `${sentence(className(r))}, ${pct(r.n, whole)} of the total: ${view.parts.filter(([, , i]) => r[by][i]).map(([label, , i]) => `${label} ${fmt(r[by][i])}`).join(', ')}`;
   const body = classRows(rows, (r) => r.n, (r) => `<td><span class="dist-bar" style="width:${(r.n / max) * 100}%">${view.parts.map(([, colour, i]) => (r[by][i] ? `<i style="flex:${r[by][i]};background:var(${colour})"></i>` : '')).join('')}</span></td>
-    <td class="num"><b>${fmt(r.n)}</b></td><td class="num muted share-col">${pct(r.n, whole)}</td>${view.columns.map(([, count]) => `<td class="num">${fmt(count(r))}</td>`).join('')}`,
-    { attrs: (r) => `${marked ? `data-on="${isMarked(r)}"` : ''} title="${esc(title(r))}"`, order: EDA_ORDERS[st.order][1] });
+    <td class="num"><b>${fmt(r.n)}</b></td>${view.columns.map(([, count]) => `<td class="num muted">${count(r) ? fmt(count(r)) : ''}</td>`).join('')}`,
+    { attrs: (r) => `${marked ? `data-on="${isMarked(r)}"` : ''} title="${esc(title(r))}"`, figure: (n) => pct(n, whole, 0), order: EDA_ORDERS[st.order][1] });
   const legend = view.parts.map(([label, colour, i]) => [label, sum(rows.map((r) => r[by][i])), colour]).filter(([, n]) => n);
   const filtered = !isBatch && Object.keys(EDA_FILTERS).some((key) => st[key]);
   return `<section class="eda">
@@ -137,7 +137,7 @@ function edaSection(isBatch) {
     <div ${isBatch ? 'class="eda-cols"' : ''}>
       <div>
         ${ratio(legend.map(([label, n, colour]) => [`${label} (${pct(n, total, 0)})`, n, colour]))}
-        ${table([...(st.level === 'crop' ? ['Crop'] : CLASS_HEADS), BAR_HEAD, [isBatch ? 'Pairs' : 'Samples', 'num'], ['Share', 'num share-col'], ...view.columns.map(([label]) => [label, 'num'])], body, { cls: 'dist' })}
+        ${table([...(st.level === 'crop' ? ['Crop'] : CLASS_HEADS), BAR_HEAD, [isBatch ? 'Pairs' : 'Samples', 'num'], ...view.columns.map(([label]) => [label, 'num'])], body, { cls: 'dist' })}
       </div>
       ${isBatch ? `<div class="eda-side">${edaSide(view)}</div>` : ''}
     </div></section>`;

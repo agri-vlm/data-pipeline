@@ -43,29 +43,30 @@ function renderSourceBatches(sources) {
 }
 
 function renderContribution(sources, total) {
-  const label = (name, n) => `${esc(name)} (${pct(n, total)})`;
   const parts = sources.slice(0, SOURCE_SLOTS).filter(source => source.samples)
-    .map(({ id, samples, colour }) => [label(shortSource(id), samples), samples, colour]);
+    .map(({ id, samples, colour }) => [shortSource(id), samples, colour]);
   const other = sum(sources.slice(SOURCE_SLOTS).map(source => source.samples));
-  if (other) parts.push([label('Other sources', other), other, '--faint']);
-  return ratio(parts);
+  if (other) parts.push(['Other sources', other, '--faint']);
+  return ratio(parts.map(([name, n, colour]) => [`${esc(name)} (${pct(n, total, 0)})`, n, colour]));
 }
 
+// The pipeline gives these verdicts. A reviewer can add others.
+const VERDICTS = { pass: 0, repair: 0, pending: 0 };
 function countVerdicts() {
-  const verdicts = {};
+  const verdicts = { ...VERDICTS };
   pipeline.runs.forEach(run => Object.entries(run.counts_by_status).forEach(([key, n]) => { verdicts[key] = (verdicts[key] || 0) + n; }));
   return verdicts;
 }
 
 function renderOverview() {
   const { runs } = pipeline;
-  if (!runs.length) return '';
   const sources = summarizeSources();
   const samples = sum(runs.map(run => run.validated));
-  const passed = countVerdicts().pass || 0;
+  const passed = countVerdicts().pass;
   const count = (key, value) => runs.filter(run => run[key] === value).length;
-  const states = ['running', 'failed', 'cancelled', 'completed'].filter(state => count('status', state))
-    .map(state => `<span class="row tight">${status(state.toUpperCase())}<b>${fmt(count('status', state))}</b></span>`).join('');
+  // Every state has its place, also at zero, so a failed run always shows in the same spot.
+  const states = ['running', 'completed', 'failed', 'cancelled']
+    .map(state => `<span class="row tight" ${count('status', state) ? '' : 'data-zero'}>${status(state.toUpperCase())}<b>${fmt(count('status', state))}</b></span>`).join('');
   const stat = (label, value, note) => `<div class="stat"><span>${label}</span><b>${value}</b><span class="small">${note}</span></div>`;
   return `<section><div class="head"><h2>Overview</h2><div class="row" role="status">${states}</div></div>
     <div class="stats">
@@ -82,13 +83,12 @@ function renderBreakdown() {
   const samples = sum(pipeline.runs.map(run => run.validated));
   const verdicts = countVerdicts();
   const colours = { pass: '--s-pass', repair: '--s-repair', pending: '--s-pending', accepted: '--s-accepted', rejected: '--s-rejected' };
-  const mix = Object.keys(colours).filter(key => verdicts[key]).map(key => [key, verdicts[key], colours[key]]);
-  const none = noData('No validated samples yet');
+  const mix = Object.keys(colours).filter(key => key in verdicts).map(key => [key, verdicts[key], colours[key]]);
   const part = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   return `<div class="breakdown">
       ${part('Batches by source', renderSourceBatches(sources))}
-      ${part('Sample contribution', (samples ? renderContribution(sources, samples) : none) + '<p class="hint">This chart shows the validated samples from each source. Each batch counts a pair one time.</p>')}
-      ${part('Verdicts', mix.length ? ratio(mix) : none)}
+      ${part('Sample contribution', (samples ? renderContribution(sources, samples) : noData('No validated samples yet')) + '<p class="hint">This chart shows the validated samples from each source. Each batch counts a pair one time.</p>')}
+      ${part('Verdicts', ratio(mix))}
       ${pipeline.datasets.length ? edaSide(sourceView()) : ''}
     </div>`;
 }
@@ -98,14 +98,13 @@ function renderHistory() {
     <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(run.run_id)}</a></td><td>${status(run.status.toUpperCase())}</td>
     <td class="one-line" title="${esc(run.dataset_id)}">${esc(shortSource(run.dataset_id))}</td>
     <td class="one-line">${modeName(run)}</td>
-    <td>${progress(run.translated, run.total_pairs, 'pairs', '--teal')}</td>
     <td>${progress(run.validated, run.total_pairs, 'pairs', '--blue')}</td></tr>`).join('');
   const list = `${serviceStrip()}${head('Dashboard', 'Open a run to see its translation and validation progress.',
     '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Dry run</button>' + newBatchButton() + '</div>')}
     ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
-    ${table(['Run', 'Status', 'Source', 'Mode', 'Translated', 'Validated'], rows,
+    ${table(['Run', 'Status', 'Source', 'Mode', 'Validated'], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
     ${pipeline.datasets.length ? edaSection(false) : ''}`;
   return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Breakdown', renderBreakdown(), '', 'p-side') : '');
@@ -167,7 +166,7 @@ function renderPairActivity(run) {
   const filter = (key, label, count) => `<button data-act="run_filter" class="chip" data-key="${esc(key)}"
     aria-pressed="${key === pipeline.filter}">${esc(label)} <b>${fmt(count)}</b></button>`;
   const filters = filter('', 'All', pipeline.verdicts.length) +
-    Object.entries(counts).map(([key, n]) => filter(key, key, n)).join('');
+    Object.entries({ ...VERDICTS, ...counts }).map(([key, n]) => filter(key, key, n)).join('');
   const { entries, current } = listPairs();
   const rows = entries.map(({ pair, index }) => {
     const chunk = run.processing_size ? ` in chunk ${fmt(Math.floor(index / run.processing_size) + 1)}` : '';

@@ -84,13 +84,13 @@ function renderOverview() {
 }
 
 // The right pane of the dashboard: charts of the batches, then facts about the filtered samples.
-function renderBreakdown() {
+function renderStatistics() {
   const sources = summarizeSources();
   const samples = sum(pipeline.runs.map(run => run.validated));
   const verdicts = countVerdicts();
   const mix = Object.entries(VERDICT_COLOURS).filter(([key]) => key in verdicts).map(([key, colour]) => [key, verdicts[key], colour]);
   const part = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
-  return `<div class="breakdown">
+  return `<div class="statistics">
       ${part('Samples by source', renderSources(sources) + '<p class="hint">A pair in two batches counts two times.</p>')}
       ${part('Pair verdicts', `${samples ? donut(mix, 'pairs') : ''}<ul class="keys">${mix.map(([key, n, colour]) =>
         `<li class="key" ${n ? '' : 'data-zero'}><i class="sw" style="background:var(${colour})"></i><span>${sentence(key)}</span><b>${fmt(n)}</b></li>`).join('')}</ul><p class="hint">Each validated pair gets one verdict. A pending pair waits for a reviewer.</p>`)}
@@ -122,7 +122,7 @@ function renderHistory() {
     ${table(['ID', 'Type', 'Started', 'Status', 'Source', 'Result'], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
     ${pipeline.datasets.length ? edaSection(false) : ''}`;
-  return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Breakdown', renderBreakdown(), '', 'p-side') : '');
+  return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Statistics', renderStatistics(), '', 'p-side') : '');
 }
 
 function renderRunProgress(run) {

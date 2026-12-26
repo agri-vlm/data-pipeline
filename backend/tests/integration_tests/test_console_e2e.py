@@ -120,7 +120,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 run_batch(page, "dry run")
                 page.get_by_role("link", name="Run history").click()
                 page.get_by_text("Samples by source", exact=True).wait_for()
-                page.locator(".breakdown button.key", has_text="curated").click()
+                page.locator(".statistics button.key", has_text="curated").click()
                 page.get_by_text("Only curated").wait_for()
                 assert page.locator(".donut").count() == 2
                 page.get_by_role("button", name="Show all sources").click()

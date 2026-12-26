@@ -20,6 +20,8 @@ function serviceStrip() {
 }
 const toneOf = state => 't-' + (STATE_TAG[state.toUpperCase()] || 'mute');
 const modeName = run => run.mode === 'production' ? 'Production' : 'Dry run';
+// A UUID shows its first eight characters. Other IDs stay whole.
+const shortId = id => id.replace(/^run_/, '').replace(/^([0-9a-f]{8})-[0-9a-f-]{27}$/, '$1');
 // People read the name of a file and the start of a run. The full ID stays in the tooltip.
 function sourceName(id) {
   if (!id) return 'Unknown source';
@@ -110,7 +112,7 @@ function renderResult({ counts_by_status: counts, validated, total_pairs: total 
 function renderHistory() {
   const { source } = edaState();
   const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
-    <td class="one-line"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(run.run_id.replace('run_', '').slice(0, 8))}</a></td>
+    <td class="one-line"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(shortId(run.run_id))}</a></td>
     <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${renderResult(run)}</td></tr>`).join('');
@@ -171,9 +173,8 @@ function renderPairInspector(pair) {
 
 // The pair on screen: the selected one while the filter shows it, otherwise the latest.
 function listPairs() {
-  const entries = pipeline.verdicts.map((pair, index) => ({ pair, index }))
-    .filter(({ pair }) => !pipeline.filter || pipeline.filter === pair.status).reverse();
-  return { entries, current: (entries.find(({ pair }) => pair.pair_id === pipeline.pairId) || entries[0])?.pair };
+  const pairs = pipeline.verdicts.filter(pair => !pipeline.filter || pipeline.filter === pair.status).reverse();
+  return { pairs, current: pairs.find(pair => pair.pair_id === pipeline.pairId) || pairs[0] };
 }
 
 function renderPairActivity(run) {
@@ -182,17 +183,15 @@ function renderPairActivity(run) {
     aria-pressed="${key === pipeline.filter}">${esc(label)} <b>${fmt(count)}</b></button>`;
   const filters = filter('', 'All', pipeline.verdicts.length) +
     Object.entries({ ...VERDICTS, ...counts }).map(([key, n]) => filter(key, key, n)).join('');
-  const { entries, current } = listPairs();
-  const rows = entries.map(({ pair, index }) => {
-    const chunk = run.processing_size ? ` in chunk ${fmt(Math.floor(index / run.processing_size) + 1)}` : '';
-    return `<button class="run-entry ${toneOf(pair.status)}" data-act="inspect_pair" data-id="${esc(pair.pair_id)}"
+  const { pairs, current } = listPairs();
+  const rows = pairs.map(pair => `<button class="run-entry ${toneOf(pair.status)}" data-act="inspect_pair" data-id="${esc(pair.pair_id)}"
         aria-pressed="${pair === current}">
       <span class="entry-branch" aria-hidden="true"></span>
+      <code class="entry-id" title="${esc(pair.pair_id)}">${esc(shortId(pair.pair_id))}</code>
       <span class="entry-text"><span>${esc(pair.question_english)}</span>
-        <small>Pair ${fmt(index + 1)}${chunk}, ${esc(pair.pair_id)}</small></span>
+        <small>${esc(sentence([pair.labels.crop, pair.labels.disease].filter(Boolean).join(', ')))}</small></span>
       ${status(pair.status.toUpperCase())}
-    </button>`;
-  }).join('');
+    </button>`).join('');
   const empty = run.status === 'running' ? 'The first verdict is not available yet.' : 'This run has no verdicts.';
   return `<section class="run-activity" aria-label="Pair activity">
       <div class="row"><h2>Pair activity</h2><span class="run-meta">Latest first</span>
@@ -217,7 +216,7 @@ function renderRun() {
   </div>`;
   const current = run && listPairs().current;
   // The pair names the right pane, so a new pair starts at the top of the pane.
-  return pane(title, list) + (current ? pane(current.pair_id, `<div class="pipeline-run">${renderPairInspector(current)}</div>`) : '');
+  return pane(title, list) + (current ? pane(`Pair ${shortId(current.pair_id)}`, `<div class="pipeline-run">${renderPairInspector(current)}</div>`) : '');
 }
 
 ACTIONS.trace_source = el => { const state = edaState(); Object.assign(state, { source: state.source === el.dataset.id ? '' : el.dataset.id, find: '' }); };

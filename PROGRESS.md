@@ -1,5 +1,13 @@
 # Progress
 
+### 2026-12-26 21:54 UTC+07:00 — Source window and import errors in the console
+
+| Commit | Change |
+|---|---|
+| `663dbd7` feat(datasets): read pairs by page and explain a refused import | The API reads only one page of a large source. A refused import names the missing columns, or the wrong field and its pair. |
+| `f481f4a` feat(console): open the pairs of a source in a window | A click on a source card shows the number, ID, text and labels of its pairs. The number in a ring chart gets smaller when it is long. |
+| `b62ddf2` docs(console): describe the source window and the pairs route | The guide explains the window and the new route. |
+
 ### 2026-12-26 21:28 UTC+07:00 — Model status, tokens and cost in the console
 
 | Commit | Change |
@@ -125,11 +133,3 @@ Check: 171 backend tests and all pre-commit hooks passed.
 Check: 162 backend tests and all pre-commit hooks passed. On the same 50 training pairs, the live rerun removed all 15 previously observed crop additions. One new question revealed the diagnosis and was repaired. Three other label warnings were false positives.
 
 Follow-up: The text glossary and configurable column mapping passed 169 backend tests. The same 100 training pairs returned valid records in both direct and offline batch tests. See the [translation smoke test](docs/architecture/translation.md#smoke-test-on-100-training-pairs).
-
-### 2026-12-23 18:30 UTC+07:00 — OpenAI provider
-
-| Commit | Change |
-|---|---|
-| `3d228c1` feat(inference): add the openai provider adapter | A role in the config can use an OpenAI model |
-
-Check: 85 tests and all hooks passed on the PR; one real text request succeeded.

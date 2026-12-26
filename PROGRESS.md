@@ -29,6 +29,10 @@
 | `24235ad` feat(console): shorten the run page and call a dry run a trial run | A dry run calls paid models, so the old name misled people. IDs moved to tooltips. |
 | `c3cb7f5` feat(console): list the sources on the trial run and batch pages | People see which source the statistics describe. |
 | `81dc2fd` style(console): use square corners and drop the dashboard subtitle | The cards and controls match the square panes. |
+| `87fe527` feat(console): show sources as cards and add a shuffle button | One click gives a new sample. The same seed always gave the same one. |
+| `92d041a` feat(console): show sample questions on the source cards | People recognize a source by its content. |
+| `9a4e9d4` fix(runs): let people cancel a run after a worker crash | The API reported a crashed run as failed, but refused to cancel it. |
+| `6dc672d` fix(console): escape source names and correct the pair counts | A file name with HTML could run code in the console. The chips now count the pairs on screen, and a finished sample no longer follows another calibration run. |
 
 All 396 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
 

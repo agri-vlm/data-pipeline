@@ -209,6 +209,25 @@ def test_changed_prompts_start_a_new_round_on_new_pairs(workspace):
     assert not set(first["pair_ids"]) & set(second["pair_ids"])
 
 
+def test_cleanup_failure_stops_before_inference_and_can_be_retried(workspace):
+    workspace.run("refine")
+    workspace.grade("refine-round-1.csv")
+    workspace.world.paid.clear()
+    folder = workspace.run_directory / "runs" / "refine" / "round1"
+    previous = folder.rename(folder.with_name("previous"))
+    folder.symlink_to(previous, target_is_directory=True)
+
+    with pytest.raises(CalibrationError, match="round1"):
+        workspace.run("refine")
+
+    assert not workspace.world.paid
+    assert "round1" in workspace.read_report()
+    assert (previous / "translations.jsonl").exists()
+    folder.unlink()
+    assert "passed" in workspace.run("refine")
+    assert not workspace.world.paid
+
+
 def test_changed_threshold_is_refused(workspace):
     workspace.run("refine")
 

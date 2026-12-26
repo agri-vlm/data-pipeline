@@ -19,6 +19,7 @@ from src.calibration.combination_runner import (
     CombinationRunner,
     InvalidTranslation,
     ProviderFailure,
+    RunCleanupError,
 )
 from src.calibration.grading_sheet import Grade, GradingItem, build_item_id, export_grading_sheet, load_grades
 from src.calibration.locked_config import write_locked_config
@@ -179,7 +180,7 @@ class CalibrationService:
                 except ProviderFailure as error:
                     state["stopped"] = f"A provider call failed: {error}. Run the command again."
                     raise CalibrationError(state["stopped"]) from error
-                except RunBusy as error:
+                except (RunBusy, RunCleanupError) as error:
                     state["stopped"] = str(error)
                     raise CalibrationError(str(error)) from error
                 except CalibrationError as error:

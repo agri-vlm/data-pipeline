@@ -30,6 +30,10 @@ class InvalidTranslation(Exception):
     """A translator returned output that is not a translation."""
 
 
+class RunCleanupError(Exception):
+    """The run folder could contain old attempts that would hide model calls."""
+
+
 @dataclass(frozen=True)
 class Judge:
     """One judge seat. Equal judges have different labels, so that each one votes on its own."""
@@ -168,7 +172,15 @@ class CombinationRunner:
 
     def _build_translation_service(self, model: CachedModel, directory: Path, run_id: str) -> TranslationService:
         # The services skip saved rows. An old folder would hide calls and make the cost too low.
-        shutil.rmtree(directory / run_id, ignore_errors=True)
+        folder = directory / run_id
+        try:
+            if folder.exists():
+                shutil.rmtree(folder)
+            folder.mkdir(parents=True)
+        except OSError as error:
+            raise RunCleanupError(
+                f"Cannot prepare an empty folder at {folder}: {error}. Check it and retry."
+            ) from error
         return TranslationService(model, self._translation, self._glossary, directory)
 
     @staticmethod

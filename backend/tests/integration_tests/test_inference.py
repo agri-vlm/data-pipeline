@@ -1,6 +1,9 @@
+import httpx
+import openai
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from openai.resources import AsyncModels
 from pydantic import SecretStr
 
 from src.app_config import app_config
@@ -76,3 +79,24 @@ def test_used_provider_without_an_api_key_stops_startup(write_config, monkeypatc
 
     with pytest.raises(ValueError, match=r"providers\.openai: OPENAI_API_KEY"), TestClient(app):
         pass
+
+
+def test_model_check_reports_each_model_once(write_config, monkeypatch):
+    async def retrieve(self, model):
+        request = httpx.Request("GET", "https://api.openai.com/v1/models/" + model)
+        if model == "missing":
+            raise openai.NotFoundError("Unknown model", response=httpx.Response(404, request=request), body=None)
+        if model == "slow":
+            raise openai.APITimeoutError(request)
+
+    monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
+    names = {"translation": "ready", "judge_a": "ready", "judge_b": "missing", "judge_c": "slow"}
+    roles = {role: {"model": f"openai:{name}"} for role, name in names.items()}
+    write_config(yaml.safe_dump({"providers": {"openai": {}}, "models": roles}, sort_keys=False))
+
+    with TestClient(app) as client:
+        assert client.get("/api/v1/pipeline/models").json() == [
+            {"model": "ready", "roles": ["translation", "judge_a"], "status": "available", "error": None},
+            {"model": "missing", "roles": ["judge_b"], "status": "not_found", "error": None},
+            {"model": "slow", "roles": ["judge_c"], "status": "unknown", "error": "APITimeoutError"},
+        ]

@@ -170,8 +170,22 @@ The API stores the snapshot, name, criteria, column mapping and ordered pair IDs
 3. Import and confirm a sample in **Sources**, or confirm one on the page of the run mode.
 4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. Use at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
 5. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
-6. Start the run. The run page shows the progress, the verdict of each pair and the vote of each judge.
-7. Open **Dashboard** to compare batches, validated samples and verdicts across sources.
+6. Read the **Estimated cost**. It uses the average cost for each pair of the newest run that has a cost.
+7. Start the run. The run page shows the progress, the tokens and estimated cost of each model, the verdict of each pair and the vote of each judge.
+8. Open **Dashboard** to compare batches, validated samples, verdicts and estimated costs across sources.
+
+The top of the dashboard shows the status of the API and of each configured model:
+
+| Status | Meaning |
+|---|---|
+| `AVAILABLE` | The API key can use the model. |
+| `NOT FOUND` | The provider does not have the model, or the API key has no access to it. |
+| `UNKNOWN` | The provider did not confirm the model, for example after a timeout. |
+| `NO CREDIT` | The provider refused a call in the newest run of the model, because the account has no credit. |
+| `LIMIT REACHED` | The provider refused a call in the newest run of the model, because of a spend or usage limit. |
+
+`NO CREDIT` and `LIMIT REACHED` stay until a later call to the model succeeds.
+The console cannot show the credit that is left, because OpenAI has no public API for it. Select **OpenAI billing** to see it.
 
 The run history shows the name, type, start time, status, source and result of each run. The newest run is first.
 An automatic ID shows as a number. Point to the title of the run page to see the full ID. **Run 1** is the oldest run. Named runs also take a number in this count, but show their name.
@@ -184,6 +198,7 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 | Route under `/api/v1` | Purpose |
 |---|---|
 | `GET /pipeline/config` | Check the API version, active policy and available workflows. |
+| `GET /pipeline/models` | Ask the provider if each configured model is available. The check uses no tokens. |
 | `POST /datasets/import?name=` | Upload Parquet bytes as `application/octet-stream`. The optional `name` has 1 to 120 characters. A new import of the same content with a `name` renames the source. |
 | `GET /datasets` | List the sources with their names and sample counts. |
 | `POST /selections/preview`, `POST /selections` | Preview or confirm the same selection request. |

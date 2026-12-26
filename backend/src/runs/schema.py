@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.inference.metered_model import ModelUsage
+
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128)]
 
 
@@ -31,6 +33,8 @@ class RunSummary(RunIdentity):
     validated: int = 0
     counts_by_status: dict[str, int] = Field(default_factory=dict)
     error: str | None = None
+    # Null in a run from before the API counted tokens.
+    usage: list[ModelUsage] | None = None
     policy_version: str | None
 
 

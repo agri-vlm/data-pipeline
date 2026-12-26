@@ -18,9 +18,9 @@ const NAV = [
 const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources', newbatch: 'report' };
 
 const STATE_TAG = {
-  COMPLETED: 'ok', PASS: 'ok', SUCCESS: 'ok', UP: 'ok', ACCEPTED: 'info', 'ACCEPTED WITH EDITS': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
+  COMPLETED: 'ok', PASS: 'ok', AVAILABLE: 'ok', SUCCESS: 'ok', UP: 'ok', ACCEPTED: 'info', 'ACCEPTED WITH EDITS': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
   PENDING: 'warn', DEGRADED: 'warn', HELD: 'warn', 'NEEDS REVIEW': 'warn', ESCALATE: 'warn', CONFLICT: 'warn', UNKNOWN: 'warn',
-  REJECTED: 'bad', FAILED: 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
+  REJECTED: 'bad', FAILED: 'bad', 'NOT FOUND': 'bad', 'NO CREDIT': 'bad', 'LIMIT REACHED': 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
   QUEUED: 'mute', CANCELLED: 'mute', 'NOT RUN': 'mute', LOCKED: 'mute', UNSURE: 'mute', TRAIN: 'mute', VAL: 'mute', TEST: 'info', INGESTED: 'ok',
   'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', READY: 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'

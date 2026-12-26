@@ -10,6 +10,7 @@ import duckdb
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import ModelHTTPError, ModelQuotaExceededError
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -62,6 +63,8 @@ def pipeline(tmp_path):
             assert release.wait(5)
         if len(calls) == 2 and (tmp_path / "fail").exists():
             raise RuntimeError("Interrupted")
+        if (tmp_path / "no-credit").exists():
+            raise ModelHTTPError.for_category(ModelQuotaExceededError, status_code=429, model_name="translator")
         output = {"question_vietnamese": "Bệnh gì?", "answer_vietnamese": "Đốm lá đỏ"}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
 
@@ -183,6 +186,48 @@ def test_cancel_after_worker_crash(pipeline):
         assert cancelled.status_code == 200
         assert cancelled.json() == client.get(URL + "/pilot").json()
         assert cancelled.json()["status"] == "failed"
+
+
+def test_count_tokens_across_a_resume(pipeline, tmp_path):
+    app, body, _, _, _ = pipeline
+    (tmp_path / "fail").touch()
+    with TestClient(app) as client:
+        client.post(URL, json=body)
+        before = wait_for_run(client)["usage"]
+        client.post(URL + "/pilot/resume")
+        after = wait_for_run(client)["usage"]
+    # The fixture has no prices, so the cost stays unknown.
+    assert len(before) == len(after) == 2
+    for first, total in zip(before, after, strict=True):
+        assert 0 < first["input_tokens"] < total["input_tokens"]
+        assert total["cost_usd"] is None
+
+
+def test_run_without_token_counts_stays_uncounted(pipeline, tmp_path):
+    app, body, _, _, _ = pipeline
+    (tmp_path / "fail").touch()
+    with TestClient(app) as client:
+        client.post(URL, json=body)
+        wait_for_run(client)
+        checkpoints = app.state.run_service.checkpoints
+        checkpoint = checkpoints.load("pilot")
+        checkpoint.summary.usage = None
+        checkpoints.save(checkpoint)
+        client.post(URL + "/pilot/resume")
+        result = wait_for_run(client)
+    assert result["status"] == "completed"
+    assert result["usage"] is None
+
+
+def test_report_an_account_without_credit(pipeline, tmp_path):
+    app, body, _, _, _ = pipeline
+    (tmp_path / "no-credit").touch()
+    with TestClient(app) as client:
+        client.post(URL, json=body)
+        result = wait_for_run(client)
+    assert result["status"] == "failed"
+    assert "no credit" in result["error"]
+    assert result["usage"][0]["quota_error"] == "quota_exceeded"
 
 
 def test_reject_glossary_change_after_activation(pipeline, tmp_path):

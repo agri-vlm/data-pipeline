@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Request
 
+from src.inference.model_catalog import ModelStatus
 from src.pipeline.schema import Capabilities, PipelineStatus
 
 router = APIRouter(prefix="/pipeline", tags=["pipeline"])
@@ -23,3 +24,8 @@ def read_config(request: Request) -> PipelineStatus:
             production=ready and state.active_policy_version is not None,
         ),
     )
+
+
+@router.get("/models", response_model=list[ModelStatus])
+async def check_models(request: Request):
+    return await request.app.state.model_catalog.check_models()

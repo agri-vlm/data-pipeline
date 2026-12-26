@@ -94,8 +94,9 @@ class Pipeline {
   }
 
   loadSources() {
-    this.perform('Loading sources', () => Promise.all([this.request('/datasets'), this.request('/pipeline/config')]),
-      ([datasets, config]) => {
+    this.perform('Loading sources', () => Promise.all([this.request('/datasets'), this.request('/pipeline/config'), this.request('/runs')]),
+      ([datasets, config, runs]) => {
+        this.runs = runs;
         this.datasets = datasets;
         this.config = config;
         if (!datasets.some(d => d.dataset_id === this.options?.dataset_id)) this.choose(datasets[0]);

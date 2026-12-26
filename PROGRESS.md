@@ -1,5 +1,15 @@
 # Progress
 
+### 2026-12-26 21:28 UTC+07:00 — Model status, tokens and cost in the console
+
+| Commit | Change |
+|---|---|
+| `10c70b5` feat(runs): count tokens and estimate the cost of each model | The checkpoint keeps the totals across a resume. A run that stops because of the account names the reason. |
+| `7d81011` feat(api): report if each configured model is available | The check asks the provider and uses no tokens. |
+| `3ada0b1` fix(console): align the fields and the button of the run settings | The checkbox and the button were above the line of the fields. |
+| `5c2591b` feat(console): show models, tokens and estimated costs | People see the status of each model, the cost of each run and an estimate before they start. |
+| `c29fc56` docs: describe the model status and the estimated cost | The guide explains each status and where the prices come from. |
+
 ### 2026-12-26 20:38 UTC+07:00 — Run progress and sample distribution in the console
 
 | Commit | Change |
@@ -123,12 +133,3 @@ Follow-up: The text glossary and configurable column mapping passed 169 backend 
 | `3d228c1` feat(inference): add the openai provider adapter | A role in the config can use an OpenAI model |
 
 Check: 85 tests and all hooks passed on the PR; one real text request succeeded.
-
-### 2026-12-23 17:58 UTC+07:00 — Question table for translators
-
-| Commit | Change |
-|---|---|
-| `32461e4` feat(generation): export unique train questions for translator review | Translators review each unique training question once instead of every pair |
-| `6c1be6b` docs: remove the okf metadata bundle | No tool read the bundle; `docs/README.md` is the only reading map |
-
-Check: 72 tests and all hooks passed on `main`. The column names are not yet compared with the real source file.

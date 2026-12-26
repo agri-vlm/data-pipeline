@@ -1,5 +1,5 @@
 const SERVICE_TIMEOUT = 3000;
-const HEALTH = { state: '', at: '', ms: 0, busy: false };
+const HEALTH = { state: '', at: '', ms: 0, busy: false, models: [] };
 ACTIONS.health_check = async () => {
   const start = performance.now();
   HEALTH.busy = true;
@@ -10,13 +10,35 @@ ACTIONS.health_check = async () => {
     HEALTH.state = 'DOWN';
   }
   Object.assign(HEALTH, { ms: Math.round(performance.now() - start), at: now().slice(0, 5), busy: false });
-  if (route() === 'dashboard' && !pipeline.runId) render();
+  const update = () => { if (route() === 'dashboard' && !pipeline.runId) render(); };
+  update();
+  // The API asks the provider about each model, so this answer comes later than the health check.
+  HEALTH.models = HEALTH.state === 'UP' ? await pipeline.request('/pipeline/models').catch(() => []) : [];
+  update();
 };
+const BILLING_URL = 'https://platform.openai.com/settings/organization/billing/overview';
+// The provider does not report the credit that is left. The newest run that used a model tells if the provider refused a call.
+function renderModel({ model, roles, status: state, error }) {
+  const run = pipeline.runs.find(item => item.usage?.some(usage => usage.model === model));
+  const refused = run?.usage.find(usage => usage.model === model).quota_error;
+  const word = !refused ? state.replace('_', ' ') : /credit|insufficient_quota/.test(refused) ? 'no credit' : 'limit reached';
+  const detail = refused ? `The provider refused a call in ${runName(run)}: ${refused}.` :
+    error ? `The provider did not confirm the model: ${error}.` : `Used for ${roles.map(role => role.replaceAll('_', ' ')).join(', ')}.`;
+  return `<div class="row"><b>${esc(model)}</b>${status(word.toUpperCase())}<span class="small muted">${esc(detail)}</span></div>`;
+}
+// A total needs the cost of every model, so one unknown price hides it.
+function readUsage(run) {
+  if (!run.usage?.length) return null;
+  const costs = run.usage.map(usage => usage.cost_usd);
+  return { tokens: sum(run.usage.map(usage => usage.input_tokens + usage.output_tokens)), cost: costs.includes(null) ? null : sum(costs) };
+}
+const usd = n => '$' + n.toFixed(n < 1 ? 4 : 2);
 function serviceStrip() {
   const { state, at, ms, busy } = HEALTH, checking = busy || !state;
   const detail = checking ? 'Checking the API' : state === 'UP' ? `The API answered in ${ms} ms at ${at}.` : `${SERVER} did not answer at ${at}.`;
-  return `<section class="services" aria-label="Services" role="status"><b>Pipeline API</b>${state ? status(state) : ''}
-    <span class="small muted">${detail}</span><button class="linkbtn small" data-act="health_check" ${busy ? 'disabled' : ''}>Check again</button></section>`;
+  return `<section class="services" aria-label="Services" role="status"><div class="row"><b>Pipeline API</b>${state ? status(state) : ''}
+    <span class="small muted">${detail}</span><button class="linkbtn small" data-act="health_check" ${busy ? 'disabled' : ''}>Check again</button></div>
+    ${HEALTH.models.map(renderModel).join('')}</section>`;
 }
 const toneOf = state => 't-' + (STATE_TAG[state.toUpperCase()] || 'mute');
 const modeName = run => run.mode === 'production' ? 'Production' : 'Trial run';
@@ -69,8 +91,8 @@ function countVerdicts() {
 
 function renderOverview() {
   const { runs } = pipeline;
-  const sources = summarizeSources();
   const samples = sum(runs.map(run => run.validated));
+  const costs = runs.map(run => readUsage(run)?.cost).filter(cost => cost != null);
   const passed = countVerdicts().pass;
   const count = (key, value) => runs.filter(run => run[key] === value).length;
   // Every state has its place, also at zero, so a failed run always shows in the same spot.
@@ -80,9 +102,9 @@ function renderOverview() {
   return `<section><div class="head"><h2>Overview</h2><div class="row" role="status"><span class="small muted">Batch status</span>${states}</div></div>
     <div class="stats">
       ${stat('Batches', fmt(runs.length), `${fmt(count('mode', 'production'))} production, ${fmt(count('mode', 'dry_run'))} trial`)}
-      ${stat('Sources', fmt(sources.length), `${fmt(sources.filter(source => source.batches).length)} used in batches`)}
       ${stat('Samples validated', fmt(samples), `of ${fmt(sum(runs.map(run => run.total_pairs)))} selected`)}
       ${stat('Pass rate', samples ? pct(passed, samples) : 'No data', `${fmt(passed)} passed`)}
+      ${stat('Estimated cost', costs.length ? usd(sum(costs)) : 'No data', `${fmt(costs.length)} of ${fmt(runs.length)} batches. <a href="${BILLING_URL}" target="_blank" rel="noreferrer">OpenAI billing</a>`)}
     </div></section>`;
 }
 
@@ -110,19 +132,24 @@ function renderResult({ counts_by_status: counts, validated, total_pairs: total 
     <span class="figs"><span>${validated ? `<b>${fmt(counts.pass || 0)} / ${fmt(validated)}</b> passed` : 'No verdicts yet'}</span>${left ? `<span class="muted">${fmt(left)} left</span>` : ''}</span></span>`;
 }
 
+function renderCost(run) {
+  const usage = readUsage(run);
+  return usage ? `<span title="${fmt(usage.tokens)} tokens">${usage.cost === null ? 'No price' : usd(usage.cost)}</span>` : '';
+}
+
 function renderHistory() {
   const { source } = edaState();
   const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
     <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(runName(run))}</a></td>
     <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
-    <td>${renderResult(run)}</td></tr>`).join('');
+    <td>${renderResult(run)}</td><td class="num">${renderCost(run)}</td></tr>`).join('');
   const list = `${serviceStrip()}${head('Dashboard', '',
     '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Trial run</button>' + newBatchButton() + '</div>')}
     ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${source ? `<span class="muted">Only ${esc(sourceName(source))}</span><button class="linkbtn" data-act="trace_source" data-id="${esc(source)}">Show all sources</button>` : ''}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
-    ${table(['Run', 'Type', 'Started', 'Status', 'Source', 'Result'], rows,
+    ${table(['Run', 'Type', 'Started', 'Status', 'Source', 'Result', ['Cost', 'num']], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
     ${pipeline.datasets.length ? edaSection(false) : ''}`;
   return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Statistics', renderStatistics(), '', 'p-side') : '');
@@ -143,6 +170,9 @@ function renderRunProgress(run) {
     <div class="row" role="status">${status(run.status.toUpperCase())}<span class="muted">${activity}</span>
       <strong>${Math.floor(100 * validated / total)}%</strong></div>
     ${track('Translated', translated, 'gen')}${track('Validated', validated, 'val')}
+    ${run.usage?.length ? `<ul class="run-usage">${run.usage.map(usage => `<li><b>${esc(usage.model)}</b>
+      <span>${fmt(usage.input_tokens)} input tokens, ${fmt(usage.output_tokens)} output tokens</span>
+      <span>${usage.cost_usd === null ? 'No price in the configuration' : `Estimated cost ${usd(usage.cost_usd)}`}</span></li>`).join('')}</ul>` : ''}
     ${run.error ? `<p role="alert">${esc(run.error)}</p>` : ''}
     </section>`;
 }

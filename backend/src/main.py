@@ -11,6 +11,7 @@ from src.calibration.router import router as calibration_router
 from src.calibration.run_directory import RunDirectory
 from src.datasets.router import router as datasets_router
 from src.datasets.service import DatasetService
+from src.inference.model_catalog import ModelCatalog
 from src.inference.model_factory import build_models, build_providers
 from src.ingestion.curated_pair import CuratedColumns
 from src.pipeline.router import router as pipeline_router
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI):
             await stack.enter_async_context(provider)
         app.state.providers = providers
         app.state.models = build_models(config.providers, config.models, providers)
+        app.state.model_catalog = ModelCatalog(config.models, providers)
         app.state.calibration_root = config.app.data_dir / "calibration"
         app.state.calibration_models = build_models(config.providers, candidates, providers) if candidates else {}
         columns = config.translation.columns if config.translation else CuratedColumns()

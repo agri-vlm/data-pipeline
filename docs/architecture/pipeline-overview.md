@@ -121,8 +121,11 @@ The run summary contains these fields:
 | `status` | `running`, `completed`, `failed` or `cancelled` |
 | `total_pairs`, `translated`, `validated` | Pairs in the selection, and pairs in the chunks that completed each stage |
 | `counts_by_status` | Number of validated pairs for each [verdict status](validation.md#routes-step-6) |
+| `usage` | Input tokens, output tokens, estimated cost and last quota error of each model. It is `null` for a run from before the API counted tokens. |
 | `policy_version` | Active policy at the start, or `null` |
 | `error` | Reason for a failure |
+
+The estimated cost uses `input_price` and `output_price` of the same model in the [calibration](calibration.md) candidates. `cost_usd` is `null` when the model is not a candidate. The estimate ignores cached-token discounts, and it does not include calibration calls.
 
 ### Run folders
 
@@ -165,6 +168,8 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Done |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the text-only check and the reference gap |
+| `inference/metered_model.py` | Adds up the tokens and the estimated cost of each model in one API run. | Used by API runs |
+| `inference/model_catalog.py` | Asks each provider if the configured models are available. | Used by the dashboard |
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
 | `datasets/` | Imports a joined Parquet file. Previews and saves [selections](#datasets-and-selections) by group. | Done |
 | `pipeline/` | Reports available workflows and the active policy version. | Done |

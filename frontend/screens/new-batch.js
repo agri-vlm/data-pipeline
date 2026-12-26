@@ -9,11 +9,19 @@ function renderModeNotice(mode) {
     'This run mode is not available. Check the pipeline configuration.'}</p>`;
 }
 
+// The estimate uses the newest run that has a cost and at least one verdict.
+function renderEstimate() {
+  const run = pipeline.runs.find(item => item.validated && readUsage(item)?.cost != null);
+  const { selected_pairs: pairs } = pipeline.selection;
+  return run ? `<p>Estimated cost: ${usd(readUsage(run).cost / run.validated * pairs)} for ${fmt(pairs)} pairs, from the average of ${esc(runName(run))}.</p>` :
+    '<p class="hint">The cost estimate needs one run with token counts.</p>';
+}
+
 function renderLaunch(mode) {
   const config = pipeline.config;
   const label = mode === 'production' ? 'production' : 'trial run';
   if (!config?.capabilities[mode]) return '';
-  return card('Run settings', `<p>Active policy: ${esc(config.active_policy_version ?? 'None')}</p>
+  return card('Run settings', `<p>Active policy: ${esc(config.active_policy_version ?? 'None')}</p>${renderEstimate()}
     <form class="row" data-submit="pipeline_start" data-mode="${mode}">
       <label class="field">Run ID (optional)<input class="input" name="run_id" maxlength="128" pattern="[a-zA-Z0-9_\\-]+" placeholder="Automatic" title="Use letters, numbers, hyphens and underscores." autocomplete="off" value="${esc(pipeline.newRunId)}"></label>
       <label class="field">Processing size<input class="input" name="processing_size" type="number" required min="1" value="${esc(pipeline.processingSize)}"></label>

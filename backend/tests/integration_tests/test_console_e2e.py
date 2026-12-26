@@ -10,6 +10,7 @@ from threading import Thread
 import pytest
 import uvicorn
 import yaml
+from openai.resources import AsyncModels
 from pydantic import SecretStr
 from starlette.staticfiles import StaticFiles
 from test_calibration import Workspace
@@ -104,7 +105,11 @@ def test_console_with_local_api(tmp_path, monkeypatch):
         models = workspace.world.build_models(workspace.config)
         return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
 
+    async def retrieve(self, model):
+        return None
+
     monkeypatch.setattr("src.main.build_models", build_fakes)
+    monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     with playwright.sync_playwright() as driver, serve(StaticFiles(directory=frontend, html=True), 5173):
         browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
@@ -125,6 +130,8 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 page.get_by_text("Samples by source", exact=True).wait_for()
                 page.locator(".statistics button.key", has_text="curated").click()
                 page.get_by_text("Only curated").wait_for()
+                page.locator(".services").get_by_text("Available").first.wait_for()
+                assert page.locator(".t td.num", has_text="$0.").count() >= 1
                 assert page.locator(".donut").count() == 2
                 page.get_by_role("button", name="Show all sources").click()
                 page.locator('.eda [data-key="crop"]').select_option(index=1)

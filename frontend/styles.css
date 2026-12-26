@@ -300,8 +300,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 /* Decision bar */
 .decide { position: sticky; bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: 0 6px 20px var(--shadow); }
 
-/* Services: one line above everything else on the dashboard. */
-.services { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+/* Services: one line for the API and one for each model, above everything else on the dashboard. */
+.services { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .services b { font-weight: 600; } .services .linkbtn { margin-left: auto; }
 
 /* Dashboard */
@@ -549,6 +549,7 @@ details.card > summary { cursor: pointer; }
 .run-inspector { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .run-inspector h2 { margin-right: auto; }
 .run-meta { font-size: 12px; color: var(--muted); }
+.run-usage { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); } .run-usage li { display: flex; flex-wrap: wrap; gap: 2px 12px; } .run-usage b { color: var(--ink); }
 .run-filters { display: flex; flex-wrap: wrap; gap: 6px; } .run-filters .chip { text-transform: capitalize; }
 .run-entry { position: relative; width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 28px; border: 0; background: none; text-align: left; cursor: pointer; }
 .run-entry:hover { background: var(--surface-2); } .run-entry[aria-pressed="true"] { background: var(--flow-soft); }

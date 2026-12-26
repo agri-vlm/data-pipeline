@@ -25,6 +25,10 @@
 | `4af2ceb` feat(console): explain why production is locked | The New batch page says that production needs a calibrated policy. |
 | `6c23a0d` docs(console): describe sources, run ids and run history | The console guide matches the new screens. |
 | `3ed593b` docs(architecture): match the api runs and validation rules | The architecture pages describe the run folders, resume rules and routes that the code uses. |
+| `2f0edd7` docs: use the run folder names and add the console scope | The remaining pages used an old folder path. A pair that waits for repair blocks a batch. |
+| `24235ad` feat(console): shorten the run page and call a dry run a trial run | A dry run calls paid models, so the old name misled people. IDs moved to tooltips. |
+| `c3cb7f5` feat(console): list the sources on the trial run and batch pages | People see which source the statistics describe. |
+| `81dc2fd` style(console): use square corners and drop the dashboard subtitle | The cards and controls match the square panes. |
 
 All 396 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
 

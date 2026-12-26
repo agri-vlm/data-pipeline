@@ -10,6 +10,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from src.translation.schema import TranslatedPair
+
 # The apostrophes are part of the match, so that text which already starts with one survives the round trip.
 _FORMULA = re.compile(r"'*[=+\-@]")
 _GRADES = {"yes": True, "no": False}
@@ -40,7 +42,7 @@ class Grade(BaseModel):
 _COLUMNS = ("item_id", *GradingItem.model_fields, "has_error", "note")
 
 
-def build_item_id(item: GradingItem) -> str:
+def build_item_id(item: GradingItem | TranslatedPair) -> str:
     """Identify a translation of a pair, whichever model wrote it."""
     content = json.dumps([item.pair_id, item.question_vietnamese, item.answer_vietnamese], ensure_ascii=False)
     return hashlib.sha256(content.encode()).hexdigest()

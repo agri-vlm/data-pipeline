@@ -1,11 +1,7 @@
-"""Application settings from the environment and `.env`, and the pipeline YAML config they point to.
-
-Each section model lives in the module that uses it. That module receives its section as an argument and must not import
-this one, which would be a circular import.
-"""
+"""Load the shared application and pipeline YAML. Keep credentials in the environment."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -34,6 +30,8 @@ class OpenAISettings(BaseModel):
 
 
 class AppConfig(BaseSettings):
+    """Select the YAML file and supply credentials and defaults for older files."""
+
     app_title: str = "data-pipeline"
     log: LogSettings = Field(default_factory=LogSettings)
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
@@ -47,11 +45,27 @@ class AppConfig(BaseSettings):
     )
 
 
+app_config = AppConfig()
+
+
+class AppSettings(BaseModel):
+    """Use the existing environment values for fields omitted from the YAML."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(default_factory=lambda: app_config.app_title, min_length=1)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
+        default_factory=lambda: app_config.log.level
+    )
+    data_dir: Path = Field(default_factory=lambda: app_config.pipeline.data_dir)
+
+
 class PipelineConfig(BaseModel):
     """The whole pipeline YAML file, one field per section."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    app: AppSettings = Field(default_factory=AppSettings)
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     models: dict[str, RoleModelConfig] = Field(default_factory=dict)
     glossary: GlossarySettings | None = None
@@ -68,16 +82,20 @@ class PipelineConfig(BaseModel):
         return {} if value is None else value
 
 
-def load_pipeline_config(config_path: Path) -> PipelineConfig:
-    """Reads and validates the pipeline YAML file; an empty file gives the defaults.
+def load_pipeline_config(config_path: Path | None = None) -> PipelineConfig:
+    """Read the selected YAML file and resolve its paths relative to the file.
 
     Raises:
         ValueError: The file has an unknown section or an invalid value; the message names its location.
     """
+    config_path = config_path or app_config.pipeline.config_path
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     pipeline = PipelineConfig.model_validate({} if config is None else config)
     directory = config_path.resolve().parent
     updates = {}
+    # An existing PIPELINE_DATA_DIR stays relative to the working directory.
+    if "data_dir" in pipeline.app.model_fields_set:
+        updates["app"] = pipeline.app.model_copy(update={"data_dir": directory / pipeline.app.data_dir})
     if glossary := pipeline.glossary:
         updates["glossary"] = glossary.model_copy(update={"path": directory / glossary.path})
     if translation := pipeline.translation:
@@ -85,6 +103,3 @@ def load_pipeline_config(config_path: Path) -> PipelineConfig:
     if (validation := pipeline.validation) and validation.images_root is not None:
         updates["validation"] = validation.model_copy(update={"images_root": directory / validation.images_root})
     return pipeline.model_copy(update=updates)
-
-
-app_config = AppConfig()

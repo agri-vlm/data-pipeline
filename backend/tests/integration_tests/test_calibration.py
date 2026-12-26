@@ -18,7 +18,9 @@ from pydantic_ai.usage import RequestUsage
 
 from src.app_config import PipelineConfig, app_config, load_pipeline_config
 from src.calibration import __main__ as calibration_commands
-from src.calibration.service import CalibrationError, CalibrationService
+from src.calibration.run_directory import RunDirectory
+from src.calibration.schema import CalibrationError
+from src.calibration.service import CalibrationService
 
 PAIR_COUNT = 40
 MODEL_NAMES = ("alpha", "omega", "beta", "gamma", "delta", "luna", "sage")
@@ -156,7 +158,7 @@ class Workspace:
 
     def run(self, command: str) -> str:
         models = self.world.build_models(self.config)
-        service = CalibrationService(self.config, models, self.root / "calibration", "run1")
+        service = CalibrationService(self.config, models, RunDirectory(self.root / "calibration", "run1"))
         return asyncio.run(getattr(service, command)())
 
     def grade(self, sheet: str, has_error=lambda row: "sai" in row["answer_vietnamese"]) -> None:
@@ -245,6 +247,7 @@ def test_full_path_locks_the_cheapest_candidate(workspace):
 
     assert "locked.yaml" in message
     locked = load_pipeline_config(workspace.run_directory / "locked.yaml")
+    assert "app" not in locked.model_fields_set
     assert locked.translation.policy_version == locked.validation.policy_version
     assert locked.translation.prompt == "Translate."
     assert locked.validation.judge_prompt == "Judge."
@@ -401,23 +404,34 @@ def test_sheets_show_no_model_and_no_vote(workspace):
         assert not any(name in content for name in MODEL_NAMES)
 
 
-def test_locked_file_is_plain_yaml(workspace):
+@pytest.fixture
+def pilot_config(workspace) -> Path:
+    path = workspace.root / "pilot.yaml"
+    config = workspace.config.model_dump(mode="json", exclude_none=True)
+    config["app"] = {"title": "Pilot", "data_dir": "outputs"}
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return path
+
+
+def test_locked_file_preserves_only_explicit_app_settings_and_uses_relative_paths(workspace, pilot_config):
+    workspace.config = load_pipeline_config(pilot_config)
     workspace.complete("refine", "refine-round-1.csv")
     workspace.complete("grid", "grid.csv")
     workspace.complete("final", "final.csv")
 
-    locked = yaml.safe_load((workspace.run_directory / "locked.yaml").read_text(encoding="utf-8"))
+    path = workspace.run_directory / "locked.yaml"
+    locked = yaml.safe_load(path.read_text(encoding="utf-8"))
 
     assert str(workspace.root) not in json.dumps(locked)
+    assert locked["app"] == {"title": "Pilot", "data_dir": "../../outputs"}
+    assert load_pipeline_config(path).app.data_dir.resolve() == workspace.root / "outputs"
 
 
-def test_command_builds_the_models_of_every_candidate_and_reports_a_refusal(workspace, monkeypatch, capsys):
-    config_path = workspace.root / "pilot.yaml"
-    config_path.write_text(
-        yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True)), encoding="utf-8"
-    )
+def test_command_builds_the_models_of_every_candidate_and_reports_a_refusal(
+    workspace, pilot_config, monkeypatch, capsys
+):
     monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
-    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.pipeline, "config_path", pilot_config)
     built = {}
 
     def build_fakes(provider_configs, role_configs, providers):
@@ -425,11 +439,12 @@ def test_command_builds_the_models_of_every_candidate_and_reports_a_refusal(work
         return workspace.world.build_models(workspace.config)
 
     monkeypatch.setattr(calibration_commands, "build_models", build_fakes)
-    arguments = ["--config", str(config_path), "--run-id", "run1"]
 
-    calibration_commands.main(["refine", *arguments])
+    calibration_commands.main(["refine", "--run-id", "run1"])
+    assert (workspace.root / "outputs" / "calibration" / "run1" / "refine-round-1.csv").is_file()
+    monkeypatch.setattr(app_config.pipeline, "config_path", workspace.root / "missing.yaml")
     with pytest.raises(SystemExit, match="refinement round"):
-        calibration_commands.main(["grid", *arguments])
+        calibration_commands.main(["grid", "--config", str(pilot_config), "--run-id", "run1"])
 
     assert set(built) == set(MODEL_NAMES)
     assert "refine-round-1.csv" in capsys.readouterr().out
@@ -440,7 +455,9 @@ def test_held_out_groups_of_an_earlier_run_are_not_held_out_again(workspace):
     workspace.complete("grid", "grid.csv")
     workspace.run("final")
     service = CalibrationService(
-        workspace.config, workspace.world.build_models(workspace.config), workspace.root / "calibration", "run2"
+        workspace.config,
+        workspace.world.build_models(workspace.config),
+        RunDirectory(workspace.root / "calibration", "run2"),
     )
 
     asyncio.run(service.refine())

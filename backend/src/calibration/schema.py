@@ -6,10 +6,18 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from src.validation.schema import ValidationSettings
+
+JUDGE_ROLES = ("judge_a", "judge_b", "judge_c")
+
 # `Combination.name` joins labels with "_" and can serve as a run ID, so a label has no "_" and is short.
 Label = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9-]+$", max_length=30)]
 ModelName = Annotated[str, StringConstraints(pattern=r"^[^:\s]+:\S+$")]
 Share = Annotated[float, Field(ge=0, le=1)]
+
+
+class CalibrationError(Exception):
+    """A command cannot continue. The message says what a person must do."""
 
 
 class CandidateModel(BaseModel):
@@ -50,6 +58,16 @@ class Combination(BaseModel):
     def name(self) -> str:
         """The translator label, then the judge labels in alphabetical order."""
         return "_".join([self.translator.name, *sorted(judge.name for judge in self.judges)])
+
+    def build_validation_settings(self, settings: ValidationSettings, min_pass_votes: int) -> ValidationSettings:
+        """Use the same judge roles and voting rules for calibration and the locked config."""
+        return settings.model_copy(
+            update={
+                "judge_roles": JUDGE_ROLES,
+                "min_pass_votes": min_pass_votes,
+                "allow_same_model_as_translation": any(judge.model == self.translator.model for judge in self.judges),
+            }
+        )
 
 
 class CalibrationSettings(BaseModel):

@@ -1,29 +1,49 @@
-"""The folder of one calibration run: its lock, its state and its held-out marker."""
+"""Files and exclusive locks for one calibration run."""
+
+from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
+import shutil
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from src.calibration.grading_sheet import Grade, GradingItem, export_grading_sheet, load_grades
+from src.calibration.report import render_report
+from src.calibration.sample_division import divide_sample
+from src.calibration.schema import CalibrationError, CalibrationSettings
+from src.inference.cached_model import ResponseStore
+from src.ingestion.curated_pair import list_pair_ids, load_pairs
+from src.runs.policy import describe_rules, hash_json
+from src.runs.store import RunStore
+from src.translation.glossary import GlossarySettings
+from src.translation.schema import TranslatedPair, TranslationSettings
 
-class RunBusy(Exception):
-    """Another process works in this calibration run."""
+if TYPE_CHECKING:
+    from src.app_config import PipelineConfig
 
 
 class RunDirectory:
-    """Reads and writes the files of one run, under the folder that holds all runs."""
+    """Read and write calibration files under a lock for this run."""
 
     def __init__(self, root: Path, run_id: str) -> None:
+        self.run_id = run_id
         self.path = root / run_id
         self._root = root
 
     @contextmanager
-    def lock(self) -> Iterator[None]:
+    def open(self) -> Iterator[ResponseStore]:
+        """Keep the run locked until the response cache closes."""
         self.path.mkdir(parents=True, exist_ok=True)
-        with self._lock(self.path / ".lock", f"Another process works in {self.path}"):
-            yield
+        with (
+            self._lock(self.path / ".lock", f"Another process works in {self.path}"),
+            closing(ResponseStore(self.path / "responses.jsonl")) as store,
+        ):
+            yield store
 
     @staticmethod
     @contextmanager
@@ -32,29 +52,109 @@ class RunDirectory:
             try:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
-                raise RunBusy(busy_message) from error
+                raise CalibrationError(busy_message) from error
             yield
 
-    def read_state(self) -> dict[str, Any] | None:
-        return self._read(self.path / "state.json")
+    def prepare_batch(self, batch: Path, glossary: GlossarySettings) -> RunStore:
+        """Start a calibration batch with no saved attempts."""
+        # The services skip saved rows. An old folder would hide calls and make the cost too low.
+        folder = self.path / "runs" / batch
+        try:
+            if folder.exists():
+                shutil.rmtree(folder)
+            folder.mkdir(parents=True)
+        except OSError as error:
+            raise CalibrationError(
+                f"Cannot prepare an empty folder at {folder}: {error}. Check it and retry."
+            ) from error
+        return RunStore(folder.parent, glossary)
 
-    def write_state(self, state: dict[str, Any]) -> None:
+    def load_state(self, config: PipelineConfig) -> dict[str, Any]:
+        """Resume a run with unchanged inputs or save the initial sample division."""
+        settings = config.calibration
+        pins = self._build_pins(config)
+        state = self._read(self.path / "state.json")
+        if state is not None:
+            changed = [name for name, digest in pins.items() if state["pins"].get(name) != digest]
+            if changed:
+                raise CalibrationError(f"Changed since the run started: {', '.join(changed)}. Start a new run.")
+            return state
+
+        division = divide_sample(
+            self._read_groups(config.translation),
+            held_out_share=settings.held_out_share,
+            fold_count=settings.fold_count,
+            seed=settings.seed,
+            excluded_groups=self._find_opened_groups(),
+        )
+        state = {
+            "pins": pins,
+            "division": asdict(division),
+            "rounds": [],
+            "grid_prompts_sha256": None,
+            "grid": None,
+            "final": None,
+        }
+        self.write_state(state, settings)
+        return state
+
+    @staticmethod
+    def _build_pins(config: PipelineConfig) -> dict[str, str]:
+        """Hash each input except the prompts, which can change during refinement."""
+        with config.translation.source.open("rb") as file:
+            source_sha256 = hashlib.file_digest(file, "sha256").hexdigest()
+        images_root = config.validation.images_root
+        return {
+            "calibration settings": hash_json(config.calibration.model_dump(mode="json")),
+            "rules": hash_json(
+                {
+                    **describe_rules(config.translation_rules),
+                    "images_root": None if images_root is None else str(images_root),
+                }
+            ),
+            "glossary": hash_json([config.glossary.version, sorted(config.glossary.load().items())]),
+            "source data": hash_json([source_sha256, config.translation.columns.model_dump(mode="json")]),
+            "providers": hash_json({name: each.model_dump(mode="json") for name, each in config.providers.items()}),
+        }
+
+    @staticmethod
+    def _read_groups(translation: TranslationSettings) -> dict[str, str]:
+        pair_ids = list_pair_ids(translation.source, translation.columns)
+        return {pair.pair_id: pair.group_id for pair in load_pairs(translation.source, pair_ids, translation.columns)}
+
+    def write_state(self, state: dict[str, Any], settings: CalibrationSettings) -> None:
         self._write(self.path / "state.json", state)
+        report = render_report(self.run_id, state, settings.has_repeated_models())
+        (self.path / "report.md").write_text(report, encoding="utf-8")
 
-    def read_marker(self) -> dict[str, Any] | None:
-        return self._read(self.path / "held-out.json")
+    def read_grades(self, name: str, pairs: Sequence[TranslatedPair], seed: int) -> dict[str, Grade] | None:
+        """Create a blind grading sheet on the first call and read it on the next."""
+        sheet = self.path / name
+        items = [GradingItem.model_validate(pair, from_attributes=True) for pair in pairs]
+        if not sheet.exists():
+            export_grading_sheet(items, sheet, seed=seed)
+            return None
+        try:
+            return load_grades(sheet, items)
+        except ValueError as error:
+            raise CalibrationError(str(error)) from error
 
-    def claim_held_out(self, candidate_sha256: str, group_ids: set[str]) -> bool:
-        """Reserve the groups before any other run can check the same markers."""
+    def open_held_out(self, candidate_sha256: str, pair_ids: Sequence[str], translation: TranslationSettings) -> None:
+        """Reserve the groups before any model call and let only the same candidate resume."""
+        path = self.path / "held-out.json"
+        if marker := self._read(path):
+            if marker["candidate_sha256"] != candidate_sha256:
+                raise CalibrationError("Held-out is already open for another candidate. Start a new run.")
+            return
+        groups = self._read_groups(translation)
+        group_ids = {groups[pair_id] for pair_id in pair_ids}
         message = "Another run is reserving held-out groups. Run the final command again."
         with self._lock(self._root / ".held-out.lock", message):
-            if self.find_opened_groups() & group_ids:
-                return False
-            marker = {"candidate_sha256": candidate_sha256, "group_ids": sorted(group_ids)}
-            self._write(self.path / "held-out.json", marker)
-            return True
+            if self._find_opened_groups() & group_ids:
+                raise CalibrationError("Another run opened some of these held-out groups. Start a new run.")
+            self._write(path, {"candidate_sha256": candidate_sha256, "group_ids": sorted(group_ids)})
 
-    def find_opened_groups(self) -> set[str]:
+    def _find_opened_groups(self) -> set[str]:
         """The held-out leaf groups that any other run has opened."""
         return {
             group_id

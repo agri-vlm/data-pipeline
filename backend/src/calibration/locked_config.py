@@ -8,25 +8,29 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from src.calibration.combination_runner import JUDGE_ROLES
-from src.calibration.schema import Combination
+from src.calibration.calibration_plan import CalibrationPlan
+from src.calibration.schema import JUDGE_ROLES
 from src.inference.model_factory import RoleModelConfig
+from src.runs.policy import describe_rules
 
 if TYPE_CHECKING:
     from src.app_config import PipelineConfig
 
 
-def write_locked_config(
-    config: PipelineConfig, candidate: Combination, min_pass_votes: int, policy_version: str, path: Path
-) -> None:
-    """Write `config` with the models and pass rule of the candidate and one `policy_version`.
-
-    Paths are relative to the folder of `path`, so that the file names no home directory.
-    """
+def update_locked_config(
+    config: PipelineConfig, plan: CalibrationPlan | None, policy_version: str, path: Path
+) -> Path | None:
+    """Save the tested config on success and remove the lock after a failed final test."""
+    if plan is None:
+        path.unlink(missing_ok=True)
+        return None
+    candidate = plan.combination
+    validation = candidate.build_validation_settings(config.validation, plan.min_pass_votes)
     judges = dict(zip(JUDGE_ROLES, candidate.judges, strict=True))
     models = {"translation": candidate.translator, **judges}
     directory = path.parent.resolve()
 
+    # Use relative paths so the locked config contains no home directory.
     def relate(target: Path) -> Path:
         return Path(os.path.relpath(target.resolve(), directory))
 
@@ -39,24 +43,21 @@ def write_locked_config(
             "translation": config.translation.model_copy(
                 update={"policy_version": policy_version, "source": relate(config.translation.source)}
             ),
-            "validation": config.validation.model_copy(
+            "validation": validation.model_copy(
                 update={
                     "policy_version": policy_version,
-                    "judge_roles": JUDGE_ROLES,
-                    "min_pass_votes": min_pass_votes,
-                    "allow_same_model_as_translation": any(
-                        judge.model == candidate.translator.model for judge in candidate.judges
-                    ),
-                    "images_root": None
-                    if config.validation.images_root is None
-                    else relate(config.validation.images_root),
+                    "images_root": None if validation.images_root is None else relate(validation.images_root),
                 }
             ),
         }
     )
-    content = locked.model_dump(mode="json", exclude_none=True)
-    content["translation_rules"] = {
-        name: sorted(value) if isinstance(value, list) else value
-        for name, value in content["translation_rules"].items()
-    }
+    content = locked.model_dump(mode="json", exclude_none=True, exclude={"app"})
+    # Only carry settings from the source YAML. Local environment values stay on this machine.
+    app = config.app.model_dump(mode="json", exclude_unset=True)
+    if "data_dir" in app:
+        app["data_dir"] = str(relate(config.app.data_dir))
+    if app:
+        content["app"] = app
+    content["translation_rules"] = describe_rules(config.translation_rules)
     path.write_text(yaml.safe_dump(content, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return path

@@ -6,8 +6,9 @@ import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 
+from src.runs.store import RunConflict
 from src.translation.schema import TranslatedPair, TranslationRequest
-from src.translation.service import RunConflict, TranslationService
+from src.translation.service import TranslationService
 
 router = APIRouter(prefix="/translation", tags=["translation"])
 

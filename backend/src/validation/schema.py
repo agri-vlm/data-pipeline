@@ -1,9 +1,8 @@
 """Request, response, settings and persisted verdict models for validation."""
 
-from dataclasses import asdict, is_dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -60,14 +59,6 @@ class PersistedRuleFlag(BaseModel):
     details: tuple[str, ...]
     severity: RuleSeverity = "blocking"
     field: RuleField = "pair"
-
-    @classmethod
-    def from_rule_flag(cls, flag: Any, field: RuleField | None = None) -> "PersistedRuleFlag":
-        """Convert a RuleFlag dataclass or mapping into a validated PersistedRuleFlag."""
-        data = asdict(flag) if is_dataclass(flag) and not isinstance(flag, type) else dict(flag)
-        if field is not None:
-            data["field"] = field
-        return cls.model_validate(data)
 
 
 class PairVerdict(TranslatedPair):

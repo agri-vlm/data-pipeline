@@ -50,7 +50,7 @@ Each step is one command. [Local development](../development/local-development.m
 
 A command does its model runs, writes a grading sheet, and stops. A person writes `yes` or `no` in the `has_error` column. The same command run again reads the grades and finishes the step.
 
-The files of a run are in `<PIPELINE_DATA_DIR>/calibration/<run_id>/`:
+Calibration writes each run to `<app.data_dir>/calibration/<run_id>/`.
 
 | File | Content |
 |---|---|
@@ -76,6 +76,7 @@ The files of a run are in `<PIPELINE_DATA_DIR>/calibration/<run_id>/`:
 - The judge metrics show each judge alone on the first translations that it voted on. A pair that a blocking rule stopped has no vote. The system metrics count it as caught.
 - Latency is the sum of the call latencies. Parallel judge calls count one after the other.
 - Paths in `locked.yaml` are relative to its folder. Change them when you move the file.
+- The lock includes only the `app` fields set in the input YAML. Environment values stay local.
 
 ## Not measured yet
 

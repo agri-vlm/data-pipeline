@@ -1,37 +1,33 @@
 """Runs one combination on given pairs through the unchanged translation and validation services."""
 
-import shutil
+from __future__ import annotations
+
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.models import Model
 
-from src.calibration.schema import CandidateModel, Combination
+from src.calibration.run_directory import RunDirectory
+from src.calibration.schema import JUDGE_ROLES, CandidateModel, Combination
 from src.inference.cached_model import CachedModel, ResponseStore
-from src.translation.glossary import GlossarySettings
-from src.translation.schema import TranslatedPair, TranslationRequest, TranslationSettings
+from src.translation.schema import TranslatedPair, TranslationRequest
 from src.translation.service import TranslationService
+from src.translation.translator import Translator
 from src.validation.judges import JudgePanel
-from src.validation.rules import TranslationRuleSettings, check_pair
-from src.validation.schema import JudgeVote, PairVerdict, ValidationRequest, ValidationSettings
-from src.validation.service import build_validation_service
+from src.validation.rules import check_pair
+from src.validation.schema import JudgeVote, PairVerdict, ValidationRequest
+from src.validation.service import ValidationService
 
-JUDGE_ROLES = ("judge_a", "judge_b", "judge_c")
+if TYPE_CHECKING:
+    from src.app_config import PipelineConfig
+
 _BATCH_ID = "calibration"
 
 
 class ProviderFailure(Exception):
     """A provider call failed, so the results would not show what the models do."""
-
-
-class InvalidTranslation(Exception):
-    """A translator returned output that is not a translation."""
-
-
-class RunCleanupError(Exception):
-    """The run folder could contain old attempts that would hide model calls."""
 
 
 @dataclass(frozen=True)
@@ -57,22 +53,13 @@ class CombinationRunner:
     """Owns the shared response store and builds the cached models of each run."""
 
     def __init__(
-        self,
-        models: Mapping[str, Model],
-        store: ResponseStore,
-        translation: TranslationSettings,
-        validation: ValidationSettings,
-        rules: TranslationRuleSettings,
-        glossary: GlossarySettings,
-        judge_ranks: Mapping[str, int],
+        self, config: PipelineConfig, models: Mapping[str, Model], directory: RunDirectory, store: ResponseStore
     ) -> None:
+        self._config = config
         self._models = models
+        self._directory = directory
         self._store = store
-        self._translation = translation
-        self._validation = validation
-        self._rules = rules
-        self._glossary = glossary
-        self._judge_ranks = judge_ranks
+        self._judge_ranks = config.calibration.rank_judges()
 
     def seat_judges(self, judges: Sequence[CandidateModel]) -> list[Judge]:
         """Give each judge a role and a replicate that no other judge of the combination has."""
@@ -80,53 +67,34 @@ class CombinationRunner:
         for role, candidate in zip(JUDGE_ROLES, judges, strict=True):
             earlier = sum(seat.candidate.name == candidate.name for seat in seats)
             label = f"{candidate.name}#{earlier + 1}" if earlier else candidate.name
-            seats.append(Judge(role, label, self._build_replicate(candidate, earlier), candidate))
+            # Keep the first vote of a model shared across combinations.
+            rank = self._judge_ranks[candidate.name]
+            replicate = str(earlier + 1) if earlier else ""
+            if rank:
+                replicate = f"{rank}.{earlier + 1}"
+            seats.append(Judge(role, label, replicate, candidate))
         return seats
 
-    def _build_replicate(self, candidate: CandidateModel, earlier: int) -> str:
-        # The first judge of a model has no replicate, so that all combinations share its votes.
-        rank = self._judge_ranks[candidate.name]
-        if rank:
-            return f"{rank}.{earlier + 1}"
-        return str(earlier + 1) if earlier else ""
-
     async def run(
-        self, combination: Combination, min_pass_votes: int, pair_ids: Sequence[str], directory: Path, run_id: str
+        self, combination: Combination, min_pass_votes: int, pair_ids: Sequence[str], batch: Path
     ) -> CombinationRun:
-        """Translate, validate and repair the pairs in an empty folder.
-
-        Raises:
-            ProviderFailure: A provider call failed. Paid responses stay in the store.
-            InvalidTranslation: The translator returned invalid output.
-        """
+        """Translate, validate and repair the pairs in an empty folder."""
         translator = self._cache(combination.translator)
         seats = self.seat_judges(combination.judges)
         judge_models = {seat.role: self._cache(seat.candidate, seat.replicate) for seat in seats}
-        service = self._build_translation_service(translator, directory, run_id)
-        settings = self._validation.model_copy(
-            update={
-                "judge_roles": JUDGE_ROLES,
-                "min_pass_votes": min_pass_votes,
-                "allow_same_model_as_translation": any(
-                    judge.model == combination.translator.model for judge in combination.judges
-                ),
-            }
-        )
-        validation = build_validation_service(
+        runs = self._directory.prepare_batch(batch, self._config.glossary)
+        service = TranslationService(Translator(translator, self._config.translation), runs)
+        settings = combination.build_validation_settings(self._config.validation, min_pass_votes)
+        validation = ValidationService.build(
             settings,
-            self._rules,
-            self._glossary,
+            self._config.translation_rules,
             {"translation": translator, **judge_models},
-            directory,
-            translation_service=service,
+            runs,
+            service,
         )
-        await self._translate_pairs(service, pair_ids, run_id)
-        try:
-            summary = await validation.validate(ValidationRequest(run_id=run_id, batch_id=_BATCH_ID))
-        except ModelAPIError as error:
-            raise ProviderFailure(str(error)) from error
-        except UnexpectedModelBehavior as error:
-            raise InvalidTranslation(str(error)) from error
+        request = TranslationRequest(run_id=batch.name, batch_id=_BATCH_ID, pair_ids=list(pair_ids))
+        await service.translate(request)
+        summary = await validation.validate(ValidationRequest(run_id=batch.name, batch_id=_BATCH_ID))
         attempts: dict[str, list[PairVerdict]] = {}
         for verdict in summary.verdicts:
             self._check_votes(verdict.judge_votes)
@@ -141,12 +109,13 @@ class CombinationRunner:
         latency = sum(call.latency_seconds for _, model in cached for call in model.calls)
         return CombinationRun(attempts, cost / 1_000_000, latency)
 
-    async def translate(
-        self, translator: CandidateModel, pair_ids: Sequence[str], directory: Path, run_id: str
-    ) -> list[TranslatedPair]:
+    async def translate(self, translator: CandidateModel, pair_ids: Sequence[str], batch: Path) -> list[TranslatedPair]:
         """Translate the pairs once in an empty folder, without validation."""
-        service = self._build_translation_service(self._cache(translator), directory, run_id)
-        return await self._translate_pairs(service, pair_ids, run_id)
+        model = self._cache(translator)
+        runs = self._directory.prepare_batch(batch, self._config.glossary)
+        service = TranslationService(Translator(model, self._config.translation), runs)
+        request = TranslationRequest(run_id=batch.name, batch_id=_BATCH_ID, pair_ids=list(pair_ids))
+        return await service.translate(request)
 
     async def vote(self, seats: Sequence[Judge], pairs: Sequence[TranslatedPair]) -> list[list[JudgeVote]]:
         """Collect the votes of the judges on each pair, with the warnings that validation gives them.
@@ -155,12 +124,15 @@ class CombinationRunner:
             ProviderFailure: A provider call failed.
         """
         panel = JudgePanel(
-            {seat.role: self._cache(seat.candidate, seat.replicate) for seat in seats}, self._validation.judge_prompt
+            {seat.role: self._cache(seat.candidate, seat.replicate) for seat in seats},
+            self._config.validation.judge_prompt,
         )
-        glossary = self._glossary.load()
+        glossary = self._config.glossary.load()
         ballots = []
         for pair in pairs:
-            flags = check_pair(pair, self._rules, glossary, images_root=self._validation.images_root)
+            flags = check_pair(
+                pair, self._config.translation_rules, glossary, images_root=self._config.validation.images_root
+            )
             warnings = [flag for flag in flags if flag.severity == "warning"]
             votes = await panel.evaluate(pair, glossary, warnings)
             self._check_votes(votes)
@@ -169,31 +141,6 @@ class CombinationRunner:
 
     def _cache(self, candidate: CandidateModel, replicate: str = "") -> CachedModel:
         return CachedModel(self._models[candidate.name], self._store, replicate=replicate)
-
-    def _build_translation_service(self, model: CachedModel, directory: Path, run_id: str) -> TranslationService:
-        # The services skip saved rows. An old folder would hide calls and make the cost too low.
-        folder = directory / run_id
-        try:
-            if folder.exists():
-                shutil.rmtree(folder)
-            folder.mkdir(parents=True)
-        except OSError as error:
-            raise RunCleanupError(
-                f"Cannot prepare an empty folder at {folder}: {error}. Check it and retry."
-            ) from error
-        return TranslationService(model, self._translation, self._glossary, directory)
-
-    @staticmethod
-    async def _translate_pairs(
-        service: TranslationService, pair_ids: Sequence[str], run_id: str
-    ) -> list[TranslatedPair]:
-        request = TranslationRequest(run_id=run_id, batch_id=_BATCH_ID, pair_ids=list(pair_ids))
-        try:
-            return await service.translate(request)
-        except ModelAPIError as error:
-            raise ProviderFailure(str(error)) from error
-        except UnexpectedModelBehavior as error:
-            raise InvalidTranslation(str(error)) from error
 
     @staticmethod
     def _check_votes(votes: Sequence[JudgeVote]) -> None:

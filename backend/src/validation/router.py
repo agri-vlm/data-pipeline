@@ -5,8 +5,9 @@ import csv
 from fastapi import APIRouter, HTTPException, Request
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 
+from src.runs.store import RunConflict
 from src.validation.schema import ValidationRequest, ValidationSummary
-from src.validation.service import ValidationConflict, ValidationService
+from src.validation.service import ValidationService
 
 router = APIRouter(prefix="/validation", tags=["validation"])
 
@@ -21,7 +22,7 @@ async def validate(body: ValidationRequest, request: Request) -> ValidationSumma
         return await service.validate(body)
     except (ModelAPIError, UnexpectedModelBehavior) as error:
         raise HTTPException(502, "Validation failed. Retry the same selection to resume.") from error
-    except ValidationConflict as error:
+    except RunConflict as error:
         raise HTTPException(409, str(error)) from error
     except (FileNotFoundError, csv.Error) as error:
         raise HTTPException(503, "Cannot read the configured validation inputs") from error

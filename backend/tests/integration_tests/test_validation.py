@@ -4,6 +4,7 @@ import fcntl
 import json
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -14,6 +15,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from src.app_config import app_config
 from src.main import app
+from src.runs.store import RunStore
 from src.translation.glossary import GlossarySettings
 from src.translation.schema import TranslatedPair
 from src.validation.rules import TranslationRuleSettings
@@ -42,7 +44,7 @@ def _make_pair(
         group_id=f"grp-{pair_id}",
         split="validation",
         question_type="diagnosis",
-        question_english=f"What disease is in {pair_id}?",
+        question_english="What disease is this?",
         answer_english="Red leaf spot",
         question_vietnamese=question_vi,
         answer_vietnamese=answer_vi,
@@ -79,7 +81,7 @@ def _fail_vote(role: str, correction: str | None = "Sửa lại") -> JudgeVote:
 @pytest.fixture
 def validation_env(tmp_path):
     glossary_path = tmp_path / "glossary.csv"
-    glossary_path.write_text("source,target\ntea,chè\nred leaf spot,đốm lá đỏ\n", encoding="utf-8")
+    glossary_path.write_text("source,target\ntea,chè\nred leaf spot,đốm lá đỏ\nfoliage,lá\n", encoding="utf-8")
     runs_dir = tmp_path / "runs"
     settings = ValidationSettings(
         policy_version="val-v1",
@@ -88,57 +90,54 @@ def validation_env(tmp_path):
     )
     rule_settings = TranslationRuleSettings(english_words=frozenset({"leaf", "spot"}))
     glossary = GlossarySettings(path=glossary_path, version="terms-1")
-    metadata = {role: {"model": f"openai:{role}", "provider": "openai"} for role in settings.judge_roles}
 
     state = {
-        "rule_calls": [],
         "judge_calls": [],
         "repair_calls": [],
-        "rules_by_pair": {},
         "votes_by_key": {},
         "repair_error": None,
     }
 
-    def check_rules(pair, _glossary):
-        state["rule_calls"].append((pair.pair_id, pair.attempt))
-        return state["rules_by_pair"].get((pair.pair_id, pair.attempt), [])
+    class Judges:
+        metadata = {role: {"model": f"openai:{role}", "provider": "openai"} for role in settings.judge_roles}
 
-    async def run_judges(pair, _glossary, warning_flags):
-        state["judge_calls"].append((pair.pair_id, pair.attempt, list(warning_flags)))
-        return state["votes_by_key"].get((pair.pair_id, pair.attempt), [_pass_vote(r) for r in settings.judge_roles])
+        async def evaluate(self, pair, _glossary, warning_flags):
+            state["judge_calls"].append((pair.pair_id, pair.attempt, list(warning_flags)))
+            return state["votes_by_key"].get(
+                (pair.pair_id, pair.attempt), [_pass_vote(r) for r in settings.judge_roles]
+            )
 
-    async def repair_pair(run_id, batch_id, pair_id, feedback):
-        state["repair_calls"].append((run_id, batch_id, pair_id, feedback))
-        if state["repair_error"] is not None:
-            raise state["repair_error"]
-        repaired = _make_pair(
-            pair_id,
-            run_id=run_id,
-            batch_id=batch_id,
-            attempt=2,
-            answer_vi="Đốm lá đỏ đã sửa",
-            repair_feedback=feedback,
-        )
-        with (runs_dir / run_id / "translations.jsonl").open("a", encoding="utf-8") as artifact:
-            artifact.write(repaired.model_dump_json(exclude_none=True) + "\n")
-        return repaired
+    class Translator:
+        async def translate(self, request):
+            run_id, batch_id = request.run_id, request.batch_id
+            pair_id, feedback = request.pair_ids[0], request.repair_feedback
+            state["repair_calls"].append((run_id, batch_id, pair_id, feedback))
+            if state["repair_error"] is not None:
+                raise state["repair_error"]
+            repaired = _make_pair(
+                pair_id,
+                run_id=run_id,
+                batch_id=batch_id,
+                attempt=2,
+                answer_vi="Đốm lá đỏ đã sửa",
+                repair_feedback=feedback,
+            )
+            with (runs_dir / run_id / "translations.jsonl").open("a", encoding="utf-8") as artifact:
+                artifact.write(repaired.model_dump_json(exclude_none=True) + "\n")
+            return [repaired]
 
     def build_service(
         *,
         custom_settings: ValidationSettings | None = None,
         custom_rules: TranslationRuleSettings | None = None,
         custom_glossary: GlossarySettings | None = None,
-        with_repair: bool = True,
     ) -> ValidationService:
         return ValidationService(
             settings=custom_settings or settings,
             rule_settings=custom_rules or rule_settings,
-            glossary=custom_glossary or glossary,
-            runs=runs_dir,
-            rule_checker=check_rules,
-            judge_runner=run_judges,
-            judge_models_metadata=metadata,
-            repair_pair=repair_pair if with_repair else None,
+            runs=RunStore(runs_dir, custom_glossary or glossary),
+            judges=Judges(),
+            translator=Translator(),
         )
 
     return runs_dir, glossary_path, settings, rule_settings, glossary, state, build_service
@@ -153,14 +152,13 @@ def _client_for(service: ValidationService):
 
 def test_validate_batch_handles_blocking_warning_repair_and_resume(validation_env):
     runs_dir, _, _, _, _, state, build_service = validation_env
-    _write_translation_run(runs_dir, [_make_pair("p_pass"), _make_pair("p_block"), _make_pair("p_repair")])
-
+    pairs = [
+        _make_pair("p_pass", answer_vi="Đốm lá đỏ trên lá"),
+        _make_pair("p_block").model_copy(update={"answer_english": "2 red leaf spot"}),
+        _make_pair("p_repair"),
+    ]
+    _write_translation_run(runs_dir, pairs)
     warning = PersistedRuleFlag(rule="added_label", details=("lá",), severity="warning", field="answer")
-    blocking = PersistedRuleFlag(rule="number_mismatch", details=("missing 2",), severity="blocking", field="answer")
-    state["rules_by_pair"] = {
-        ("p_pass", 1): [warning],
-        ("p_block", 1): [blocking],
-    }
     state["votes_by_key"] = {
         ("p_repair", 1): [_fail_vote("judge_a", "Sửa tên"), _pass_vote("judge_b"), _pass_vote("judge_c")],
         ("p_repair", 2): [_pass_vote("judge_a"), _pass_vote("judge_b"), _pass_vote("judge_c")],
@@ -191,13 +189,13 @@ def test_validate_batch_handles_blocking_warning_repair_and_resume(validation_en
         assert len(state["repair_calls"]) == 1
 
         # Second call resumes without re-running rules, judges, or repair.
-        state["rule_calls"].clear()
         state["judge_calls"].clear()
         state["repair_calls"].clear()
-        resumed = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+        with patch("src.validation.service.check_pair") as check_rules:
+            resumed = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+            check_rules.assert_not_called()
         assert resumed.status_code == 200
         assert resumed.json() == summary
-        assert state["rule_calls"] == []
         assert state["judge_calls"] == []
         assert state["repair_calls"] == []
 

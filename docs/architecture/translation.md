@@ -121,7 +121,7 @@ A different second repair returns HTTP 409. Validation, pilot approval and batch
 
 The local endpoint processes selected pairs sequentially. It does not submit a provider batch. For small interactive tests, send the desired IDs to the local endpoint and reuse the same run and batch IDs on retry.
 
-For an offline [Batch API](https://developers.openai.com/api/docs/guides/batch) test, construct one `/v1/responses` request per pair with the same `translation_payload` function, configured prompt and model. Use `VietnamesePair.model_json_schema()` for structured output. Keep a local mapping from unique `custom_id` values to pair IDs. Send only source text and matched terms.
+For an offline [Batch API](https://developers.openai.com/api/docs/guides/batch) test, build one `/v1/responses` request per pair. Use the configured prompt and model. Send `question_english` and `answer_english`. Include `question_glossary` or `answer_glossary` only when the corresponding text matches [glossary terms](#glossary). Use `VietnamesePair.model_json_schema()` for structured output. Keep a local mapping from unique `custom_id` values to pair IDs.
 
 Check completion and failures before scoring. Join responses by `custom_id` because output order can change. Validate each response with `VietnamesePair.model_validate_json` and compare the two fields separately with the source. Review possible added terms manually, including synonyms and shorter terms inside a longer phrase.
 

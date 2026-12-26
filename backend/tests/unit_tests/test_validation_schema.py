@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from src.validation.rules import RuleFlag, TranslationRule
+from src.validation.rules import RuleField, RuleFlag, TranslationRule
 from src.validation.schema import (
     JudgeVote,
     PairVerdict,
@@ -79,7 +79,8 @@ def test_persisted_rule_flag_defaults_and_converts_rule_flag():
     assert flag.severity == "blocking"
     assert flag.field == "pair"
 
-    converted = PersistedRuleFlag.from_rule_flag(RuleFlag(TranslationRule.LEFTOVER_ENGLISH, ("spot",)), field="answer")
+    rule = RuleFlag(TranslationRule.LEFTOVER_ENGLISH, ("spot",), field=RuleField.ANSWER)
+    converted = PersistedRuleFlag.model_validate(rule, from_attributes=True)
     assert converted.rule == "leftover_english"
     assert converted.details == ("spot",)
     assert converted.severity == "blocking"

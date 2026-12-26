@@ -111,6 +111,12 @@ function batchView() {
     questions: QUESTION_TYPES.map(([label, n]) => [label, n]), filters: '', colours: ''
   };
 }
+function edaSide({ findings, questions }) {
+  const { find } = edaState();
+  return `${findings.length ? `<section><h3>Check these</h3>${findings.map((f) => `<button class="find-i" data-act="eda_find" data-id="${f.id}" aria-pressed="${f.id === find}"><b>${f.value}</b><span>${esc(f.label)}</span></button>`).join('')}</section>` : ''}
+    ${shareBars('Question type', questions)}`;
+}
+// The batch report keeps the facts beside the table. The dashboard shows them in its right pane.
 function edaSection(isBatch) {
   const st = edaState(), view = isBatch ? batchView() : sourceView(), { classes, by, whole, unit } = view;
   if (!whole) return `<section class="eda"><h2>Sample distribution</h2>${noData(`No ${unit} yet`)}</section>`;
@@ -127,15 +133,12 @@ function edaSection(isBatch) {
   return `<section class="eda">
     <div class="head"><div><h2>Sample distribution</h2><p class="sub"><b>${fmt(total)}</b> ${filtered ? `of ${fmt(whole)} ${unit}, <b>${pct(total, whole)}</b> of the total` : unit}</p></div>
       ${filtered ? '<button class="btn sm" data-act="eda_clear">Clear filters</button>' : ''}</div>
-    <div class="eda-tools">${view.filters}${edaSelect('level', 'Rows', [['disease', 'Crop and disease'], ['crop', 'Crop']])}${view.colours}${edaSelect('order', 'Order', Object.entries(EDA_ORDERS).map(([key, [label]]) => [key, label]))}</div>
-    <div class="eda-cols">
+    <div class="eda-tools">${view.filters}${edaSelect('level', 'Rows', [['disease', 'By disease'], ['crop', 'By crop']])}${view.colours}${edaSelect('order', 'Order', Object.entries(EDA_ORDERS).map(([key, [label]]) => [key, label]))}</div>
+    <div ${isBatch ? 'class="eda-cols"' : ''}>
       <div>
         ${ratio(legend.map(([label, n, colour]) => [`${label} (${pct(n, total, 0)})`, n, colour]))}
         ${table([...(st.level === 'crop' ? ['Crop'] : CLASS_HEADS), BAR_HEAD, [isBatch ? 'Pairs' : 'Samples', 'num'], ['Share', 'num share-col'], ...view.columns.map(([label]) => [label, 'num'])], body, { cls: 'dist' })}
       </div>
-      <div class="eda-side">
-        ${view.findings.length ? `<section><h3>Check these</h3>${view.findings.map((f) => `<button class="find-i" data-act="eda_find" data-id="${f.id}" aria-pressed="${f === marked}"><b>${f.value}</b><span>${esc(f.label)}</span></button>`).join('')}</section>` : ''}
-        ${shareBars('Question type', view.questions)}
-      </div>
+      ${isBatch ? `<div class="eda-side">${edaSide(view)}</div>` : ''}
     </div></section>`;
 }

@@ -11,8 +11,10 @@
 | `39c511b` style(console): write the interface text in plain sentences | The text follows ASD-STE100 and has no separator symbols. |
 | `604a84d` feat(console): split the dashboard and the run page into two panes | The list and the details scroll in separate panes. |
 | `f8e0abb` style(console): align the figures and always show every status | Fewer figures compete for attention, and a failed run always shows in the same place. |
+| `b90fd2e` feat(api): name sources and record the start of each run | People can trace a file name and a start time, but not a hash. |
+| `d965f4d` feat(console): trace sources and runs by name with ring charts | A click on a source limits the page to it. Refresh reads the sources again. |
 
-All 394 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
+All 396 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
 
 ### 2026-12-26 20:12 UTC+07:00 — Calibration and batch runs in the review console
 

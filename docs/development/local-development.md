@@ -163,6 +163,8 @@ The console shows the file name of each source. To rename a source, import the s
 1. Configure `models.translation`, the roles in `validation.judge_roles`, and the glossary. Restart the API.
 2. Choose **Dry run** to try translation and validation before calibration. Use **New batch** for production after activation.
 3. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
+   Enter a **Run ID** to give the run a name. Use letters, numbers, hyphens and underscores. An empty field gives an automatic ID.
+   An ID that exists is refused. You cannot change the ID after the start.
 4. Start the run. The run page shows progress, the verdict of each pair and the vote of each judge.
 5. Open **Dashboard** to compare batches, validated samples and verdicts across sources.
 

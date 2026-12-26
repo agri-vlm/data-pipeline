@@ -20,8 +20,8 @@ function serviceStrip() {
 }
 const toneOf = state => 't-' + (STATE_TAG[state.toUpperCase()] || 'mute');
 const modeName = run => run.mode === 'production' ? 'Production' : 'Dry run';
-// A UUID shows its first eight characters. Other IDs stay whole.
-const shortId = id => id.replace(/^run_/, '').replace(/^([0-9a-f]{8})-[0-9a-f-]{27}$/, '$1');
+// A UUID shows its first eight characters. An ID that a person typed stays whole.
+const shortId = id => id.replace(/^(?:run_)?([0-9a-f]{8})-[0-9a-f-]{27}$/, '$1');
 // People read the name of a file and the start of a run. The full ID stays in the tooltip.
 function sourceName(id) {
   if (!id) return 'Unknown source';
@@ -30,7 +30,9 @@ function sourceName(id) {
   return pipeline.datasets.filter(d => d.name === name).length > 1 ? `${name} (${id.slice(0, 4)})` : name;
 }
 const runStart = run => run.started_at ? new Date(run.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-const runName = run => `${modeName(run)}, ${runStart(run) || run.run_id}`;
+const describeRun = run => [modeName(run), runStart(run)].filter(Boolean).join(', ');
+const isNamed = run => shortId(run.run_id) === run.run_id;
+const runName = run => isNamed(run) ? run.run_id : describeRun(run);
 
 // A source keeps its colour in every chart because the slot follows the sorted ID, not the rank.
 const SOURCE_SLOTS = 5;
@@ -112,7 +114,7 @@ function renderResult({ counts_by_status: counts, validated, total_pairs: total 
 function renderHistory() {
   const { source } = edaState();
   const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
-    <td class="one-line"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(shortId(run.run_id))}</a></td>
+    <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(shortId(run.run_id))}</a></td>
     <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${renderResult(run)}</td></tr>`).join('');
@@ -210,7 +212,7 @@ function renderRun() {
   const policy = run?.policy_version ? ', policy ' + esc(run.policy_version) : '';
   const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
   const list = `<div class="pipeline-run">
-    ${head(title, esc(pipeline.runId) + policy, actions)}
+    ${head(esc(title), esc(run && isNamed(run) ? describeRun(run) : pipeline.runId) + policy, actions)}
     ${pipeline.pending || pipeline.error ? pipeline.notice() : ''}
     ${run ? renderRunProgress(run) + renderPairActivity(run) : ''}
   </div>`;

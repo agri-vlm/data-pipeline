@@ -47,10 +47,13 @@ def select_sample(page, count):
 
 
 def run_batch(page, mode):
+    run_id = f"e2e_{mode.replace(' ', '-')}"
+    page.locator('input[name="run_id"]').fill(run_id)
     page.locator('input[name="processing_size"]').fill("2")
     page.locator('input[name="auto_repair"]').check()
     page.get_by_role("button", name=f"Start {mode}").click()
     page.get_by_text("Completed", exact=True).wait_for()
+    page.get_by_role("heading", name=run_id, exact=True).wait_for()
     page.get_by_text("Validated 4 / 4").wait_for()
     assert page.locator(".run-entry").count() == 4
     page.locator(".run-entry").last.click()

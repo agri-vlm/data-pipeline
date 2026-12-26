@@ -4,6 +4,7 @@ class Pipeline {
   runs = [];
   processingSize = 1;
   autoRepair = false;
+  newRunId = '';
   pending = '';
   error = '';
   revision = 0;

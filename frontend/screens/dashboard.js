@@ -117,7 +117,7 @@ function renderHistory() {
     <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${renderResult(run)}</td></tr>`).join('');
-  const list = `${serviceStrip()}${head('Dashboard', 'Open a run to see its translation and validation progress.',
+  const list = `${serviceStrip()}${head('Dashboard', '',
     '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Trial run</button>' + newBatchButton() + '</div>')}
     ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${source ? `<span class="muted">Only ${esc(sourceName(source))}</span><button class="linkbtn" data-act="trace_source" data-id="${esc(source)}">Show all sources</button>` : ''}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>

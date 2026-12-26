@@ -161,14 +161,12 @@ function renderSourceStatistics(dataset) {
   </div>`;
 }
 
-function renderFilters(dataset, canChoose) {
+function renderFilters(dataset) {
   const o = pipeline.options;
   const chips = (key, label, values) => values.length ? `<div class="field">${label}<div class="chips">
     ${values.map(value => `<button type="button" class="chip" data-act="sample_filter" data-key="${key}"
       data-id="${esc(value)}" aria-pressed="${o[key].includes(value)}">${esc(sentence(value))}</button>`).join('')}</div></div>` : '';
   return card('Selection', `<form class="add-form" data-submit="sample_preview">
-    ${canChoose ? `<label class="field">Source<select class="input" data-change="sample_dataset">
-      ${pipeline.datasets.map(d => opt(d.dataset_id, o.dataset_id, sourceName(d.dataset_id))).join('')}</select></label>` : ''}
     <span class="hint">The filters show the values in this source. An empty filter includes all values.</span>
     ${chips('splits', 'Splits', SPLITS.map(([split]) => split).filter(split => split !== 'held' && dataset.splits[split]))}
     ${chips('crops', 'Crops', dataset.crops)}
@@ -196,7 +194,6 @@ function renderSample() {
       `<button class="btn primary" data-act="sample_confirm" ${p.selected_pairs ? '' : 'disabled'}>Confirm selection</button>`}`);
 }
 
-ACTIONS.sample_dataset = el => pipeline.choose(pipeline.datasets.find(d => d.dataset_id === el.value));
 ACTIONS.sample_source = el => pipeline.choose(pipeline.datasets.find(d => d.dataset_id === el.dataset.id));
 ACTIONS.sample_filter = el => {
   const { key, id } = el.dataset;
@@ -238,8 +235,8 @@ function createSelectionScreen(title, mode) {
       const list = `${head(title, mode ? '' : 'Import a file, then select the samples to use.', actions)}
         ${pipeline.notice()}${renderModeNotice(mode)}
         <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
-          ${mode ? '' : renderSourceList()}
-          ${dataset ? renderFilters(dataset, !!mode) : mode && !pipeline.pending && !pipeline.error ? noData('No sources yet') : ''}
+          ${renderSourceList()}
+          ${dataset ? renderFilters(dataset) : ''}
           <div id="sample-result">${renderSample()}${mode && pipeline.selection ? renderLaunch(mode) : ''}</div>
         </fieldset>`;
       return pane(title, list) + (dataset ? pane('Statistics', renderSourceStatistics(dataset), '', 'p-side') : '');

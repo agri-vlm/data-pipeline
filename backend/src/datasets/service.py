@@ -5,7 +5,7 @@ from itertools import zip_longest
 from pathlib import Path
 from random import Random
 
-from src.datasets.schema import DatasetSummary, PreviewPair, SelectionRequest, SelectionSummary
+from src.datasets.schema import DatasetSummary, PreviewPair, SampleCount, SelectionRequest, SelectionSummary
 from src.datasets.store import DatasetStore, Selection
 from src.ingestion.curated_pair import CuratedColumns, CuratedPair
 
@@ -20,6 +20,7 @@ class DatasetService:
     @staticmethod
     def _summarize(dataset_id: str, pairs: list[CuratedPair]) -> DatasetSummary:
         eligible = [pair for pair in pairs if pair.split != "held"]
+        samples = Counter((pair.labels.crop, pair.labels.disease, pair.question_type, pair.split) for pair in pairs)
         return DatasetSummary(
             dataset_id=dataset_id,
             total_pairs=len(pairs),
@@ -29,6 +30,10 @@ class DatasetService:
             splits=Counter(pair.split for pair in pairs),
             crops=sorted({pair.labels.crop for pair in eligible}),
             question_types=sorted({pair.question_type for pair in eligible}),
+            distribution=[
+                SampleCount(crop=crop, disease=disease, question_type=question_type, split=split, pairs=count)
+                for (crop, disease, question_type, split), count in sorted(samples.items())
+            ],
         )
 
     def list_datasets(self) -> list[DatasetSummary]:

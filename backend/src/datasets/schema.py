@@ -5,6 +5,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class SampleCount(BaseModel):
+    crop: str
+    disease: str
+    question_type: str
+    split: str
+    pairs: int
+
+
 class DatasetSummary(BaseModel):
     dataset_id: str
     total_pairs: int
@@ -14,6 +22,7 @@ class DatasetSummary(BaseModel):
     splits: dict[str, int]
     crops: list[str]
     question_types: list[str]
+    distribution: list[SampleCount]
 
 
 class SelectionRequest(BaseModel):

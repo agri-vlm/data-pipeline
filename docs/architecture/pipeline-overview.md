@@ -27,8 +27,8 @@ The linker thresholds have a separate calibration. See [Linking](ingestion.md#li
 
 | Rule | Status | Content |
 |---|---|---|
-| Records | Design | Each step records its model, prompt, glossary version, and raw output. |
-| Run isolation | Design | Each run writes to its own folder, `data/runs/<run_id>/`. |
+| Records | Translation and validation, without the raw output | Each step records its model, prompt, glossary version, and raw output. |
+| Run isolation | Done | Each run writes to its own [run folder](#run-folders). |
 | Prompts | Design | Git is the source of truth for prompts. |
 | Model cache | Calibration only | `inference/cached_model.py` keeps each response on disk, so a repeated call is not paid again. A cache hit keeps the tokens and latency of the paid call. |
 | Image cache | Planned | Silver keeps image embeddings and match results in a separate cache. |
@@ -54,7 +54,7 @@ The app validates the file at startup. The app does not start if a section is un
 
 | Section | Content |
 |---|---|
-| `app` | API title, log level and output directory |
+| `app` | API title, log level and output directory (`app.data_dir`) |
 | `providers` | Connection and shared settings of each provider |
 | `models` | Model of each role, and the settings that override the provider settings |
 | `question_table` | Column names of the question table export |
@@ -87,14 +87,71 @@ Open questions from the [Databricks Free Edition limitations](https://docs.datab
 - **Access:** An account has one workspace, and no user limit is given. Can the team of four share it?
 - **Data loss:** There is no SLA, and Databricks can delete an inactive account. Is this risk acceptable for the tracking history?
 
+## Datasets and selections
+
+The review console calls an imported dataset a source. It is not an [ingestion source](ingestion.md#sources), and the import does not write to Bronze.
+
+The API stores these files in `<app.data_dir>/datasets/`:
+
+| File | Content |
+|---|---|
+| `<dataset_id>.parquet` | Snapshot of the imported file. The `dataset_id` is the SHA-256 of its bytes. |
+| `<dataset_id>.name` | Name of the dataset |
+| `<selection_id>.json` | Confirmed selection: criteria, column mapping and ordered pair IDs. The `selection_id` is the SHA-256 of this file. |
+
+- **Name:** The `name` parameter of the import request gives the name. The console sends the file name without `.parquet`. A new import of the same content with a different name replaces it. Without a name, the summary gives `null`.
+- **Checks:** The import rejects duplicate pair IDs, a group in more than one split, and an image with inconsistent metadata. Each read compares the file with its SHA-256.
+- **Counts:** `distribution` in the dataset summary gives the number of pairs for each crop, disease, question type and split. It includes `held` pairs. A selection never includes them.
+
+## API runs
+
+An API run translates and validates one confirmed selection. Its `mode` is `dry_run` or `production`. Production requires an [active policy](calibration.md#active-policy).
+
+The run divides the selection into chunks of `processing_size` pairs. It translates and validates one chunk before it starts the next chunk.
+
+The run summary contains these fields:
+
+| Field | Content |
+|---|---|
+| `run_id`, `selection_id`, `mode` | Values from the start request |
+| `dataset_id` | Dataset of the selection |
+| `processing_size` | Maximum number of pairs in a chunk |
+| `started_at` | Time of the first start, in UTC. A resume does not change it. |
+| `status` | `running`, `completed`, `failed` or `cancelled` |
+| `total_pairs`, `translated`, `validated` | Pairs in the selection, and pairs in the chunks that completed each stage |
+| `counts_by_status` | Number of validated pairs for each [verdict status](validation.md#routes-step-6) |
+| `policy_version` | Active policy at the start, or `null` |
+| `error` | Reason for a failure |
+
+### Run folders
+
+| Work | Folder |
+|---|---|
+| API run | `<app.data_dir>/api-runs/<mode>/<run_id>/` |
+| Direct request to `/translation` or `/validation` | `<app.data_dir>/runs/<run_id>/` |
+| Calibration | `<app.data_dir>/calibration/<run_id>/`, with the [calibration files](calibration.md#commands) |
+
+The first two folders contain `translations.jsonl`, `validations.jsonl` and one policy file for each stage. Each policy file pins the settings of its stage.
+
+The checkpoint of an API run is `<app.data_dir>/api-runs/<run_id>.json`. A lock file beside it permits only one active execution. A run ID is unique across the two modes.
+
+### Resume and cancel
+
+- A cancellation or an API shutdown stops the run after the current chunk.
+- If the process stops during a run, the API reports the run as `failed`.
+- A failed or cancelled run can resume. A completed run cannot.
+- A resume starts at the first chunk that is not validated. It reuses the saved translations and verdicts of that chunk.
+- A resume requires the same selection, dataset and active policy version. The pinned stage settings must also be the same.
+- Use one API worker. Only the worker that started a run can cancel it.
+
 ## Module layout
 
-The API supports local runs with one worker.
+The API supports local runs with one worker. See [Resume and cancel](#resume-and-cancel).
 
 | Module in `backend/src/` | Responsibility | Status |
 |---|---|---|
-| `main.py` | Loads the configuration and mounts the routers under `/api/v1`. `/health` stays outside the version because probes must not change with the API. | Done |
-| `inference/model_factory.py` | Builds one shared client for each provider and one Pydantic AI model for each role. The lifespan keeps them in `app.state.providers` and `app.state.models`, and closes the clients at shutdown. | OpenAI only |
+| `main.py` | Loads the configuration, builds the services and mounts the routers under `/api/v1`. `/health` stays outside the version because probes must not change with the API. | Done |
+| `inference/model_factory.py` | Builds one shared client for each provider and one Pydantic AI model for each role. The lifespan keeps them in `app.state.providers` and `app.state.models`, and closes the clients at shutdown. The calibration candidates are in `app.state.calibration_models` and share the clients. | OpenAI only |
 | `ingestion/source_definition.py` | Declares a source and loads its YAML file. | Done |
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
@@ -103,14 +160,14 @@ The API supports local runs with one worker.
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
 | `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt to the full artifact. | Batch and repair endpoint |
 | `validation/service.py` | Checks translations, gathers judge votes, and runs optional repair. | Pair validation |
-| `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
-| `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |
+| `validation/rules.py` | Checks one translated pair (`5.1`). `check_pair()` returns a list of flags, each with the rule, its details, severity and field. | Done |
+| `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Done |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the text-only check and the reference gap |
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
-| `datasets/` | Imports a joined Parquet file. Previews and saves samples by group. | Done |
+| `datasets/` | Imports a joined Parquet file. Previews and saves [selections](#datasets-and-selections) by group. | Done |
 | `pipeline/` | Reports available workflows and the active policy version. | Done |
-| `runs/` | Runs translation and validation in chunks. Stores checkpoints, counts and per-pair verdicts. | Dry run and production |
+| `runs/` | Does translation and validation in chunks as [API runs](#api-runs). Stores checkpoints, counts and per-pair verdicts. | Dry run and production |
 
 `rules.py` has a known false alarm: a number in words that becomes a digit in the translation.
 
@@ -121,6 +178,6 @@ These parts have no module yet:
 3. Generation of [more QA pairs](ingestion.md#more-qa-pairs)
 4. Blind audit, text-only check, and monitoring in the batch gate
 5. Release (step `8`)
-6. Review UI connected to the API
+6. Endpoints for [human review](validation.md#human-review). The review screen of the console does not call the API.
 
 `backend/notebooks/` will import from `backend/src/` for data exploration and prompt trials.

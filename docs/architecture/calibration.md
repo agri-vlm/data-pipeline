@@ -54,7 +54,7 @@ The [review console](../development/local-development.md#frontend) uses the foll
 
 | Request | Result |
 |---|---|
-| `GET /{run_id}` | Read the step, status and report. A new ID starts no work. |
+| `GET /{run_id}` | Read the step, status and report. A new ID starts no work. The API returns HTTP 409 while a step runs. |
 | `POST /{run_id}/{step}` | Send `{}` as JSON to start or resume `refine`, `grid` or `final`. The request waits for the step. |
 | `PUT /{run_id}/grades` | Submit the sheet revision and one grade per item. Each grade has `item_id`, boolean `has_error` and nullable `note`. |
 
@@ -65,11 +65,6 @@ Without a selection, a new run reads the configured source. Reopen a sampled run
 
 While the status is `waiting_for_grades`, the response includes the blind sheet and hides the candidate and report.
 The API rejects stale sheets and requests for the wrong step with HTTP 409.
-The `locked` status identifies a tested policy. The running API keeps its startup configuration.
-Final records the SHA-256 digest of `locked.yaml` in the run state.
-Production requires a restart with that exact file in its original run directory.
-Older locks without a digest and tests with repeated models do not enable production.
-The API verifies the glossary at startup and before each production stage.
 
 Calibration writes each run to `<app.data_dir>/calibration/<run_id>/`.
 
@@ -81,6 +76,16 @@ Calibration writes each run to `<app.data_dir>/calibration/<run_id>/`.
 | `held-out.json` | Marker that held-out is open, with the candidate hash |
 | `responses.jsonl` | Each paid model response. A rerun reads it and does not pay again. |
 | `runs/` | Translation and validation files of each combination |
+
+### Active policy
+
+The `locked` status identifies a tested policy. The running API keeps its startup configuration.
+Final records the SHA-256 digest of `locked.yaml` in the run state.
+Production requires a restart with that exact file in its original run directory.
+Older locks without a digest and tests with repeated models do not enable production.
+The API verifies the glossary at startup. A different glossary leaves production off.
+While a policy is active, each [API run](pipeline-overview.md#api-runs) verifies the glossary again before each stage of a chunk. This includes dry runs.
+Direct requests to `/translation` and `/validation` do not check the active policy.
 
 ### How the code applies the steps
 

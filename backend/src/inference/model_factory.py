@@ -1,11 +1,15 @@
 """Builds the Pydantic AI providers and the model of each pipeline role from the pipeline config."""
 
+import warnings
 from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from pydantic_ai.models import Model
+from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+
+# The library exposes no public way to ask which sampling settings a reasoning model drops.
+from pydantic_ai.models.openai._reasoning import drop_sampling_params_for_reasoning
 from pydantic_ai.providers import Provider
 from pydantic_ai.providers.openai import OpenAIProvider
 
@@ -67,7 +71,8 @@ def build_models(
     """Builds the model of each role on the shared provider, with the role's settings over the provider's.
 
     Raises:
-        ValueError: A model name is malformed, its provider is not configured, or a setting is unknown.
+        ValueError: A model name is malformed, its provider is not configured, or a setting is unknown or would
+            not reach the provider.
     """
     models = {}
     for role, config in role_configs.items():
@@ -80,8 +85,27 @@ def build_models(
         _check_setting_names(location, provider_name, config.settings)
         _, model_class, _ = PROVIDER_CLASSES[provider_name]
         settings = provider_configs[provider_name].settings | config.settings
-        models[role] = model_class(model_id, provider=providers[provider_name], settings=settings)
+        model = model_class(model_id, provider=providers[provider_name], settings=settings)
+        _check_settings_are_sent(location, model, settings)
+        models[role] = model
     return models
+
+
+def _check_settings_are_sent(location: str, model: OpenAIResponsesModel, settings: Mapping[str, Any]) -> None:
+    # Pydantic AI drops these with a warning or silently, so configurations that differ only in them are identical.
+    profile = model.profile
+    dropped = settings.keys() & (model.unsupported_settings | set(profile.get("openai_unsupported_model_settings", ())))
+    _, parameters = model.prepare_request(None, ModelRequestParameters())
+    kept = dict(settings)
+    with warnings.catch_warnings(action="ignore"):
+        drop_sampling_params_for_reasoning(profile, kept, parameters)
+    dropped |= settings.keys() - kept.keys()
+    # The model may not think at all, or the OpenAI effort replaces the unified one.
+    if "thinking" in settings and (parameters.thinking is None or "openai_reasoning_effort" in settings):
+        dropped.add("thinking")
+    if dropped:
+        names = ", ".join(sorted(dropped))
+        raise ValueError(f"{location}: settings not sent to {model.system}:{model.model_name}: {names}")
 
 
 def _check_setting_names(location: str, provider_name: str, settings: Mapping[str, Any]) -> None:

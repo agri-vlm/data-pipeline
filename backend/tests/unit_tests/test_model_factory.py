@@ -95,3 +95,41 @@ def test_api_key_is_required_only_for_a_used_provider(api_key):
         build_providers(
             provider_configs, {"translation": RoleModelConfig(model="openai:gpt-6-luna")}, {"openai": api_key}
         )
+
+
+@pytest.mark.parametrize(
+    ("model", "settings", "setting"),
+    [
+        ("gpt-6-luna", {"top_k": 5}, "top_k"),
+        ("gpt-6-luna", {"top_k": 5, "thinking": False}, "top_k"),
+        ("gpt-6-luna", {"seed": 1}, "seed"),
+        ("gpt-6-luna", {"top_p": 0.5}, "top_p"),
+        ("gpt-6-luna", {"top_p": 0.5, "thinking": "low"}, "top_p"),
+        ("gpt-6-luna", {"temperature": 0.5}, "temperature"),
+        ("gpt-6-luna", {"top_p": 0.5, "thinking": False, "openai_reasoning_effort": "low"}, "thinking, top_p"),
+        ("o3", {"top_p": 0.5, "thinking": False}, "top_p"),
+        ("gpt-4.1", {"thinking": "low"}, "thinking"),
+    ],
+)
+def test_setting_that_would_not_reach_the_provider_is_named(model, settings, setting):
+    with pytest.raises(ValueError, match=rf"models\.judge: settings not sent to openai:{model}: {setting}$"):
+        build({}, judge={"model": f"openai:{model}", "settings": settings})
+
+
+def test_inherited_provider_setting_is_checked_against_the_role_model():
+    with pytest.raises(ValueError, match=r"models\.judge: .*: top_p$"):
+        build({"top_p": 0.5}, judge={"model": "openai:gpt-6-luna"})
+
+
+@pytest.mark.parametrize(
+    ("model", "settings"),
+    [
+        ("gpt-6-luna", {"top_p": 0.5, "temperature": 0.5, "thinking": False}),
+        ("gpt-6-luna", {"top_p": 0.5, "openai_reasoning_effort": "none"}),
+        ("gpt-4.1", {"top_p": 0.5}),
+    ],
+)
+def test_sampling_settings_are_accepted_while_the_model_does_not_reason(model, settings):
+    _, models = build({}, judge={"model": f"openai:{model}", "settings": settings})
+
+    assert models["judge"].settings == settings

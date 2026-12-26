@@ -30,7 +30,7 @@ The linker thresholds have a separate calibration. See [Linking](ingestion.md#li
 | Records | Design | Each step records its model, prompt, glossary version, and raw output. |
 | Run isolation | Design | Each run writes to its own folder, `data/runs/<run_id>/`. |
 | Prompts | Design | Git is the source of truth for prompts. |
-| Model cache | Planned | An on-disk cache lets repeat runs use the results again. A cache hit records the run that used it. |
+| Model cache | Calibration only | `inference/cached_model.py` keeps each response on disk, so a repeated call is not paid again. A cache hit keeps the tokens and latency of the paid call. |
 | Image cache | Planned | Silver keeps image embeddings and match results in a separate cache. |
 | Traces | Planned | Each call, cache hit, retry, review, and gate event goes to a local log. Each event has a `run_id`, `batch_id`, `pair_id`, and `call_id`. |
 | MLflow export | Planned | `backend/src/inference/` records the call metadata. `backend/src/validation/service.py` publishes the pair traces after `decide()`, with one MLflow run for each batch. |
@@ -39,13 +39,10 @@ MLflow gets a sample of the `PASS` traces and all the `REPAIR` and `HUMAN` trace
 
 The model cache key is a hash of these items:
 
-1. Sample
-2. Image hash or image bytes
-3. Provider and model revision
-4. Rendered prompt
-5. Model inference settings
-6. Glossary version
-7. Rules version
+1. Provider and model
+2. Model inference settings
+3. Request: instructions, messages, and output schema
+4. Replicate, so that equal judges do not share a vote
 
 ### Configuration
 
@@ -61,6 +58,8 @@ The app validates the file at startup. The app does not start if a section is un
 | `glossary` | CSV path relative to the YAML file and glossary version |
 | `translation` | Joined English Parquet path, column overrides, policy version and model instructions |
 | `translation_rules` | Words that count as leftover English |
+| `validation` | Judge roles, judge prompt, pass rule and policy version |
+| `calibration` | Candidate models and prices, baseline, sample plan and thresholds |
 
 To add a section, add a model to the module that uses it and a field to `PipelineConfig`.
 
@@ -104,7 +103,8 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
-| `calibration/` | Does `C1` to `C4` offline, with the parsing and `decision.py` from validation. It has no router. | Planned |
+| `calibration/` | Does `C1` to `C4` offline as [three commands](calibration.md#commands), with the translation and validation services. It has no router. | Done, except the text-only check and the reference gap |
+| `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
 | `runs/` | Gives endpoints for runs, rejected rows, and batch reports. | Planned |
 
 `rules.py` has a known false alarm: a number in words that becomes a digit in the translation.

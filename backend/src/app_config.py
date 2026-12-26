@@ -11,6 +11,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.calibration.schema import CalibrationSettings
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
 from src.translation.glossary import GlossarySettings
 from src.translation.question_table import QuestionTableSettings
@@ -58,6 +59,7 @@ class PipelineConfig(BaseModel):
     translation: TranslationSettings | None = None
     translation_rules: TranslationRuleSettings | None = None
     validation: ValidationSettings | None = None
+    calibration: CalibrationSettings | None = None
 
     @field_validator("models", mode="before")
     @classmethod

@@ -1,5 +1,34 @@
 # Progress
 
+### 2026-12-26 07:37 UTC+07:00 — Calibration reliability
+
+| Commit | Change |
+|---|---|
+| `0ae680b` refactor(calibration): reuse fold outcomes and simplify grading | Fold totals and the paired bootstrap use the same graded outcomes |
+| `0be7429` fix(calibration): reserve held-out groups across runs atomically | A shared lock protects the check and the marker write |
+| `7be32ca` fix(calibration): stop if a run folder cannot be cleared | Stale attempts cannot hide calls from the cost calculation |
+| `7e9d66a` fix(inference): index cached responses by byte offset on disk | A temporary SQLite index keeps the response history out of memory |
+
+Check: 366 backend tests and all 7 hooks passed. Eight processes competed for one leaf group. Exactly one reserved it. An offline replay of 50 pairs matched all five saved artifacts byte for byte with no provider calls.
+
+### 2026-12-26 00:56 UTC+07:00 — Calibration commands
+
+| Commit | Change |
+|---|---|
+| `50dac01` feat(calibration): add metrics and sample division | Held-out and folds never share a leaf group; bounds stay valid with zero errors |
+| `2ab44e4` feat(inference): cache model responses on disk for calibration | An identical call is paid once, also after an interruption |
+| `92576e4` fix(inference): refuse settings the provider never receives | Two combinations cannot differ only in a setting that the provider ignores |
+| `d361665` feat(calibration): add candidate and threshold settings | Models, prices and thresholds stay in the config, with no default thresholds |
+| `24ecaeb` feat(calibration): add blind grading sheet export and loading | People grade without seeing the model or the votes |
+| `357ab10` feat(calibration): plant known errors in translations | Natural errors are rare, so known errors measure the judges |
+| `c812652` feat(calibration): add baseline and refinement settings | The config names the baseline and the models that refine the prompts |
+| `e29096e` feat(calibration): run one combination with verdicts and cost | A combination runs through the unchanged translation and validation services |
+| `33bb9ba` feat(calibration): add candidate selection and final test rules | The report gives a reason for each choice and rejection |
+| `60c1799` feat(calibration): add the refine, grid and final commands | Each step stops for grades and continues when run again |
+| `8cc2951` feat(calibration): let one model fill several roles for a smoke test | A smoke test can run with fewer than four models |
+
+Check: 362 backend tests and all 7 pre-commit hooks passed. A live smoke test on 50 pairs with `openai:gpt-6-luna` in every role finished `refine`, `grid` and `final` with 716 paid calls and 0 invalid votes. A rerun of `final` made 0 calls. An agent filled in the grades and the thresholds accepted everything, so the result chooses no model.
+
 ### 2026-12-25 23:40 UTC+07:00 — Validation pipeline (steps 4.3–4.5)
 
 | Commit | Change |

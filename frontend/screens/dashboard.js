@@ -27,10 +27,8 @@ function sourceName(id) {
   if (!name) return `Unnamed ${id.slice(0, 6)}`;
   return pipeline.datasets.filter(d => d.name === name).length > 1 ? `${name} (${id.slice(0, 4)})` : name;
 }
-function runName(run) {
-  const start = run.started_at && new Date(run.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  return `${modeName(run)}, ${start || run.run_id}`;
-}
+const runStart = run => run.started_at ? new Date(run.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+const runName = run => `${modeName(run)}, ${runStart(run) || run.run_id}`;
 
 // A source keeps its colour in every chart because the slot follows the sorted ID, not the rank.
 const SOURCE_SLOTS = 5;
@@ -75,7 +73,7 @@ function renderOverview() {
   const states = ['running', 'completed', 'failed', 'cancelled']
     .map(state => `<span class="row tight" ${count('status', state) ? '' : 'data-zero'}>${status(state.toUpperCase())}<b>${fmt(count('status', state))}</b></span>`).join('');
   const stat = (label, value, note) => `<div class="stat"><span>${label}</span><b>${value}</b><span class="small">${note}</span></div>`;
-  return `<section><div class="head"><h2>Overview</h2><div class="row" role="status">${states}</div></div>
+  return `<section><div class="head"><h2>Overview</h2><div class="row" role="status"><span class="small muted">Batch status</span>${states}</div></div>
     <div class="stats">
       ${stat('Batches', fmt(runs.length), `${fmt(count('mode', 'production'))} production, ${fmt(count('mode', 'dry_run'))} dry run`)}
       ${stat('Sources', fmt(sources.length), `${fmt(sources.filter(source => source.batches).length)} used in batches`)}
@@ -94,8 +92,8 @@ function renderBreakdown() {
   const part = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   return `<div class="breakdown">
       ${part('Samples by source', renderSources(sources) + '<p class="hint">A pair in two batches counts two times.</p>')}
-      ${part('Verdicts', `${samples ? donut(mix, 'verdicts') : ''}<ul class="keys">${mix.map(([key, n, colour]) =>
-        `<li class="key" ${n ? '' : 'data-zero'}><i class="sw" style="background:var(${colour})"></i><span>${sentence(key)}</span><b>${fmt(n)}</b></li>`).join('')}</ul>`)}
+      ${part('Pair verdicts', `${samples ? donut(mix, 'pairs') : ''}<ul class="keys">${mix.map(([key, n, colour]) =>
+        `<li class="key" ${n ? '' : 'data-zero'}><i class="sw" style="background:var(${colour})"></i><span>${sentence(key)}</span><b>${fmt(n)}</b></li>`).join('')}</ul><p class="hint">Each validated pair gets one verdict. A pending pair waits for a reviewer.</p>`)}
       ${pipeline.datasets.length ? edaSide(sourceView()) : ''}
     </div>`;
 }
@@ -103,7 +101,8 @@ function renderBreakdown() {
 function renderHistory() {
   const { source } = edaState();
   const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
-    <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(runName(run))}</a></td><td>${status(run.status.toUpperCase())}</td>
+    <td class="one-line"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(run.run_id.replace('run_', '').slice(0, 8))}</a></td>
+    <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${progress(run.validated, run.total_pairs, 'pairs', '--blue')}</td></tr>`).join('');
   const list = `${serviceStrip()}${head('Dashboard', 'Open a run to see its translation and validation progress.',
@@ -111,7 +110,7 @@ function renderHistory() {
     ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${source ? `<span class="muted">Only ${esc(sourceName(source))}</span><button class="linkbtn" data-act="trace_source" data-id="${esc(source)}">Show all sources</button>` : ''}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
-    ${table(['Run', 'Status', 'Source', 'Validated'], rows,
+    ${table(['ID', 'Type', 'Started', 'Status', 'Source', 'Validated'], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
     ${pipeline.datasets.length ? edaSection(false) : ''}`;
   return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Breakdown', renderBreakdown(), '', 'p-side') : '');

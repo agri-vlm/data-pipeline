@@ -10,6 +10,7 @@ from pathlib import Path
 import duckdb
 import pytest
 import yaml
+from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -21,6 +22,7 @@ from src.calibration import __main__ as calibration_commands
 from src.calibration.run_directory import RunDirectory
 from src.calibration.schema import CalibrationError
 from src.calibration.service import CalibrationService
+from src.main import app
 
 PAIR_COUNT = 40
 MODEL_NAMES = ("alpha", "omega", "beta", "gamma", "delta", "luna", "sage")
@@ -499,3 +501,112 @@ def test_two_models_can_fill_every_role_when_the_config_allows_it(workspace):
     repeats = translator in {locked.models[role].model for role in locked.validation.judge_roles}
     assert locked.validation.allow_same_model_as_translation == repeats
     assert "repeated models" in workspace.read_report().split("## Sample")[0]
+
+
+def test_console_runs_all_steps_with_blind_grading_and_resume(workspace, monkeypatch):
+    config = workspace.root / "pilot.yaml"
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+
+    def build_fakes(providers, roles, clients):
+        if not roles:
+            return {}
+        assert set(roles) == set(MODEL_NAMES)
+        return workspace.world.build_models(workspace.config)
+
+    monkeypatch.setattr("src.main.build_models", build_fakes)
+    url = "/api/v1/calibration/run1"
+    with TestClient(app) as client:
+        assert client.get("/api/v1/calibration/invalid.id").status_code == 422
+        assert client.get(url).json()["status"] == "new"
+        assert not workspace.run_directory.exists()
+        assert client.post(f"{url}/final", json={}).status_code == 409
+        assert client.post(f"{url}/refine").status_code == 415
+        assert not workspace.world.paid
+        workspace.world.calls_until_failure = 1
+        assert client.post(f"{url}/refine", json={}).status_code == 502
+        workspace.world.calls_until_failure = None
+        first_call = workspace.world.paid[0]
+        for step in ("refine", "grid", "final"):
+            response = client.post(f"{url}/{step}", json={})
+            assert response.status_code == 200, response.text
+            run = response.json()
+            assert run["status"] == "waiting_for_grades"
+            assert run["step"] == step
+            assert client.get(url).json() == run
+            assert not run["report"] and not run["candidate"]
+            assert client.post(f"{url}/{step}", json={}).status_code == 409
+            sheet = run["sheet"]
+            assert set(sheet) == {"items", "revision"}
+            assert set(sheet["items"][0]) == {
+                "item_id",
+                "pair_id",
+                "question_english",
+                "answer_english",
+                "question_vietnamese",
+                "answer_vietnamese",
+                "has_error",
+                "note",
+            }
+            grades = [
+                {"item_id": row["item_id"], "has_error": "sai" in row["answer_vietnamese"], "note": "=1+2"}
+                for row in sheet["items"]
+            ]
+            body = {"revision": sheet["revision"], "grades": grades}
+            assert client.put(f"{url}/grades", json={**body, "grades": grades[:-1]}).status_code == 422
+            assert client.get(url).json() == run
+            assert client.put(f"{url}/grades", json=body).json()["status"] == "ready"
+            assert client.put(f"{url}/grades", json=body).status_code == 409
+            assert client.get(url).json()["step"] == step
+            result = client.post(f"{url}/{step}", json={})
+            assert result.status_code == 200, result.text
+        assert workspace.world.paid.count(first_call) == 1
+        locked = client.get(url).json()
+        assert locked["status"] == "locked"
+        assert locked["candidate"] and "Calibration report" in locked["report"]
+        assert (
+            locked["policy_version"]
+            == load_pipeline_config(workspace.run_directory / "locked.yaml").translation.policy_version
+        )
+        assert client.post(f"{url}/grid", json={}).status_code == 409
+
+
+def test_console_without_calibration_settings():
+    with TestClient(app) as client:
+        url = "/api/v1/calibration/run1"
+        assert client.get(url).status_code == 503
+        headers = {"Origin": "http://127.0.0.1:5173", "Access-Control-Request-Method": "PUT"}
+        assert (
+            client.options(url + "/grades", headers=headers).headers["access-control-allow-origin"] == headers["Origin"]
+        )
+        headers["Origin"] = "https://other.invalid"
+        assert client.options(url + "/grades", headers=headers).status_code == 400
+
+
+def test_console_pins_only_the_confirmed_pairs(workspace, monkeypatch):
+    config = workspace.root / "pilot.yaml"
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+    monkeypatch.setattr("src.main.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    with TestClient(app) as client:
+        dataset = client.post(
+            "/api/v1/datasets/import",
+            content=(workspace.root / "curated.parquet").read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        ).json()
+        criteria = dict(dataset_id=dataset["dataset_id"], sample_size=20, seed=7, method="random")
+        selection = client.post("/api/v1/selections", json=criteria).json()
+        selection_id = selection["selection_id"]
+        url = "/api/v1/calibration/run1"
+        response = client.post(f"{url}/refine", params={"selection_id": selection_id}, json={})
+        assert response.status_code == 200, response.text
+        assert client.get(url).json() == response.json()
+        assert client.get(url, params={"selection_id": "0" * 64}).status_code == 409
+        division = json.loads((workspace.run_directory / "state.json").read_text())["division"]
+        used = set(division["held_out"]).union(*division["folds"])
+        assert len(used) == 20
+        assert used == set(app.state.datasets.get_selection(selection_id).pair_ids)

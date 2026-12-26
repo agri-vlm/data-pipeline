@@ -54,8 +54,8 @@ function batchReport() {
         <div class="grid g2">
           ${small('Alias leaks', ['Question type', ['TRAIN', 'num'], ['VAL', 'num'], ['TEST', 'num']],
             ALIAS_LEAKS.map(([k, ...v]) => [k, ...v.map(bold)]))}
-          ${small('Asset rights', ['License', ['Images', 'num']], SOURCES.map((s) => [`${s.license} ${s.license.includes('NC') ? tag('FLAG', false) : ''}`, bold(fmt(s.images))]))}
-          ${small('Split ledger', ['Split', ['Images', 'num']], ['TRAIN', 'VAL', 'TEST (frozen)'].map((k, i) => [k, bold(fmt(sum(classStats('').map((c) => c.split[i]))))]))}
+          ${small('Asset rights', ['License', ['Images', 'num']], SOURCES.map((s) => [`${s.license} ${s.license.includes('NC') ? tag('FLAG') : ''}`, bold(fmt(s.images))]))}
+          ${small('Split ledger', ['Split', ['Samples', 'num']], ['TRAIN', 'VAL', 'TEST (frozen)'].map((k, i) => [k, bold(fmt(sum(classStats(sourceSamples(), []).map((c) => c.split[i]))))]))}
           ${small('Quality', ['Measure', ['Value', 'num']], QUALITY.map(([k, v]) => [esc(k), bold(esc(v))]))}
         </div>
       </div>
@@ -78,7 +78,7 @@ SCREENS.report = {
 // ================= Glossary: CRUD + version =================
 function glState() { return (S.gl ||= { q: '', edit: null, draft: {}, add: { key: '', en: '', vi: '', alias: '' }, err: '', version: 0, changes: [], history: [] }); }
 const GL_KEY = /^[a-z_]+\.[a-z_]+$/;
-const glText = (g) => [g.en, g.vi, g.alias].filter(Boolean).join(' · ');
+const glText = (g) => [g.en, g.vi, g.alias].filter(Boolean).join(', ');
 function glCheck(row, ignoreKey) {
   if (!GL_KEY.test(row.key)) return 'Write the key as crop.disease, in lowercase.';
   if (!row.en.trim() || !row.vi.trim()) return 'Write the English term and the Vietnamese term.';

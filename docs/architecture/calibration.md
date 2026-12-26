@@ -1,6 +1,6 @@
 # Calibration
 
-Calibration refines the prompts, selects one combination of models, tests it on held-out data, and locks the configuration. It runs offline. Run it again when a model or a prompt changes.
+Calibration refines the prompts, selects one combination of models, tests it on held-out data, and locks the configuration. The console and CLI run the same steps. Run it again when a model or a prompt changes.
 
 | Item | Value |
 |---|---|
@@ -9,7 +9,7 @@ Calibration refines the prompts, selects one combination of models, tests it on 
 | Output | Locked configuration with a `policy_version`, and the Calibration Report |
 | Used by | [Translation](translation.md), [validation](validation.md), and the [batch gate](batch-gate.md) |
 | Code | `backend/src/calibration/` |
-| Status | Commands implemented. A smoke test with one real model in every role finished all steps. No configuration is locked for real use. Some checks are [not measured](#not-measured-yet). |
+| Status | The commands and API are available. A smoke test with one real model in every role finished all steps. No configuration is locked for real use. Some checks are [not measured](#not-measured-yet). |
 
 ## Before the first trial
 
@@ -50,6 +50,22 @@ Each step is one command. [Local development](../development/local-development.m
 
 A command does its model runs, writes a grading sheet, and stops. A person writes `yes` or `no` in the `has_error` column. The same command run again reads the grades and finishes the step.
 
+The [review console](../development/local-development.md#frontend) uses the following routes under `/api/v1/calibration`.
+
+| Request | Result |
+|---|---|
+| `GET /{run_id}` | Read the step, status and report. A new ID starts no work. The API returns HTTP 409 while a step runs. |
+| `POST /{run_id}/{step}` | Send `{}` as JSON to start or resume `refine`, `grid` or `final`. The request waits for the step. |
+| `PUT /{run_id}/grades` | Submit the sheet revision and one grade per item. Each grade has `item_id`, boolean `has_error` and nullable `note`. |
+
+To use an imported sample, add `?selection_id=<confirmed_id>` to the first Refine request.
+The API divides only the confirmed pairs into tuning folds and held-out groups.
+It saves the selection ID and reuses it on subsequent requests. A different selection requires a new run ID.
+Without a selection, a new run reads the configured source. Reopen a sampled run through the API or console.
+
+While the status is `waiting_for_grades`, the response includes the blind sheet and hides the candidate and report.
+The API rejects stale sheets and requests for the wrong step with HTTP 409.
+
 Calibration writes each run to `<app.data_dir>/calibration/<run_id>/`.
 
 | File | Content |
@@ -60,6 +76,16 @@ Calibration writes each run to `<app.data_dir>/calibration/<run_id>/`.
 | `held-out.json` | Marker that held-out is open, with the candidate hash |
 | `responses.jsonl` | Each paid model response. A rerun reads it and does not pay again. |
 | `runs/` | Translation and validation files of each combination |
+
+### Active policy
+
+The `locked` status identifies a tested policy. The running API keeps its startup configuration.
+Final records the SHA-256 digest of `locked.yaml` in the run state.
+Production requires a restart with that exact file in its original run directory.
+Older locks without a digest and tests with repeated models do not enable production.
+The API verifies the glossary at startup. A different glossary leaves production off.
+While a policy is active, each [API run](pipeline-overview.md#api-runs) verifies the glossary again before each stage of a chunk. This includes trial runs.
+Direct requests to `/translation` and `/validation` do not check the active policy.
 
 ### How the code applies the steps
 

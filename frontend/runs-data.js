@@ -61,7 +61,7 @@ const CALLS = {
 // Translation accepts selected pair IDs. The other run paths are proposed.
 // The version prefix is real: backend/src/main.py mounts every feature router under it.
 const API = '/api/v1';
-// Calibration is offline and has no route.
+const SERVER = 'http://127.0.0.1:8000';
 const START_PATH = { 'Image Verification': '/ingestion/runs', Translation: '/translation', Validation: '/validation/runs' };
 const endpoints = (run) => [
   ...(START_PATH[run.name] ? [['POST', `${API}${START_PATH[run.name]}`, 'Start this kind of run']] : []),

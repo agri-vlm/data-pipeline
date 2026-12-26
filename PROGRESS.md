@@ -17,6 +17,10 @@
 | `59530bc` style(console): say that the filter values come from the dataset | The form tells people where the crops and question types come from. |
 | `25ec753` feat(console): show the verdicts of each run in the history | A full bar told nothing about a completed run. The bar now shows the verdicts and the pairs that are left. |
 | `8db8d29` style(console): name the right pane statistics | The pane holds charts and class checks of all batches. |
+| `800c1af` feat(console): show the id, crop and disease of each pair | Similar questions are easy to tell apart. |
+| `9e0ba8c` feat(console): let people set the id of a run | An empty field still gives an automatic ID. |
+| `8a6b6f6` feat(console): number the runs and the pairs | People read numbers. The full IDs stay in the details and tooltips. |
+| `c36671e` feat(console): list the sources and show their statistics beside the selection | The right pane follows the filters, and it has the same width on all screens. |
 
 All 396 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
 

@@ -26,7 +26,7 @@ Each check blocks the batch if it fails.
 
 | ID | Check | Pass rule |
 |---|---|---|
-| `7.1` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` pair fails. |
+| `7.1` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` or `repair` pair fails. |
 | — | Same English source | The pair, image, group, and split match Curated English. The SHA-256 and the blind image audit record from Phase 1 match. |
 | — | Checked text not changed | The text of each `PASS` and `accepted` pair is the text that validation checked, with the same `policy_version`. |
 | — | No incorrect merges | Closed answers match one-to-one. The same Vietnamese question on the same image does not have conflicting answers. |

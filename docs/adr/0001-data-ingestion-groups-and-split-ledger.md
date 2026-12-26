@@ -29,7 +29,7 @@ Measured on one lab-photo source (Source B), joined to its upstream release by C
 
 ## Consequences
 
-- The ledger is state shared across runs, so it lives outside `data/runs/<run_id>/`.
+- The ledger is state shared across runs, so it lives outside the [run folders](../architecture/pipeline-overview.md#run-folders).
 - A release records the dataset version together with the embedding model version and thresholds it was built with.
 
 ## Open questions

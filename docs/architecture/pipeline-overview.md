@@ -79,7 +79,7 @@ Status: proposed. The app runs locally with Uvicorn or in one Docker container. 
 | Split ledger and review queue | Local PostgreSQL | Neon | All runs share this [state](ingestion.md#data-layers-and-storage). |
 | Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Change `MLFLOW_TRACKING_URI` to switch. The code does not change. |
 
-Databricks Free is only a view of the data. Prompts stay in git. `metrics.json` and the linker metrics stay in `data/runs/<run_id>/` and in the release manifest.
+Databricks Free is only a view of the data. Prompts stay in git. `metrics.json` and the linker metrics stay in the [run folder](#run-folders) and in the release manifest.
 
 Open questions from the [Databricks Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations):
 

@@ -16,12 +16,12 @@ from src.main import app
 
 @pytest.fixture
 def translation(tmp_path, monkeypatch):
-    monkeypatch.setattr(app_config.pipeline, "data_dir", tmp_path)
     config = tmp_path / "config.yaml"
     monkeypatch.setattr(app_config.pipeline, "config_path", config)
     config.write_text(
         yaml.safe_dump(
             {
+                "app": {"data_dir": "."},
                 "glossary": {"path": "names.csv", "version": "v1"},
                 "translation": {
                     "source": str(tmp_path / "pairs.parquet"),
@@ -35,9 +35,14 @@ def translation(tmp_path, monkeypatch):
     with duckdb.connect() as connection:
         connection.sql("""
             SELECT id AS qa_id, 'image' AS image_id, 'leaf' AS split_group_id, 'val' AS split,
-                   'diagnosis' AS question_category, 'What ' || id AS question, 'Red leaf spot' AS answer,
+                   'diagnosis' AS question_category, question, answer,
                    'tea' AS crop, 'red leaf spot' AS disease, 'disease' AS category, 'UNKNOWN' AS severity
-            FROM (VALUES ('a'), ('b')) pairs(id)
+            FROM (VALUES
+                ('a', 'What a', 'Red leaf spot'),
+                ('b', 'What b', 'Red leaf spot'),
+                ('mildew', 'Downy mildew?', 'Powdery mildew, not downy mildew.'),
+                ('unknown', 'What?', 'Unknown')
+            ) pairs(id, question, answer)
         """).write_parquet(str(tmp_path / "pairs.parquet"))
     calls = []
 
@@ -129,6 +134,26 @@ def test_run_rejects_changed_glossary_and_group_reassignment(translation, tmp_pa
 def test_unconfigured_model_disables_translation():
     with TestClient(app) as client:
         assert client.post(URL, json=BATCH).status_code == 503
+
+
+def test_glossary_is_relative_to_config_and_matches_both_sides_of_a_comparison(translation, tmp_path):
+    client, calls = translation
+    (tmp_path / "names.csv").write_text(
+        "source,target\nDowny mildew,sương mai\nPowdery mildew,phấn trắng\ntea,chè\n", encoding="utf-8"
+    )
+    response = client.post(URL, json=dict(BATCH, pair_ids=["mildew"]))
+    assert response.status_code == 200
+    payload = calls[0]
+    assert payload["question_glossary"] == {"downy mildew": "sương mai"}
+    assert payload["answer_glossary"] == {"powdery mildew": "phấn trắng", "downy mildew": "sương mai"}
+
+
+def test_unmatched_text_has_no_glossary_fields(translation, tmp_path):
+    client, calls = translation
+    (tmp_path / "names.csv").write_text("source,target\ntea,chè\n", encoding="utf-8")
+    response = client.post(URL, json=dict(BATCH, pair_ids=["unknown"]))
+    assert response.status_code == 200
+    assert calls == [{"question_english": "What?", "answer_english": "Unknown"}]
 
 
 def test_glossary_can_contain_only_non_label_terms(translation, tmp_path):

@@ -1,4 +1,4 @@
-"""Composition root of the calibration commands: `python -m src.calibration <step> --config <yaml> --run-id <id>`."""
+"""Run a calibration step with the same YAML as the API or an explicit override."""
 
 import argparse
 import asyncio
@@ -8,19 +8,21 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 
 from src.app_config import PipelineConfig, app_config, load_pipeline_config
-from src.calibration.service import CalibrationError, CalibrationService
+from src.calibration.run_directory import RunDirectory
+from src.calibration.schema import CalibrationError
+from src.calibration.service import CalibrationService
 from src.inference.model_factory import RoleModelConfig, build_models, build_providers
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m src.calibration", description="Offline calibration, one step.")
     parser.add_argument("command", choices=("refine", "grid", "final"))
-    parser.add_argument("--config", type=Path, required=True, help="pipeline config with a calibration section")
+    parser.add_argument("--config", type=Path, help="override the pipeline YAML selected by PIPELINE_CONFIG_PATH")
     parser.add_argument("--run-id", required=True, help="name of the calibration run")
     options = parser.parse_args(arguments)
-    logging.basicConfig(level=app_config.log.level, format="%(asctime)s %(levelname)-8s %(name)s: %(message)s")
     try:
         config = load_pipeline_config(options.config)
+        logging.basicConfig(level=config.app.log_level, format="%(asctime)s %(levelname)-8s %(name)s: %(message)s")
         print(asyncio.run(_run_step(options.command, config, options.run_id)))
     except CalibrationError as error:
         raise SystemExit(str(error)) from error
@@ -38,7 +40,8 @@ async def _run_step(command: str, config: PipelineConfig, run_id: str) -> str:
         for provider in providers.values():
             await stack.enter_async_context(provider)
         models = build_models(config.providers, candidates, providers)
-        service = CalibrationService(config, models, app_config.pipeline.data_dir / "calibration", run_id)
+        directory = RunDirectory(config.app.data_dir / "calibration", run_id)
+        service = CalibrationService(config, models, directory)
         steps = {"refine": service.refine, "grid": service.grid, "final": service.final}
         return await steps[command]()
 

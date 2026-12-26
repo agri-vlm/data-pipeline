@@ -3,10 +3,12 @@
 import csv
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from src.ingestion.curated_pair import CuratedPair
 
 
 class GlossarySettings(BaseModel):
@@ -49,3 +51,14 @@ def term_spans(text: str, term: str) -> Iterator[tuple[int, int]]:
 def mentions_term(text: str, term: str) -> bool:
     """Match a complete glossary phrase, including names with punctuation."""
     return any(term_spans(text, term))
+
+
+def match_glossary_terms(pair: CuratedPair, glossary: Mapping[str, str] | None) -> dict[str, dict[str, str]]:
+    """Include only the terms that appear in each English field."""
+    matches = {}
+    if glossary:
+        for field, text in (("question", pair.question_english), ("answer", pair.answer_english)):
+            terms = {name: target for name, target in glossary.items() if mentions_term(text, name)}
+            if terms:
+                matches[f"{field}_glossary"] = terms
+    return matches

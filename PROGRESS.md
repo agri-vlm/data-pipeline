@@ -1,5 +1,14 @@
 # Progress
 
+### 2026-12-26 20:01 UTC+07:00 — Shared configuration and run storage
+
+| Commit | Change |
+|---|---|
+| `090fe3f` refactor(pipeline): share run storage and YAML settings across stages | The API and CLI read the same YAML. Translation and validation share policy checks and run files. |
+| `74c264f` fix(config): keep existing run locations with the default YAML | Existing runs and held-out reservations remain visible when PIPELINE_DATA_DIR is set. |
+
+Check: 372 backend tests and all seven hooks passed. The calibration replay matched 136 files before the default directory adjustment.
+
 ### 2026-12-26 07:37 UTC+07:00 — Calibration reliability
 
 | Commit | Change |

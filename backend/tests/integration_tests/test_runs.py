@@ -106,6 +106,8 @@ def test_resume_after_restart(pipeline, tmp_path, size):
         assert client.post(URL, json=dict(body, processing_size=size)).json()["status"] == "running"
         failed = wait_for_run(client)
         assert failed["status"] == "failed"
+        assert failed["processing_size"] == size
+        assert len(failed["dataset_id"]) == 64
         assert failed["validated"] == (1 if size == 1 else 0)
     with TestClient(app) as client:
         assert client.post(URL + "/pilot/resume").status_code == 200

@@ -22,7 +22,9 @@ class RunRequest(RunIdentity):
 
 class RunSummary(RunIdentity):
     status: Literal["running", "completed", "failed", "cancelled"] = "running"
+    dataset_id: str | None = None
     total_pairs: int
+    processing_size: int | None = Field(default=None, gt=0)
     translated: int = 0
     validated: int = 0
     counts_by_status: dict[str, int] = Field(default_factory=dict)

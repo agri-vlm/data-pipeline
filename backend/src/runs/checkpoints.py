@@ -28,7 +28,11 @@ class Checkpoints:
             content = (self.root / f"{run_id}.json").read_bytes()
         except FileNotFoundError:
             return None
-        return RunCheckpoint.model_validate_json(content)
+        checkpoint = RunCheckpoint.model_validate_json(content)
+        # Older summaries lack the source and the chunk size.
+        checkpoint.summary.dataset_id = checkpoint.dataset_id
+        checkpoint.summary.processing_size = checkpoint.request.processing_size
+        return checkpoint
 
     def save(self, checkpoint: RunCheckpoint) -> None:
         path = self.root / f"{checkpoint.request.run_id}.json"

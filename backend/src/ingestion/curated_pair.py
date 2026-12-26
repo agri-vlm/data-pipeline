@@ -82,3 +82,13 @@ def load_pairs(source: Path, pair_ids: list[str], columns: CuratedColumns) -> li
     if missing := set(pair_ids) - pairs.keys():
         raise ValueError(f"Unknown English pair: {min(missing)}")
     return [pairs[key] for key in pair_ids]
+
+
+def list_pair_ids(source: Path, columns: CuratedColumns) -> list[str]:
+    """Return the pair ID of every row, in a stable order."""
+    with duckdb.connect() as connection:
+        table = connection.read_parquet(str(source))
+        if columns.pair_id not in table.columns:
+            raise ValueError(f"Missing source columns: {[columns.pair_id]}")
+        rows = table.select(duckdb.ColumnExpression(columns.pair_id)).fetchall()
+    return sorted(str(row[0]) for row in rows)

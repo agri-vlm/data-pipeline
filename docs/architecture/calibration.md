@@ -9,7 +9,7 @@ Calibration refines the prompts, selects one combination of models, tests it on 
 | Output | Locked configuration with a `policy_version`, and the Calibration Report |
 | Used by | [Translation](translation.md), [validation](validation.md), and the [batch gate](batch-gate.md) |
 | Code | `backend/src/calibration/` |
-| Status | Design. See the [module status](pipeline-overview.md#module-layout). |
+| Status | Commands implemented. A smoke test with one real model in every role finished all steps. No configuration is locked for real use. Some checks are [not measured](#not-measured-yet). |
 
 ## Before the first trial
 
@@ -37,6 +37,50 @@ Fix these items:
 | `C4` | Open the held-out set one time. Compare the candidate with the baseline in a paired bootstrap by leaf group. | Confidence intervals of the changes in recall and missed errors meet the criterion that was fixed before the test |
 | `C4` | Give planted errors to the text-only check, which does not see the image. | Share of the planted errors that the check finds ≥ detection floor |
 | `C4` | Measure the reference gap: text-only accuracy in Vietnamese minus English, on clean pairs. | — |
+
+## Commands
+
+Each step is one command. [Local development](../development/local-development.md#run-calibration) tells how to run them.
+
+| Command | Steps | Grading sheets | Stops without a result when |
+|---|---|---|---|
+| `refine` | `C2`, one round for the current prompts | `refine-round-<n>.csv` | The grid already started |
+| `grid` | `C2` grid search and `C3` | `grid.csv` | No round passed with exactly the current prompts |
+| `final` | `C4` | `final.csv` | There is no candidate, or held-out is open for another candidate |
+
+A command does its model runs, writes a grading sheet, and stops. A person writes `yes` or `no` in the `has_error` column. The same command run again reads the grades and finishes the step.
+
+The files of a run are in `<PIPELINE_DATA_DIR>/calibration/<run_id>/`:
+
+| File | Content |
+|---|---|
+| `report.md` | Calibration Report. A stopped command also writes it. |
+| `locked.yaml` | Locked configuration. It exists only when all `C4` rules pass. |
+| `state.json` | Pinned hashes, sample division, rounds, and results |
+| `held-out.json` | Marker that held-out is open, with the candidate hash |
+| `responses.jsonl` | Each paid model response. A rerun reads it and does not pay again. |
+| `runs/` | Translation and validation files of each combination |
+
+### How the code applies the steps
+
+- The run pins the calibration settings, rules, glossary, source data, provider settings, and sample division. A change stops the run. Only the prompts can change, and only before the first `grid`.
+- Runs under the same calibration folder share a lock when they reserve held-out groups. If the lock is busy, retry `final`. If another run already reserved a group, start a new run.
+- Each command scans the response file one line at a time. A temporary SQLite index locates each response by byte offset. The command discards the index when it exits.
+- Calibration stops if it cannot clear a combination's folder. Old attempts would hide calls and reduce the reported cost. Check the reported path and retry the command.
+- A provider error stops the command. Run it again. Invalid translator output rejects the combination.
+- The baseline needs all three votes. Equal judges vote independently.
+- `allow_same_model: true` lets one model fill several roles. The three judges stay different candidates. Use it only for a smoke test: the report says that the result is not evidence for a choice of models.
+- The `grid` plants errors in one correct translation of each pair and reports the recall of each judge for each kind.
+- A rate with no data passes only a threshold that asks for nothing. For example, a recall with no errors passes only a floor of 0.
+- The held-out test applies the recall floor, the missed error ceiling, and the two margins against the baseline. The margins use a paired bootstrap by leaf group with one-sided 95% bounds.
+- The judge metrics show each judge alone on the first translations that it voted on. A pair that a blocking rule stopped has no vote. The system metrics count it as caught.
+- Latency is the sum of the call latencies. Parallel judge calls count one after the other.
+- Paths in `locked.yaml` are relative to its folder. Change them when you move the file.
+
+## Not measured yet
+
+1. Text-only check, which does not see the image
+2. Reference gap
 
 ## Prompt refinement
 

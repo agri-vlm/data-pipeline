@@ -58,6 +58,29 @@ PYTHON
 
 The export refuses to run when either file is already there, so filled-in translations are never overwritten. Use a new directory for each export.
 
+## Run calibration
+
+[Calibration](../architecture/calibration.md) chooses the models and locks the configuration. It calls paid models.
+
+1. Set `OPENAI_API_KEY` in `.env`.
+2. Copy `configs/default.yaml` to a new file, such as `configs/pilot.yaml`.
+3. In the copy, set `translation.source` and `glossary.path`. Add the `validation` and `calibration` sections from the comments. Set every candidate, price, and threshold. The `models` section is not necessary.
+4. Run `refine`. Grade the sheet that the command names, then run the same command again.
+5. If the round fails, change the prompts and run `refine` again.
+6. Run `grid` in the same way, then `final`.
+
+```bash
+uv run python -m src.calibration refine --config configs/pilot.yaml --run-id pilot-1
+uv run python -m src.calibration grid --config configs/pilot.yaml --run-id pilot-1
+uv run python -m src.calibration final --config configs/pilot.yaml --run-id pilot-1
+```
+
+- Read `data/calibration/<run_id>/report.md` for the results.
+- In a sheet, write `yes` or `no` in `has_error`. Do not change other columns, except `note`.
+- Run one command at a time for one run.
+- If a provider call fails, run the command again. Saved responses are not paid again.
+- A change of the settings, rules, glossary, or source data needs a new run ID.
+
 ## Ingest a source
 
 A YAML file declares each [source](../architecture/ingestion.md#sources). Keep it in the git-ignored `data/sources/`. This one, `data/sources/field_photos.yaml`, reads a CSV file of field photos and its image folder:

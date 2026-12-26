@@ -74,3 +74,17 @@ validation:
     assert config.validation is not None
     assert config.validation.policy_version == "val-1"
     assert config.validation.images_root == config_path.resolve().parent / "../images"
+
+
+def test_pipeline_config_reads_the_commented_calibration_example(write_config):
+    lines = Path("configs/default.yaml").read_text(encoding="utf-8").splitlines()
+    example = lines[lines.index("# calibration:") :]
+
+    config = load_pipeline_config(write_config("\n".join(line.removeprefix("# ") for line in example)))
+
+    assert config.calibration is not None
+    assert config.calibration.list_combinations()
+
+
+def test_default_pipeline_config_leaves_calibration_off():
+    assert load_pipeline_config(Path("configs/default.yaml")).calibration is None

@@ -57,6 +57,7 @@ function renderSources(sources) {
 
 // The pipeline gives these verdicts. A reviewer can add others.
 const VERDICTS = { pass: 0, repair: 0, pending: 0 };
+const VERDICT_COLOURS = { pass: '--s-pass', repair: '--s-repair', pending: '--s-pending', accepted: '--s-accepted', rejected: '--s-rejected' };
 function countVerdicts() {
   const verdicts = { ...VERDICTS };
   pipeline.runs.forEach(run => Object.entries(run.counts_by_status).forEach(([key, n]) => { verdicts[key] = (verdicts[key] || 0) + n; }));
@@ -87,8 +88,7 @@ function renderBreakdown() {
   const sources = summarizeSources();
   const samples = sum(pipeline.runs.map(run => run.validated));
   const verdicts = countVerdicts();
-  const colours = { pass: '--s-pass', repair: '--s-repair', pending: '--s-pending', accepted: '--s-accepted', rejected: '--s-rejected' };
-  const mix = Object.keys(colours).filter(key => key in verdicts).map(key => [key, verdicts[key], colours[key]]);
+  const mix = Object.entries(VERDICT_COLOURS).filter(([key]) => key in verdicts).map(([key, colour]) => [key, verdicts[key], colour]);
   const part = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   return `<div class="breakdown">
       ${part('Samples by source', renderSources(sources) + '<p class="hint">A pair in two batches counts two times.</p>')}
@@ -98,19 +98,28 @@ function renderBreakdown() {
     </div>`;
 }
 
+// The bar has the colours of the verdict chart. Its grey part is the pairs without a verdict.
+function renderResult({ counts_by_status: counts, validated, total_pairs: total }) {
+  const left = total - validated;
+  const parts = [...Object.entries(VERDICT_COLOURS).map(([key, colour]) => [key, counts[key] || 0, colour]), ['not validated', left, '--line']];
+  const bar = parts.filter(([, n]) => n).map(([label, n, colour]) => `<span title="${fmt(n)} ${label}" style="flex:${n};background:var(${colour})"></span>`).join('');
+  return `<span class="res"><span class="bar thin" aria-hidden="true">${bar}</span>
+    <span class="figs"><span>${validated ? `<b>${fmt(counts.pass || 0)} / ${fmt(validated)}</b> passed` : 'No verdicts yet'}</span>${left ? `<span class="muted">${fmt(left)} left</span>` : ''}</span></span>`;
+}
+
 function renderHistory() {
   const { source } = edaState();
   const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
     <td class="one-line"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(run.run_id.replace('run_', '').slice(0, 8))}</a></td>
     <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
-    <td>${progress(run.validated, run.total_pairs, 'pairs', '--blue')}</td></tr>`).join('');
+    <td>${renderResult(run)}</td></tr>`).join('');
   const list = `${serviceStrip()}${head('Dashboard', 'Open a run to see its translation and validation progress.',
     '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Dry run</button>' + newBatchButton() + '</div>')}
     ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${source ? `<span class="muted">Only ${esc(sourceName(source))}</span><button class="linkbtn" data-act="trace_source" data-id="${esc(source)}">Show all sources</button>` : ''}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
-    ${table(['ID', 'Type', 'Started', 'Status', 'Source', 'Validated'], rows,
+    ${table(['ID', 'Type', 'Started', 'Status', 'Source', 'Result'], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
     ${pipeline.datasets.length ? edaSection(false) : ''}`;
   return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Breakdown', renderBreakdown(), '', 'p-side') : '');

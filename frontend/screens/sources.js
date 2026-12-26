@@ -236,7 +236,7 @@ function createSelectionScreen(title, mode) {
       const upload = `<label class="btn primary">Import Parquet<input class="sr" type="file" accept=".parquet" data-change="sample_upload" ${pipeline.pending ? 'disabled' : ''}></label>`;
       const actions = `<div class="row">${refreshButton('sm', 'sample_reload', !!pipeline.pending)}${mode ? '<button class="btn" data-go="sources">Import a source</button>' : upload}</div>`;
       const list = `${head(title, mode ? '' : 'Import a file, then select the samples to use.', actions)}
-        ${pipeline.notice()}
+        ${pipeline.notice()}${renderModeNotice(mode)}
         <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
           ${mode ? '' : renderSourceList()}
           ${dataset ? renderFilters(dataset, !!mode) : mode && !pipeline.pending && !pipeline.error ? noData('No sources yet') : ''}

@@ -1,16 +1,24 @@
 SCREENS.newbatch = createSelectionScreen('New batch', 'production');
 SCREENS.newbatch.parent = ['report', 'Batches'];
 
+// People learn that a mode is not available before they select a sample.
+function renderModeNotice(mode) {
+  if (!mode || !pipeline.config || pipeline.config.capabilities[mode]) return '';
+  return `<p>${mode === 'production' && pipeline.config.capabilities.dry_run ?
+    'Production needs a calibrated policy. Complete <a href="#/calibration">Calibration</a>, then restart the API with the locked configuration. Until then, use <a href="#/dryrun">Dry run</a>.' :
+    'This run mode is not available. Check the pipeline configuration.'}</p>`;
+}
+
 function renderLaunch(mode) {
   const config = pipeline.config;
   const label = mode === 'production' ? 'production' : 'dry run';
-  return card('Run settings', `<p>Active policy: ${esc(config?.active_policy_version ?? 'None')}</p>
-    ${config?.capabilities[mode] ? `<form class="row" data-submit="pipeline_start" data-mode="${mode}">
+  if (!config?.capabilities[mode]) return '';
+  return card('Run settings', `<p>Active policy: ${esc(config.active_policy_version ?? 'None')}</p>
+    <form class="row" data-submit="pipeline_start" data-mode="${mode}">
       <label class="field">Run ID (optional)<input class="input" name="run_id" maxlength="128" pattern="[a-zA-Z0-9_\\-]+" placeholder="Automatic" title="Use letters, numbers, hyphens and underscores." autocomplete="off" value="${esc(pipeline.newRunId)}"></label>
       <label class="field">Processing size<input class="input" name="processing_size" type="number" required min="1" value="${esc(pipeline.processingSize)}"></label>
       <label><input type="checkbox" name="auto_repair" ${pipeline.autoRepair ? 'checked' : ''}> Auto repair</label>
-      <button class="btn primary">Start ${label}</button></form>` :
-      '<p>This run mode is not available. Check the pipeline configuration.</p>'}`);
+      <button class="btn primary">Start ${label}</button></form>`);
 }
 
 ACTIONS.pipeline_start = form => {

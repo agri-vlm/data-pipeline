@@ -75,6 +75,7 @@ class CalibrationService:
             raise CalibrationError("A run ID has at most 64 letters, digits, '_' and '-'")
         self._config = config
         self._settings = config.calibration
+        self._baseline = _Plan(self._settings.baseline, _BASELINE_VOTES, is_baseline=True)
         self._models = models
         self._run_id = run_id
         self._directory = RunDirectory(root, run_id)
@@ -98,47 +99,45 @@ class CalibrationService:
         """Measure every combination and the baseline on the tuning pairs, then choose a candidate (3.3, 3.4)."""
         with self._open() as state:
             self._freeze_prompts(state)
-            folds = self._select_grid_folds(state)
+            folds = self._get_remaining_folds(state)
+            if not any(folds):
+                raise CalibrationError("Refinement used every tuning pair, so the grid has none")
             plans = [
                 _Plan(combination, votes, False)
                 for combination in self._settings.list_combinations()
                 for votes in self._settings.min_pass_votes_options
             ]
-            plans.append(_Plan(self._settings.baseline, _BASELINE_VOTES, True))
+            plans.append(self._baseline)
             runs = await self._run_plans(plans, folds, "grid")
-            if isinstance(runs[plans[-1]], str):
-                raise CalibrationError(f"The baseline cannot be measured: {runs[plans[-1]]}")
+            if isinstance(runs[self._baseline], str):
+                raise CalibrationError(f"The baseline cannot be measured: {runs[self._baseline]}")
             verdicts = self._collect_verdicts(runs)
             sheet = self._directory.path / "grid.csv"
             grades = self._read_grades(sheet, verdicts)
             if grades is None:
                 return f"Grade {sheet}, then run the grid command again."
-            rows = [self._measure_plan(plan, runs[plan], grades) for plan in plans]
+            rows = []
+            for plan, result in runs.items():
+                row, _ = self._measure_plan(plan, result, grades)
+                rows.append(row)
             judges = self._measure_judges(runs, grades)
             planted = await self._measure_planted_errors(plans, verdicts, grades)
             winner = choose_candidate(rows, self._settings.thresholds)
-            state["grid"] = {
-                "rows": rows,
-                "judges": judges,
-                "planted": planted,
-                "candidate": None
-                if winner is None
-                else {key: winner[key] for key in ("name", "combination", "min_pass_votes")},
-            }
+            state["grid"] = {"rows": rows, "judges": judges, "planted": planted, "candidate": None}
             if winner is None:
                 return "No candidate passes, so held-out stays unopened. See the report."
+            state["grid"]["candidate"] = {key: winner[key] for key in ("name", "combination", "min_pass_votes")}
             return f"Candidate: {winner['name']}. Run the final command."
 
     async def final(self) -> str:
         """Test the candidate and the baseline on held-out, and lock the config when all rules pass (3.5)."""
         with self._open() as state:
-            candidate, baseline, candidate_sha256 = self._read_candidate(state)
+            candidate, candidate_sha256 = self._read_candidate(state)
             self._open_held_out(state, candidate_sha256)
             state["final"] = None
             locked = self._directory.path / "locked.yaml"
-            plans = [candidate, baseline]
-            runs = await self._run_plans(plans, [state["division"]["held_out"]], "final")
-            invalid = [f"{plan.name}: {runs[plan]}" for plan in plans if isinstance(runs[plan], str)]
+            runs = await self._run_plans([candidate, self._baseline], [state["division"]["held_out"]], "final")
+            invalid = [f"{plan.name}: {result}" for plan, result in runs.items() if isinstance(result, str)]
             if invalid:
                 state["final"] = {"failures": invalid, "rows": [], "differences": {}}
             else:
@@ -146,7 +145,7 @@ class CalibrationService:
                 grades = self._read_grades(sheet, self._collect_verdicts(runs))
                 if grades is None:
                     return f"Grade {sheet}, then run the final command again."
-                state["final"] = self._judge_final(candidate, baseline, runs, grades)
+                state["final"] = self._judge_final(candidate, runs, grades)
             if state["final"]["failures"]:
                 locked.unlink(missing_ok=True)
                 return "The final test failed, so nothing is locked. See the report."
@@ -191,25 +190,28 @@ class CalibrationService:
     def _load_state(self) -> dict[str, Any]:
         pins = self._build_pins()
         state = self._directory.read_state()
-        if state is None:
-            division = divide_sample(
-                self._read_groups(),
-                held_out_share=self._settings.held_out_share,
-                fold_count=self._settings.fold_count,
-                seed=self._settings.seed,
-                excluded_groups=self._directory.find_opened_groups(),
-            )
-            state = {
-                "pins": pins,
-                "division": asdict(division),
-                "rounds": [],
-                "grid_prompts_sha256": None,
-                "grid": None,
-                "final": None,
-            }
-            self._save(state)
-        elif changed := [name for name, digest in pins.items() if state["pins"].get(name) != digest]:
-            raise CalibrationError(f"Changed since the run started: {', '.join(changed)}. Start a new run.")
+        if state is not None:
+            changed = [name for name, digest in pins.items() if state["pins"].get(name) != digest]
+            if changed:
+                raise CalibrationError(f"Changed since the run started: {', '.join(changed)}. Start a new run.")
+            return state
+
+        division = divide_sample(
+            self._read_groups(),
+            held_out_share=self._settings.held_out_share,
+            fold_count=self._settings.fold_count,
+            seed=self._settings.seed,
+            excluded_groups=self._directory.find_opened_groups(),
+        )
+        state = {
+            "pins": pins,
+            "division": asdict(division),
+            "rounds": [],
+            "grid_prompts_sha256": None,
+            "grid": None,
+            "final": None,
+        }
+        self._save(state)
         return state
 
     def _build_pins(self) -> dict[str, str]:
@@ -249,17 +251,22 @@ class CalibrationService:
         for number, each in enumerate(state["rounds"], start=1):
             if each["prompts_sha256"] == prompts_sha256:
                 return number, each
-        used = {pair_id for each in state["rounds"] for pair_id in each["pair_ids"]}
-        unused = sorted(pair_id for fold in state["division"]["folds"] for pair_id in fold if pair_id not in used)
+        unused = [pair_id for fold in self._get_remaining_folds(state) for pair_id in fold]
         size = self._settings.refinement_sample_size
         if len(unused) < size:
             raise CalibrationError(f"Only {len(unused)} tuning pairs are unused, and a round needs {size}")
         number = len(state["rounds"]) + 1
-        order = sorted(unused, key=lambda pair_id: self._hash([self._settings.seed, number, pair_id]))
-        state["rounds"].append({"prompts_sha256": prompts_sha256, "pair_ids": sorted(order[:size]), "result": None})
+        unused.sort(key=lambda pair_id: self._hash([self._settings.seed, number, pair_id]))
+        current = {"prompts_sha256": prompts_sha256, "pair_ids": sorted(unused[:size]), "result": None}
+        state["rounds"].append(current)
         # Saved before the first call, so that the sample stays used.
         self._save(state)
-        return number, state["rounds"][-1]
+        return number, current
+
+    @staticmethod
+    def _get_remaining_folds(state: Mapping[str, Any]) -> list[list[str]]:
+        used = {pair_id for each in state["rounds"] for pair_id in each["pair_ids"]}
+        return [[pair_id for pair_id in fold if pair_id not in used] for fold in state["division"]["folds"]]
 
     async def _judge_round(self, number: int, pair_ids: Sequence[str], sheet: Path) -> dict[str, Any] | None:
         """Translate the sample, vote on it and on planted copies, and compare with the grades.
@@ -285,7 +292,7 @@ class CalibrationService:
             if all(vote.status == "valid" for vote in votes)
         ]
         agreement = calculate_agreement(complete) if complete else None
-        errors = Rate(sum(self._find_grade(grades, pair).has_error for pair in translations), len(translations))
+        errors = Rate(sum(grades[self._get_item_id(pair)].has_error for pair in translations), len(translations))
         copies = [vote for votes in ballots[len(translations) :] for vote in votes if vote.status == "valid"]
         kappa = agreement.kappa if agreement else None
         thresholds = self._settings.thresholds
@@ -312,8 +319,9 @@ class CalibrationService:
         except ValueError as error:
             raise CalibrationError(str(error)) from error
 
-    def _find_grade(self, grades: Mapping[str, Grade], pair: TranslatedPair) -> Grade:
-        return grades[build_item_id(self._build_item(pair))]
+    @classmethod
+    def _get_item_id(cls, pair: TranslatedPair) -> str:
+        return build_item_id(cls._build_item(pair))
 
     @staticmethod
     def _build_item(pair: TranslatedPair) -> GradingItem:
@@ -336,13 +344,6 @@ class CalibrationService:
     def _hash_prompts(self) -> str:
         return self._hash([self._config.translation.prompt, self._config.validation.judge_prompt])
 
-    def _select_grid_folds(self, state: Mapping[str, Any]) -> list[list[str]]:
-        used = {pair_id for each in state["rounds"] for pair_id in each["pair_ids"]}
-        folds = [[pair_id for pair_id in fold if pair_id not in used] for fold in state["division"]["folds"]]
-        if not any(folds):
-            raise CalibrationError("Refinement used every tuning pair, so the grid has none")
-        return folds
-
     async def _run_plans(
         self, plans: Sequence[_Plan], parts: Sequence[Sequence[str]], phase: str
     ) -> dict[_Plan, dict[int, CombinationRun] | str]:
@@ -363,8 +364,9 @@ class CalibrationService:
 
         # Wait for every plan, so that no paid response is lost when one of them fails.
         results = await asyncio.gather(*(run_plan(plan) for plan in plans), return_exceptions=True)
-        if failures := [result for result in results if isinstance(result, BaseException)]:
-            raise failures[0]
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
         return dict(zip(plans, results, strict=True))
 
     @staticmethod
@@ -380,8 +382,9 @@ class CalibrationService:
 
     def _measure_plan(
         self, plan: _Plan, runs: dict[int, CombinationRun] | str, grades: Mapping[str, Grade]
-    ) -> dict[str, Any]:
-        row = {
+    ) -> tuple[dict[str, Any], list[GradedOutcome]]:
+        """Keep the same graded outcomes for the fold metrics, plan totals and paired bootstrap."""
+        row: dict[str, Any] = {
             "name": plan.name,
             "combination": plan.combination.name,
             "min_pass_votes": plan.min_pass_votes,
@@ -390,25 +393,29 @@ class CalibrationService:
             "folds": [],
         }
         if isinstance(runs, str):
-            return row
-        row["folds"] = [{"fold": number, **self._measure_runs([run], grades)} for number, run in runs.items()]
-        return row | self._measure_runs(list(runs.values()), grades)
-
-    def _measure_runs(self, runs: Sequence[CombinationRun], grades: Mapping[str, Grade]) -> dict[str, Any]:
-        outcomes = [outcome for run in runs for outcome in self._build_outcomes(run, grades)]
-        human = sum(attempts[-1].route is VerdictRoute.HUMAN for run in runs for attempts in run.attempts.values())
-        return measure(outcomes, human, sum(run.cost for run in runs), sum(run.latency_seconds for run in runs))
+            return row, []
+        outcomes = []
+        human = 0
+        for number, run in runs.items():
+            fold = self._build_outcomes(run, grades)
+            reviews = sum(attempts[-1].route is VerdictRoute.HUMAN for attempts in run.attempts.values())
+            row["folds"].append({"fold": number, **measure(fold, reviews, run.cost, run.latency_seconds)})
+            outcomes.extend(fold)
+            human += reviews
+        cost = sum(run.cost for run in runs.values())
+        latency = sum(run.latency_seconds for run in runs.values())
+        return row | measure(outcomes, human, cost, latency), outcomes
 
     def _build_outcomes(self, run: CombinationRun, grades: Mapping[str, Grade]) -> list[GradedOutcome]:
         return [
             GradedOutcome(
                 pair_id=pair_id,
                 group_id=attempts[0].group_id,
-                first_has_error=self._find_grade(grades, attempts[0]).has_error,
+                first_has_error=grades[self._get_item_id(attempts[0])].has_error,
                 first_passed=attempts[0].route is VerdictRoute.PASS,
                 repaired=len(attempts) > 1,
                 final_passed=attempts[-1].route is VerdictRoute.PASS,
-                final_has_error=self._find_grade(grades, attempts[-1]).has_error,
+                final_has_error=grades[self._get_item_id(attempts[-1])].has_error,
             )
             for pair_id, attempts in run.attempts.items()
         ]
@@ -422,15 +429,14 @@ class CalibrationService:
             if isinstance(folds, str):
                 continue
             labels = {seat.role: seat.label for seat in self._runner.seat_judges(plan.combination.judges)}
-            for run in folds.values():
-                for attempts in run.attempts.values():
-                    item_id = build_item_id(self._build_item(attempts[0]))
-                    for vote in attempts[0].judge_votes:
-                        if vote.status == "valid":
-                            votes.setdefault(labels[vote.role], {})[item_id] = (
-                                grades[item_id].has_error,
-                                vote.vote == "fail",
-                            )
+            first_attempts = (attempts[0] for run in folds.values() for attempts in run.attempts.values())
+            for first in first_attempts:
+                item_id = self._get_item_id(first)
+                for vote in first.judge_votes:
+                    if vote.status != "valid":
+                        continue
+                    items = votes.setdefault(labels[vote.role], {})
+                    items[item_id] = (grades[item_id].has_error, vote.vote == "fail")
         results = []
         for label, items in sorted(votes.items()):
             recall, precision = calculate_judge_metrics(list(items.values()))
@@ -442,8 +448,8 @@ class CalibrationService:
     ) -> list[dict[str, Any]]:
         """Plant errors in one correct translation of each pair and count which judges fail them."""
         correct: dict[str, PairVerdict] = {}
-        for verdict in sorted(verdicts, key=lambda each: (each.pair_id, build_item_id(self._build_item(each)))):
-            if not self._find_grade(grades, verdict).has_error:
+        for verdict in sorted(verdicts, key=lambda each: (each.pair_id, self._get_item_id(each))):
+            if not grades[self._get_item_id(verdict)].has_error:
                 correct.setdefault(verdict.pair_id, verdict)
         planted = plant_errors(list(correct.values()), self._config.glossary.load(), seed=self._settings.seed)
         seats = {
@@ -464,7 +470,7 @@ class CalibrationService:
             for (judge, kind), fails in sorted(caught.items())
         ]
 
-    def _read_candidate(self, state: Mapping[str, Any]) -> tuple[_Plan, _Plan, str]:
+    def _read_candidate(self, state: Mapping[str, Any]) -> tuple[_Plan, str]:
         chosen = state["grid"] and state["grid"]["candidate"]
         if not chosen:
             raise CalibrationError("There is no candidate. Finish the grid command first.")
@@ -480,7 +486,7 @@ class CalibrationService:
                 candidate.min_pass_votes,
             ]
         )
-        return candidate, _Plan(self._settings.baseline, _BASELINE_VOTES, True), digest
+        return candidate, digest
 
     def _open_held_out(self, state: Mapping[str, Any], candidate_sha256: str) -> None:
         """Write the held-out marker before the first call, or check that it names the same candidate."""
@@ -489,32 +495,28 @@ class CalibrationService:
                 raise CalibrationError("Held-out is already open for another candidate. Start a new run.")
             return
         groups = self._read_groups()
-        group_ids = sorted({groups[pair_id] for pair_id in state["division"]["held_out"]})
-        if self._directory.find_opened_groups() & set(group_ids):
+        group_ids = {groups[pair_id] for pair_id in state["division"]["held_out"]}
+        if self._directory.find_opened_groups() & group_ids:
             raise CalibrationError("Another run opened some of these held-out groups. Start a new run.")
-        self._directory.write_marker(candidate_sha256, group_ids)
+        self._directory.write_marker(candidate_sha256, sorted(group_ids))
 
     def _judge_final(
         self,
         candidate: _Plan,
-        baseline: _Plan,
         runs: Mapping[_Plan, dict[int, CombinationRun]],
         grades: Mapping[str, Grade],
     ) -> dict[str, Any]:
-        rows = [self._measure_plan(plan, runs[plan], grades) for plan in (candidate, baseline)]
-        candidate_outcomes, baseline_outcomes = (
-            [outcome for run in runs[plan].values() for outcome in self._build_outcomes(run, grades)]
-            for plan in (candidate, baseline)
-        )
+        candidate_row, candidate_outcomes = self._measure_plan(candidate, runs[candidate], grades)
+        baseline_row, baseline_outcomes = self._measure_plan(self._baseline, runs[self._baseline], grades)
         differences, failures = check_final(
             candidate_outcomes,
             baseline_outcomes,
-            rows[0],
+            candidate_row,
             self._settings.thresholds,
             resamples=self._settings.bootstrap_resamples,
             seed=self._settings.seed,
         )
-        return {"failures": failures, "rows": rows, "differences": differences}
+        return {"failures": failures, "rows": [candidate_row, baseline_row], "differences": differences}
 
     @staticmethod
     def _hash(value: object) -> str:

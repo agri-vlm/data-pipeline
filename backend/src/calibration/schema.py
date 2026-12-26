@@ -74,8 +74,8 @@ class CalibrationSettings(BaseModel):
     @model_validator(mode="after")
     def _check_candidates(self) -> "CalibrationSettings":
         for candidates in (self.translators, self.judges):
-            names = [candidate.name for candidate in candidates]
-            if duplicates := sorted({name for name in names if names.count(name) > 1}):
+            counts = Counter(candidate.name for candidate in candidates)
+            if duplicates := sorted(name for name, count in counts.items() if count > 1):
                 raise ValueError(f"Duplicate candidate names: {', '.join(duplicates)}")
         # A name may appear in several places, but then it must mean the same candidate in every report.
         known: dict[str, CandidateModel] = {}
@@ -102,7 +102,7 @@ class CalibrationSettings(BaseModel):
 
     def has_repeated_models(self) -> bool:
         """Whether a combination or the refinement models use one model more than once. The baseline may."""
-        return any(map(self._repeats_model, (*self.list_combinations(), self.refinement_models)))
+        return self._repeats_model(self.refinement_models) or any(map(self._repeats_model, self.list_combinations()))
 
     def rank_judges(self) -> dict[str, int]:
         """Number the judge candidates of each model, in config order.
@@ -128,9 +128,11 @@ class CalibrationSettings(BaseModel):
         return list({candidate.name: candidate for candidate in self._collect_candidates()}.values())
 
     def _collect_candidates(self) -> list[CandidateModel]:
-        combinations_in_use = (self.baseline, self.refinement_models)
         return [
             *self.translators,
             *self.judges,
-            *(c for combination in combinations_in_use for c in (combination.translator, *combination.judges)),
+            self.baseline.translator,
+            *self.baseline.judges,
+            self.refinement_models.translator,
+            *self.refinement_models.judges,
         ]

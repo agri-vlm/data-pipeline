@@ -37,8 +37,7 @@ class Grade(BaseModel):
     note: str | None
 
 
-_TEXT_COLUMNS = tuple(GradingItem.model_fields)
-_COLUMNS = ("item_id", *_TEXT_COLUMNS, "has_error", "note")
+_COLUMNS = ("item_id", *GradingItem.model_fields, "has_error", "note")
 
 
 def build_item_id(item: GradingItem) -> str:
@@ -95,18 +94,16 @@ def load_grades(path: Path, expected_items: Iterable[GradingItem]) -> dict[str, 
             if item_id in grades:
                 raise ValueError(f"Row {number}: duplicate item {item_id} in {path}")
             for column, value in expected[item_id].model_dump().items():
-                if _read_text(row[column]) != _read_text(_neutralize(value)):
+                if _read_text(row[column]) != value.replace("\r\n", "\n"):
                     raise ValueError(f"Row {number}: changed {column} in {path}")
             answer = row["has_error"].strip()
             if not answer:
                 raise ValueError(f"Row {number}: blank has_error in {path}")
-            if answer.casefold() not in _GRADES:
+            has_error = _GRADES.get(answer.casefold())
+            if has_error is None:
                 raise ValueError(f"Row {number}: has_error must be yes or no, not {answer!r} in {path}")
-            grades[item_id] = Grade(
-                item_id=item_id,
-                has_error=_GRADES[answer.casefold()],
-                note=_read_text(row["note"]).strip() or None,
-            )
+            note = _read_text(row["note"]).strip() or None
+            grades[item_id] = Grade(item_id=item_id, has_error=has_error, note=note)
     if ungraded := [item for item_id, item in expected.items() if item_id not in grades]:
         raise ValueError(f"Missing grade for pair {ungraded[0].pair_id} ({len(ungraded)} missing) in {path}")
     return grades

@@ -103,13 +103,13 @@ def calculate_agreement(votes: Sequence[Sequence[bool]]) -> Agreement:
 def calculate_outcome_metrics(outcomes: Sequence[GradedOutcome]) -> OutcomeMetrics:
     """Calculate the system rates: blocking at the first attempt, leaks and repairs at the end."""
     errors = [outcome for outcome in outcomes if outcome.first_has_error]
-    blocked = [outcome for outcome in outcomes if not outcome.first_passed]
+    blocked = sum(not outcome.first_passed for outcome in outcomes)
     passed = [outcome for outcome in outcomes if outcome.final_passed]
     repaired = [outcome for outcome in outcomes if outcome.repaired]
     blocked_errors = sum(not outcome.first_passed for outcome in errors)
     return OutcomeMetrics(
         recall=Rate(blocked_errors, len(errors)),
-        precision=Rate(blocked_errors, len(blocked)),
+        precision=Rate(blocked_errors, blocked),
         missed_errors=Rate(sum(outcome.final_has_error for outcome in passed), len(passed)),
         repair_success=Rate(sum(not outcome.final_has_error for outcome in repaired), len(repaired)),
     )
@@ -191,11 +191,10 @@ def _subtract_rates(
     baseline: Sequence[GradedOutcome],
     metric: Literal["recall", "missed_errors"],
 ) -> float | None:
-    rates = [
-        metrics.recall if metric == "recall" else metrics.missed_errors
+    candidate_value, baseline_value = (
+        metrics.recall.value if metric == "recall" else metrics.missed_errors.value
         for metrics in (calculate_outcome_metrics(candidate), calculate_outcome_metrics(baseline))
-    ]
-    candidate_value, baseline_value = (rate.value for rate in rates)
+    )
     if candidate_value is None or baseline_value is None:
         return None
     return candidate_value - baseline_value

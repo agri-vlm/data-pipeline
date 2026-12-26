@@ -56,12 +56,10 @@ def plant_errors(pairs: Sequence[TranslatedPair], glossary: Mapping[str, str], *
     """
     generator = random.Random(seed)
     names = {_normalize_key(source): unicodedata.normalize("NFC", target) for source, target in glossary.items()}
-    label_names = {
-        field: list(
-            dict.fromkeys(names[key] for pair in pairs if (key := _normalize_key(getattr(pair.labels, field))) in names)
-        )
-        for field in ("crop", "disease")
-    }
+    label_names = {}
+    for field in ("crop", "disease"):
+        keys = (_normalize_key(getattr(pair.labels, field)) for pair in pairs)
+        label_names[field] = list(dict.fromkeys(names[key] for key in keys if key in names))
     variants = [_build_variants(pair, names, label_names, generator) for pair in pairs]
 
     # Pairs with the fewest possible kinds choose first, so that the others can fill the gaps.
@@ -71,10 +69,11 @@ def plant_errors(pairs: Sequence[TranslatedPair], glossary: Mapping[str, str], *
     counts: Counter[PlantedErrorKind] = Counter()
     chosen: dict[int, PlantedError] = {}
     for index in order:
-        fewest = min(counts[kind] for kind in variants[index])
-        kind = generator.choice([kind for kind in variants[index] if counts[kind] == fewest])
+        options = variants[index]
+        fewest = min(counts[kind] for kind in options)
+        kind = generator.choice([kind for kind in options if counts[kind] == fewest])
         counts[kind] += 1
-        chosen[index] = PlantedError(kind, variants[index][kind])
+        chosen[index] = PlantedError(kind, options[kind])
     return [chosen[index] for index in sorted(chosen)]
 
 

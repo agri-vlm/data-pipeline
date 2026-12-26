@@ -133,19 +133,16 @@ class CachedModel(WrapperModel):
             parameters[name] = sorted(parameters[name])
         for part in parameters.get("instruction_parts") or []:
             part.pop("timestamp", None)
+        serialized = ModelMessagesTypeAdapter.dump_python(messages, mode="json")
         call = {
             "provider": self.system,
             "model": self.model_name,
             "settings": merge_model_settings(self.settings, model_settings),
             "parameters": parameters,
-            "messages": [self._strip_run_values(message) for message in self._dump_messages(messages)],
+            "messages": [self._strip_run_values(message) for message in serialized],
             "replicate": self._replicate,
         }
         return hashlib.sha256(json.dumps(call, sort_keys=True).encode()).hexdigest()
-
-    @staticmethod
-    def _dump_messages(messages: list[ModelMessage]) -> list[dict[str, Any]]:
-        return ModelMessagesTypeAdapter.dump_python(messages, mode="json")
 
     @staticmethod
     def _strip_run_values(message: dict[str, Any]) -> dict[str, Any]:

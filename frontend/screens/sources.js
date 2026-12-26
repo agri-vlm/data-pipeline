@@ -133,7 +133,7 @@ function renderFilters(dataset) {
     <label class="field">Dataset<select class="input" data-change="sample_dataset">
       ${pipeline.datasets.map(d => opt(d.dataset_id, o.dataset_id, sourceName(d.dataset_id))).join('')}</select></label>
     <p class="sub">Eligible pairs: ${fmt(dataset.eligible_pairs)} of ${fmt(dataset.total_pairs)}. The dataset has ${fmt(dataset.images)} images in ${fmt(dataset.groups)} groups.</p>
-    <span class="hint">An empty filter includes all eligible values. The pairs of one group stay together. Thus, the final count can be different from the sample size.</span>
+    <span class="hint">The filters show the values in this dataset. An empty filter includes all eligible values. The pairs of one group stay together. Thus, the final count can be different from the sample size.</span>
     ${chips('splits', 'Splits', Object.keys(dataset.splits).filter(split => split !== 'held'))}
     ${chips('crops', 'Crops', dataset.crops)}
     ${chips('question_types', 'Question types', dataset.question_types)}

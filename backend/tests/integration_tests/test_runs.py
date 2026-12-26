@@ -170,6 +170,21 @@ def test_cancel_at_chunk_boundary(pipeline, tmp_path):
         assert calls == ["What a", "What b", "What c"]
 
 
+def test_cancel_after_worker_crash(pipeline):
+    app, body, _, _, _ = pipeline
+    with TestClient(app) as client:
+        client.post(URL, json=body)
+        wait_for_run(client)
+        checkpoints = app.state.run_service.checkpoints
+        checkpoint = checkpoints.load("pilot")
+        checkpoint.summary.status = "running"
+        checkpoints.save(checkpoint)
+        cancelled = client.post(URL + "/pilot/cancel")
+        assert cancelled.status_code == 200
+        assert cancelled.json() == client.get(URL + "/pilot").json()
+        assert cancelled.json()["status"] == "failed"
+
+
 def test_reject_glossary_change_after_activation(pipeline, tmp_path):
     app, body, calls, _, _ = pipeline
     app.state.policy = "v1"

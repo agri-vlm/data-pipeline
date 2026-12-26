@@ -139,12 +139,12 @@ class RunService:
         if task:
             self._cancelled.add(run_id)
             await asyncio.shield(task)
-        checkpoint = self.checkpoints.load(run_id)
-        if checkpoint is None:
+        summary = self.checkpoints.get_summary(run_id)
+        if summary is None:
             raise KeyError(run_id)
-        if checkpoint.summary.status == "running":
+        if summary.status == "running":
             raise RunConflict("Run belongs to another worker")
-        return checkpoint.summary
+        return summary
 
     async def close(self) -> None:
         self._cancelled.update(self._tasks)

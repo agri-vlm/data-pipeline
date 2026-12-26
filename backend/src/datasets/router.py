@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 from src.datasets.schema import DatasetSummary, SelectionRequest, SelectionSummary
 
@@ -10,11 +10,15 @@ router = APIRouter()
 
 
 @router.post("/datasets/import", response_model=DatasetSummary)
-def import_dataset(request: Request, data: Annotated[bytes, Body(media_type="application/octet-stream")]):
+def import_dataset(
+    request: Request,
+    data: Annotated[bytes, Body(media_type="application/octet-stream")],
+    name: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
+):
     if request.headers.get("content-type", "").split(";")[0].lower() != "application/octet-stream":
         raise HTTPException(415, "Expected application/octet-stream")
     try:
-        return request.app.state.datasets.import_dataset(data)
+        return request.app.state.datasets.import_dataset(data, name)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

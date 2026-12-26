@@ -156,6 +156,7 @@ PIPELINE_CONFIG_PATH=configs/pilot.yaml uv run uvicorn src.main:app
 The API keeps the matching pairs of each group together. The last group can exceed the target.
 A target above the eligible count selects all eligible pairs. The preview shows up to ten rows.
 The API stores the snapshot, criteria, column mapping and ordered pair IDs under `<app.data_dir>/datasets/`.
+The console shows the file name of each source. To rename a source, import the same content from a file with the new name.
 
 ### Run translation and validation
 

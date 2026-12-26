@@ -1,5 +1,6 @@
 """HTTP contracts and durable run checkpoints."""
 
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -22,6 +23,7 @@ class RunRequest(RunIdentity):
 
 class RunSummary(RunIdentity):
     status: Literal["running", "completed", "failed", "cancelled"] = "running"
+    started_at: datetime | None = None
     dataset_id: str | None = None
     total_pairs: int
     processing_size: int | None = Field(default=None, gt=0)

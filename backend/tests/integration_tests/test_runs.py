@@ -3,6 +3,7 @@
 import json
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from threading import Event, Timer
 
 import duckdb
@@ -119,6 +120,22 @@ def test_resume_after_restart(pipeline, tmp_path, size):
         assert [pair["pair_id"] for pair in client.get(URL + "/pilot/pairs").json()] == ["a", "b", "c"]
         assert calls == ["What a", "What b", "What b", "What c"]
         assert not (tmp_path / "runs").exists()
+
+
+def test_list_newest_run_first(pipeline):
+    app, body, *_ = pipeline
+    with TestClient(app) as client:
+        first = client.post(URL, json=body).json()
+        wait_for_run(client)
+        client.post(URL, json=dict(body, run_id="a-later-run"))
+        assert [run["run_id"] for run in client.get(URL).json()] == ["a-later-run", "pilot"]
+        checkpoints = app.state.run_service.checkpoints
+        # A checkpoint from an older version has no start time.
+        older = checkpoints.load("pilot")
+        older.summary.started_at = None
+        checkpoints.save(older)
+        restored = datetime.fromisoformat(client.get(URL + "/pilot").json()["started_at"])
+        assert abs(restored - datetime.fromisoformat(first["started_at"])) < timedelta(seconds=5)
 
 
 def test_policy_and_ids(pipeline):

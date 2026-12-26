@@ -14,15 +14,18 @@ class DatasetService:
     def __init__(self, root: Path, columns: CuratedColumns):
         self.store = DatasetStore(root, columns)
 
-    def import_dataset(self, data: bytes) -> DatasetSummary:
-        return self._summarize(*self.store.import_snapshot(data))
+    def import_dataset(self, data: bytes, name: str | None = None) -> DatasetSummary:
+        dataset_id, pairs = self.store.import_snapshot(data)
+        if name:
+            self.store.save_name(dataset_id, name)
+        return self._summarize(dataset_id, pairs)
 
-    @staticmethod
-    def _summarize(dataset_id: str, pairs: list[CuratedPair]) -> DatasetSummary:
+    def _summarize(self, dataset_id: str, pairs: list[CuratedPair]) -> DatasetSummary:
         eligible = [pair for pair in pairs if pair.split != "held"]
         samples = Counter((pair.labels.crop, pair.labels.disease, pair.question_type, pair.split) for pair in pairs)
         return DatasetSummary(
             dataset_id=dataset_id,
+            name=self.store.load_name(dataset_id),
             total_pairs=len(pairs),
             eligible_pairs=len(eligible),
             images=len({pair.image_id for pair in pairs}),

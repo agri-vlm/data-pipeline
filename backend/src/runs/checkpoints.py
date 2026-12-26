@@ -1,6 +1,7 @@
 """Keep API run checkpoints separate from CLI stage artifacts."""
 
 import fcntl
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
@@ -32,6 +33,10 @@ class Checkpoints:
         # Older summaries lack the source and the chunk size.
         checkpoint.summary.dataset_id = checkpoint.dataset_id
         checkpoint.summary.processing_size = checkpoint.request.processing_size
+        lock = self.root / f"{run_id}.lock"
+        if checkpoint.summary.started_at is None and lock.exists():
+            # The first start creates the empty lock file, and nothing writes to it later.
+            checkpoint.summary.started_at = datetime.fromtimestamp(lock.stat().st_mtime, UTC)
         return checkpoint
 
     def save(self, checkpoint: RunCheckpoint) -> None:
@@ -57,12 +62,13 @@ class Checkpoints:
         return checkpoint.summary
 
     def list_runs(self) -> list[RunSummary]:
-        summaries = []
+        summaries: list[RunSummary] = []
         for path in sorted(self.root.glob("*.json")):
             summary = self.get_summary(path.stem)
             if summary:
                 summaries.append(summary)
-        return summaries
+        oldest = datetime.min.replace(tzinfo=UTC)
+        return sorted(summaries, key=lambda summary: summary.started_at or oldest, reverse=True)
 
     def read_pairs(self, summary: RunSummary) -> list[PairVerdict]:
         path = self.root / summary.mode / summary.run_id / "validations.jsonl"

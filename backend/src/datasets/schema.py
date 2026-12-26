@@ -15,6 +15,7 @@ class SampleCount(BaseModel):
 
 class DatasetSummary(BaseModel):
     dataset_id: str
+    name: str | None
     total_pairs: int
     eligible_pairs: int
     images: int

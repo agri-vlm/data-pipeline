@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import Counter
+from datetime import UTC, datetime
 from typing import TextIO
 
 from pydantic_ai.models import Model
@@ -50,6 +51,7 @@ class RunService:
                     run_id=run_id,
                     selection_id=request.selection_id,
                     mode=request.mode,
+                    started_at=datetime.now(UTC),
                     dataset_id=selection.dataset_id,
                     total_pairs=len(selection.pair_ids),
                     processing_size=request.processing_size,

@@ -68,6 +68,18 @@ class DatasetStore:
         with suppress(FileExistsError):
             destination.hardlink_to(source)
 
+    # The name is a label outside the snapshot. A new import of the same content can change it.
+    def save_name(self, dataset_id: str, name: str) -> None:
+        with NamedTemporaryFile("w", dir=self.root, encoding="utf-8", suffix=".tmp", delete=False) as temporary:
+            temporary.write(name)
+        Path(temporary.name).replace(self.root / f"{dataset_id}.name")
+
+    def load_name(self, dataset_id: str) -> str | None:
+        try:
+            return (self.root / f"{dataset_id}.name").read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+
     def list_ids(self) -> list[str]:
         return sorted(path.stem for path in self.root.glob("*.parquet") if re.fullmatch("[0-9a-f]{64}", path.stem))
 

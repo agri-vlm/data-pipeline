@@ -79,6 +79,18 @@ def test_confirm_whole_groups(client: TestClient, tmp_path: Path, method: str):
     assert [row["pair_id"] for row in preview["preview"]] == selection.pair_ids
 
 
+def test_name_sources(client: TestClient, tmp_path: Path):
+    headers = {"Content-Type": "application/octet-stream"}
+    content = make_parquet(tmp_path)
+    assert upload(client, content).json()["name"] is None
+    for name in ("lúa tháng 12", "ngô"):
+        assert (
+            client.post("datasets/import", params={"name": name}, content=content, headers=headers).status_code == 200
+        )
+        assert [dataset["name"] for dataset in client.get("datasets").json()] == [name]
+    assert upload(client, content).json()["name"] == "ngô"
+
+
 @pytest.mark.parametrize(
     "update",
     [

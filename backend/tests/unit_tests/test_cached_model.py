@@ -1,4 +1,6 @@
 import asyncio
+import tracemalloc
+from contextlib import closing
 
 import pytest
 from pydantic_ai.direct import model_request
@@ -8,7 +10,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import RequestUsage
 
-from src.inference.cached_model import CachedModel, ResponseStore
+from src.inference.cached_model import CachedModel, ResponseStore, StoredResponse
 from src.translation.schema import TranslatedPair
 from src.validation.judges import JudgePanel
 
@@ -37,9 +39,15 @@ async def ask(model: Model, prompt: str = "Translate this", **options) -> str:
     return response.text
 
 
-def test_identical_call_is_paid_once_and_keeps_the_original_cost(tmp_path):
+@pytest.fixture
+def store(tmp_path):
+    with closing(ResponseStore(tmp_path / "responses.jsonl")) as responses:
+        yield responses
+
+
+def test_identical_call_is_paid_once_and_keeps_the_original_cost(store):
     provider = FakeProvider()
-    model = CachedModel(provider.build_model(), ResponseStore(tmp_path / "responses.jsonl"))
+    model = CachedModel(provider.build_model(), store)
 
     answers = [asyncio.run(ask(model)), asyncio.run(ask(model))]
 
@@ -51,7 +59,7 @@ def test_identical_call_is_paid_once_and_keeps_the_original_cost(tmp_path):
     assert hit.latency_seconds == paid.latency_seconds >= 0.01
 
 
-def test_judge_panel_pays_once_for_each_replicate(tmp_path):
+def test_judge_panel_pays_once_for_each_replicate(store):
     provider = FakeProvider()
 
     async def vote(messages: list, info: AgentInfo) -> ModelResponse:
@@ -59,7 +67,6 @@ def test_judge_panel_pays_once_for_each_replicate(tmp_path):
         arguments = {"vote": "pass", "reason": answer.parts[0].content, "correction": None}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, arguments)])
 
-    store = ResponseStore(tmp_path / "responses.jsonl")
     pair = TranslatedPair(
         pair_id="pair-1",
         image_id="image-1",
@@ -96,21 +103,58 @@ def test_judge_panel_pays_once_for_each_replicate(tmp_path):
 def test_responses_survive_a_restart_after_a_partly_written_line(tmp_path):
     provider = FakeProvider()
     path = tmp_path / "responses.jsonl"
-    asyncio.run(ask(CachedModel(provider.build_model(), ResponseStore(path)), "first"))
+    with closing(ResponseStore(path)) as store:
+        asyncio.run(ask(CachedModel(provider.build_model(), store), "first"))
     with path.open("ab") as file:
         file.write('{"key": "torn", "response": "Đ'.encode()[:-1])
 
-    asyncio.run(ask(CachedModel(provider.build_model(), ResponseStore(path)), "second"))
-    restarted = CachedModel(provider.build_model(), ResponseStore(path))
-
-    assert asyncio.run(ask(restarted, "first")) == "answer 1"
-    assert asyncio.run(ask(restarted, "second")) == "answer 2"
+    with closing(ResponseStore(path)) as store:
+        model = CachedModel(provider.build_model(), store)
+        assert asyncio.run(ask(model, "second")) == "answer 2"
+        assert asyncio.run(ask(model, "second")) == "answer 2"
+    with closing(ResponseStore(path)) as store:
+        restarted = CachedModel(provider.build_model(), store)
+        assert asyncio.run(ask(restarted, "first")) == "answer 1"
+        assert asyncio.run(ask(restarted, "second")) == "answer 2"
     assert provider.paid_calls == 2
 
 
-def test_identical_calls_in_flight_cost_one_paid_call(tmp_path):
+def test_reopening_large_cache_does_not_load_all_responses_into_memory(tmp_path):
+    path = tmp_path / "responses.jsonl"
+    text = "x" * 65536
+    with closing(ResponseStore(path)) as store:
+        for number in range(128):
+            response = ModelResponse(parts=[TextPart(f"{number} {text}")])
+            store.put(str(number), StoredResponse(response, 1.0))
+
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    try:
+        before, _ = tracemalloc.get_traced_memory()
+        with closing(ResponseStore(path)) as reopened:
+            current, peak = tracemalloc.get_traced_memory()
+            allocated = current - before if tracing else peak
+            assert allocated < path.stat().st_size // 2
+            for number in (127, 0, 63):
+                assert reopened.get(str(number)).response.text == f"{number} {text}"
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+
+
+def test_latest_response_wins_even_after_a_restart(tmp_path):
+    path = tmp_path / "responses.jsonl"
+    with closing(ResponseStore(path)) as store:
+        for text in ("first", "second"):
+            store.put("key", StoredResponse(ModelResponse(parts=[TextPart(text)]), 1.0))
+            assert store.get("key").response.text == text
+    with closing(ResponseStore(path)) as reopened:
+        assert reopened.get("key").response.text == "second"
+
+
+def test_identical_calls_in_flight_cost_one_paid_call(store):
     provider = FakeProvider()
-    store = ResponseStore(tmp_path / "responses.jsonl")
 
     async def ask_together() -> list[str]:
         return await asyncio.gather(*(ask(CachedModel(provider.build_model(), store)) for _ in range(3)))
@@ -119,9 +163,9 @@ def test_identical_calls_in_flight_cost_one_paid_call(tmp_path):
     assert provider.paid_calls == 1
 
 
-def test_failed_call_is_not_stored(tmp_path):
+def test_failed_call_is_not_stored(store):
     provider = FakeProvider(failures=1)
-    model = CachedModel(provider.build_model(), ResponseStore(tmp_path / "responses.jsonl"))
+    model = CachedModel(provider.build_model(), store)
 
     with pytest.raises(ConnectionError):
         asyncio.run(ask(model))
@@ -141,9 +185,8 @@ def test_failed_call_is_not_stored(tmp_path):
         {"settings": {"temperature": 0.5}},
     ],
 )
-def test_call_that_differs_is_paid_again(tmp_path, change):
+def test_call_that_differs_is_paid_again(store, change):
     provider = FakeProvider()
-    store = ResponseStore(tmp_path / "responses.jsonl")
 
     def run(prompt="Translate this", replicate="", settings=None, instructions=None, output_tool="result", **options):
         model = CachedModel(provider.build_model(settings=settings), store, replicate=replicate)

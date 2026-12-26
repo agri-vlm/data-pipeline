@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import sqlite3
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,27 +32,49 @@ class ResponseStore:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        content = path.read_bytes() if path.exists() else b""
-        self._records: dict[str, dict[str, Any]] = {}
-        for line in content.split(b"\n"):
-            try:
-                record = json.loads(line)
-            except ValueError:
-                # A crash can leave a partly written line. Its call is paid again.
-                continue
-            self._records[record["key"]] = record
-        self._needs_newline = bool(content) and not content.endswith(b"\n")
+        self._needs_newline = False
         self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+        # An empty filename gives SQLite a temporary database that can spill to disk.
+        self._index = sqlite3.connect("")
+        try:
+            self._index.execute("CREATE TABLE offsets (key TEXT PRIMARY KEY, position INTEGER) WITHOUT ROWID")
+            if path.exists():
+                self._index_responses()
+        except BaseException:
+            self.close()
+            raise
+
+    def _index_responses(self) -> None:
+        with self._path.open("rb") as file:
+            while line := file.readline():
+                self._needs_newline = not line.endswith(b"\n")
+                try:
+                    key = json.loads(line)["key"]
+                except ValueError:
+                    # A crash can leave a partly written line. Its call is paid again.
+                    continue
+                self._index_offset(key, file.tell() - len(line))
+
+    def _index_offset(self, key: str, position: int) -> None:
+        self._index.execute("INSERT OR REPLACE INTO offsets VALUES (?, ?)", (key, position))
+
+    def close(self) -> None:
+        """Release the temporary index. The JSONL file keeps the paid responses."""
+        self._index.close()
 
     def lock(self, key: str) -> asyncio.Lock:
         """Returns the lock that every caller of `key` shares while one of them holds or awaits it."""
         return self._locks.setdefault(key, asyncio.Lock())
 
     def get(self, key: str) -> StoredResponse | None:
-        record = self._records.get(key)
-        if record is None:
+        row = self._index.execute("SELECT position FROM offsets WHERE key = ?", (key,)).fetchone()
+        if row is None:
             return None
-        # A new object on each read, because an agent run writes to the response it receives.
+        with self._path.open("rb") as file:
+            file.seek(row[0])
+            record = json.loads(file.readline())
+        if record["key"] != key:
+            raise ValueError(f"Response cache changed during the run: {self._path}")
         response = ModelMessagesTypeAdapter.validate_python([record["response"]])[0]
         return StoredResponse(response, record["latency_seconds"])
 
@@ -62,10 +85,13 @@ class ResponseStore:
             "response": ModelMessagesTypeAdapter.dump_python([stored.response], mode="json")[0],
         }
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._path.open("a", encoding="utf-8") as file:
-            file.write(("\n" if self._needs_newline else "") + json.dumps(record) + "\n")
+        with self._path.open("ab") as file:
+            if self._needs_newline:
+                file.write(b"\n")
+            position = file.tell()
+            file.write(json.dumps(record).encode() + b"\n")
         self._needs_newline = False
-        self._records[key] = record
+        self._index_offset(key, position)
 
 
 @dataclass(frozen=True)

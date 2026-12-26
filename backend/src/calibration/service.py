@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -163,11 +163,11 @@ class CalibrationService:
     def _open(self) -> Iterator[dict[str, Any]]:
         """Lock the run, check that nothing pinned changed, and save the state and report afterwards."""
         try:
-            with self._directory.lock():
+            with self._directory.lock(), closing(ResponseStore(self._directory.path / "responses.jsonl")) as store:
                 state = self._load_state()
                 self._runner = CombinationRunner(
                     self._models,
-                    ResponseStore(self._directory.path / "responses.jsonl"),
+                    store,
                     self._config.translation,
                     self._config.validation,
                     self._config.translation_rules,

@@ -21,6 +21,10 @@
 | `9e0ba8c` feat(console): let people set the id of a run | An empty field still gives an automatic ID. |
 | `8a6b6f6` feat(console): number the runs and the pairs | People read numbers. The full IDs stay in the details and tooltips. |
 | `c36671e` feat(console): list the sources and show their statistics beside the selection | The right pane follows the filters, and it has the same width on all screens. |
+| `f7d795e` feat(console): show the diseases in each split as bars | A bar shows a missing split faster than a sentence. |
+| `4af2ceb` feat(console): explain why production is locked | The New batch page says that production needs a calibrated policy. |
+| `6c23a0d` docs(console): describe sources, run ids and run history | The console guide matches the new screens. |
+| `3ed593b` docs(architecture): match the api runs and validation rules | The architecture pages describe the run folders, resume rules and routes that the code uses. |
 
 All 396 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
 

@@ -82,8 +82,11 @@ class Pipeline {
       // The API publishes the validated count after the whole chunk has finished.
       const changed = run.validated !== this.run?.validated || run.status !== this.run?.status;
       const pairs = changed || !this.verdicts || label ? await this.request(path + '/pairs') : this.verdicts;
-      return { run, pairs };
-    }, ({ run, pairs }) => {
+      // The number of a run is its place in the list of all runs.
+      const runs = this.runs.some(item => item.run_id === id) ? this.runs : await this.request('/runs');
+      return { run, pairs, runs };
+    }, ({ run, pairs, runs }) => {
+      this.runs = runs;
       this.run = run;
       this.verdicts = pairs;
       if (run.status === 'running') this.timer = setTimeout(() => this.loadRuns(), 1500);

@@ -20,8 +20,6 @@ function serviceStrip() {
 }
 const toneOf = state => 't-' + (STATE_TAG[state.toUpperCase()] || 'mute');
 const modeName = run => run.mode === 'production' ? 'Production' : 'Dry run';
-// A UUID shows its first eight characters. An ID that a person typed stays whole.
-const shortId = id => id.replace(/^(?:run_)?([0-9a-f]{8})-[0-9a-f-]{27}$/, '$1');
 // People read the name of a file and the start of a run. The full ID stays in the tooltip.
 function sourceName(id) {
   if (!id) return 'Unknown source';
@@ -31,8 +29,9 @@ function sourceName(id) {
 }
 const runStart = run => run.started_at ? new Date(run.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 const describeRun = run => [modeName(run), runStart(run)].filter(Boolean).join(', ');
-const isNamed = run => shortId(run.run_id) === run.run_id;
-const runName = run => isNamed(run) ? run.run_id : describeRun(run);
+const isNamed = run => !/^run_[0-9a-f-]{36}$/.test(run.run_id);
+// An automatic ID shows as a number. The API lists the newest run first, so the oldest run is number 1.
+const runName = run => isNamed(run) ? run.run_id : `Run ${fmt(pipeline.runs.length - pipeline.runs.findIndex(item => item.run_id === run.run_id))}`;
 
 // A source keeps its colour in every chart because the slot follows the sorted ID, not the rank.
 const SOURCE_SLOTS = 5;
@@ -114,7 +113,7 @@ function renderResult({ counts_by_status: counts, validated, total_pairs: total 
 function renderHistory() {
   const { source } = edaState();
   const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
-    <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(shortId(run.run_id))}</a></td>
+    <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(runName(run))}</a></td>
     <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${renderResult(run)}</td></tr>`).join('');
@@ -123,7 +122,7 @@ function renderHistory() {
     ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${source ? `<span class="muted">Only ${esc(sourceName(source))}</span><button class="linkbtn" data-act="trace_source" data-id="${esc(source)}">Show all sources</button>` : ''}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
-    ${table(['ID', 'Type', 'Started', 'Status', 'Source', 'Result'], rows,
+    ${table(['Run', 'Type', 'Started', 'Status', 'Source', 'Result'], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
     ${pipeline.datasets.length ? edaSection(false) : ''}`;
   return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Statistics', renderStatistics(), '', 'p-side') : '');
@@ -157,13 +156,13 @@ function renderJudge(vote) {
     ${vote.correction ? `<p><b>Correction</b> ${esc(vote.correction)}</p>` : ''}</li>`;
 }
 
-function renderPairInspector(pair) {
+function renderPairInspector({ pair, number }) {
   const text = (label, language) => `<section class="run-qa" lang="${language === 'english' ? 'en' : 'vi'}">
     <h3>${label}</h3><b>${esc(pair['question_' + language])}</b><p>${esc(pair['answer_' + language])}</p></section>`;
   const flags = pair.rule_flags.map(flag =>
     `<p><b>${esc(flag.rule)}</b> in ${esc(flag.field)}: ${esc(flag.details.join(', '))}</p>`).join('');
   return `<section class="run-inspector">
-    <div class="row"><h2>Pair details</h2>${status(pair.status.toUpperCase())}</div>
+    <div class="row"><h2>Pair ${number}</h2>${status(pair.status.toUpperCase())}</div>
     <div class="run-meta">${esc(pair.pair_id)}, attempt ${pair.attempt}, route ${esc(pair.route)}</div>
     ${text('English', 'english')}${text('Vietnamese', 'vietnamese')}
     ${flags ? `<section class="run-flags"><h3>Rule flags</h3>${flags}</section>` : ''}
@@ -175,8 +174,9 @@ function renderPairInspector(pair) {
 
 // The pair on screen: the selected one while the filter shows it, otherwise the latest.
 function listPairs() {
-  const pairs = pipeline.verdicts.filter(pair => !pipeline.filter || pipeline.filter === pair.status).reverse();
-  return { pairs, current: pairs.find(pair => pair.pair_id === pipeline.pairId) || pairs[0] };
+  const entries = pipeline.verdicts.map((pair, index) => ({ pair, number: fmt(index + 1) }))
+    .filter(({ pair }) => !pipeline.filter || pipeline.filter === pair.status).reverse();
+  return { entries, current: entries.find(({ pair }) => pair.pair_id === pipeline.pairId) || entries[0] };
 }
 
 function renderPairActivity(run) {
@@ -185,11 +185,11 @@ function renderPairActivity(run) {
     aria-pressed="${key === pipeline.filter}">${esc(label)} <b>${fmt(count)}</b></button>`;
   const filters = filter('', 'All', pipeline.verdicts.length) +
     Object.entries({ ...VERDICTS, ...counts }).map(([key, n]) => filter(key, key, n)).join('');
-  const { pairs, current } = listPairs();
-  const rows = pairs.map(pair => `<button class="run-entry ${toneOf(pair.status)}" data-act="inspect_pair" data-id="${esc(pair.pair_id)}"
-        aria-pressed="${pair === current}">
+  const { entries, current } = listPairs();
+  const rows = entries.map(({ pair, number }) => `<button class="run-entry ${toneOf(pair.status)}" data-act="inspect_pair" data-id="${esc(pair.pair_id)}"
+        aria-pressed="${pair === current.pair}">
       <span class="entry-branch" aria-hidden="true"></span>
-      <code class="entry-id" title="${esc(pair.pair_id)}">${esc(shortId(pair.pair_id))}</code>
+      <span class="entry-number" title="${esc(pair.pair_id)}">${number}</span>
       <span class="entry-text"><span>${esc(pair.question_english)}</span>
         <small>${esc(sentence([pair.labels.crop, pair.labels.disease].filter(Boolean).join(', ')))}</small></span>
       ${status(pair.status.toUpperCase())}
@@ -212,13 +212,13 @@ function renderRun() {
   const policy = run?.policy_version ? ', policy ' + esc(run.policy_version) : '';
   const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
   const list = `<div class="pipeline-run">
-    ${head(esc(title), esc(run && isNamed(run) ? describeRun(run) : pipeline.runId) + policy, actions)}
+    ${head(esc(title), (run ? describeRun(run) + policy + (isNamed(run) ? '' : `, ID ${esc(run.run_id)}`) : esc(pipeline.runId)), actions)}
     ${pipeline.pending || pipeline.error ? pipeline.notice() : ''}
     ${run ? renderRunProgress(run) + renderPairActivity(run) : ''}
   </div>`;
   const current = run && listPairs().current;
   // The pair names the right pane, so a new pair starts at the top of the pane.
-  return pane(title, list) + (current ? pane(`Pair ${shortId(current.pair_id)}`, `<div class="pipeline-run">${renderPairInspector(current)}</div>`) : '');
+  return pane(title, list) + (current ? pane(`Pair ${current.number}`, `<div class="pipeline-run">${renderPairInspector(current)}</div>`) : '');
 }
 
 ACTIONS.trace_source = el => { const state = edaState(); Object.assign(state, { source: state.source === el.dataset.id ? '' : el.dataset.id, find: '' }); };

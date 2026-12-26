@@ -552,7 +552,7 @@ details.card > summary { cursor: pointer; }
 .entry-branch::after { content: ''; position: absolute; left: -4px; top: calc(50% - 5px); width: 10px; height: 10px; border: 2px solid var(--surface); border-radius: 50%; background: var(--tone); }
 .run-entry:first-child .entry-branch { background: linear-gradient(transparent 50%, var(--line-2) 0); } .run-entry:last-child .entry-branch { background: linear-gradient(var(--line-2) 50%, transparent 0); }
 .run-entry:only-child .entry-branch { background: none; }
-.entry-id { flex: 0 0 72px; color: var(--muted); }
+.entry-number { flex: none; min-width: 28px; font: 13px system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
 .entry-text { flex: 1; min-width: 0; } .entry-text > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-text small { color: var(--muted); }
 .run-qa { padding: 10px 12px; border-radius: 8px; background: var(--surface-2); } .run-qa b { font-weight: 600; }
@@ -561,6 +561,5 @@ details.card > summary { cursor: pointer; }
 .judge-branch::before { content: ''; position: absolute; left: 0; top: -6px; width: 16px; height: 24px; border: solid var(--tone); border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 8px; }
 .judge-branch:not(:last-child)::after { content: ''; position: absolute; left: 0; top: 18px; bottom: 0; width: 1.5px; background: var(--line-2); }
 .judge-branch .state { margin-left: auto; height: 22px; font-size: 11px; }
-@media (max-width: 600px) { .run-entry { flex-wrap: wrap; row-gap: 2px; } .entry-id { flex-basis: 100%; } }
 @media (max-width: 900px) { .run-track { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 @media (prefers-reduced-motion: reduce) { .run-meter, .state::before { animation: none !important; } }

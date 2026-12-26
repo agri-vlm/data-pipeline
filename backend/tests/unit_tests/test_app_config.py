@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from src.app_config import AppConfig, PipelineConfig, load_pipeline_config
+from src.app_config import AppConfig, PipelineConfig, app_config, load_pipeline_config
 
 
 def test_nested_env_overrides_settings(monkeypatch):
@@ -38,6 +38,28 @@ def test_pipeline_config_gives_typed_sections(write_config):
     assert config.question_table is None
 
 
+def test_yaml_controls_runtime_and_resolves_data_dir_next_to_config(write_config, monkeypatch):
+    path = write_config("app: {title: Pilot, log_level: DEBUG, data_dir: outputs}")
+    monkeypatch.setattr(app_config.pipeline, "config_path", path)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", Path("old-output"))
+
+    config = load_pipeline_config()
+
+    assert config.app.title == "Pilot"
+    assert config.app.log_level == "DEBUG"
+    assert config.app.data_dir == path.parent / "outputs"
+
+
+def test_omitted_runtime_settings_keep_existing_environment_paths(write_config, monkeypatch):
+    monkeypatch.setattr(app_config.pipeline, "data_dir", Path("existing"))
+    monkeypatch.setattr(app_config.log, "level", "WARNING")
+
+    config = load_pipeline_config(write_config("app: {title: Pilot}"))
+
+    assert config.app.data_dir == Path("existing")
+    assert config.app.log_level == "WARNING"
+
+
 @pytest.mark.parametrize("config_text", ["", "{}", "models:", "models: {}"])
 def test_pipeline_config_without_sections_uses_the_defaults(write_config, config_text):
     assert load_pipeline_config(write_config(config_text)) == PipelineConfig()
@@ -47,6 +69,8 @@ def test_pipeline_config_without_sections_uses_the_defaults(write_config, config
     ("config_text", "location"),
     [
         pytest.param("model: {}", "model\n", id="misspelled_section"),
+        pytest.param("app: {log_level: VERBOOSE}", "app.log_level", id="log-level"),
+        pytest.param("app: {api_key: example}", "app.api_key", id="no-credentials"),
         pytest.param("question_table: {source_columns: {split: split}}", "question_table.table_columns", id="section"),
         pytest.param("models: {judge: null}", "models.judge", id="role"),
         pytest.param("[models]", "PipelineConfig", id="not_a_mapping"),

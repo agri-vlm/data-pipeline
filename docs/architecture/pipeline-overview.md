@@ -46,18 +46,21 @@ The model cache key is a hash of these items:
 
 ### Configuration
 
-`backend/configs/default.yaml` holds the models, prompts, and thresholds. Only `load_pipeline_config()` in `backend/src/app_config.py` reads this file. It returns a typed `PipelineConfig` with one field for each section.
+The API and calibration CLI share `backend/configs/default.yaml`. Both use `load_pipeline_config()` in `backend/src/app_config.py` to read the file into a typed `PipelineConfig`. Paths in YAML start from the folder that contains the file.
+
+Set `PIPELINE_CONFIG_PATH` to select another file. The calibration CLI also accepts `--config` for one command. Keep API keys in the environment or `.env`.
 
 The app validates the file at startup. The app does not start if a section is unknown or a value is not valid.
 
 | Section | Content |
 |---|---|
+| `app` | API title, log level and output directory |
 | `providers` | Connection and shared settings of each provider |
 | `models` | Model of each role, and the settings that override the provider settings |
 | `question_table` | Column names of the question table export |
 | `glossary` | CSV path relative to the YAML file and glossary version |
 | `translation` | Joined English Parquet path, column overrides, policy version and model instructions |
-| `translation_rules` | Words that count as leftover English |
+| `translation_rules` | English words, the minimum word count and diagnosis question types |
 | `validation` | Judge roles, judge prompt, pass rule and policy version |
 | `calibration` | Candidate models and prices, baseline, sample plan and thresholds |
 

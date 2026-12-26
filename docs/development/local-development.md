@@ -2,7 +2,7 @@
 
 ## Setup
 
-The Python project lives in `backend/`. Run the commands on this page from that folder unless a section says otherwise; paths in the settings are relative to it.
+The Python project lives in `backend/`. Run the commands on this page from that folder unless a section says otherwise.
 
 1. Install [uv](https://docs.astral.sh/uv/). It installs Python 3.12 from `.python-version` when missing.
 2. Run `uv sync`, then `uv run pre-commit install` to install the pre-commit, commit-msg and pre-push hooks.
@@ -10,10 +10,14 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 
 ## Settings
 
-`backend/src/app_config.py` is the only place that reads environment settings:
+Edit `configs/default.yaml` for both the API and the calibration CLI. Set the API title, log level and output directory under `app`. The same file holds the models, prompts, input paths, column names and thresholds.
 
-- Secrets and paths come from the environment or `.env`. Nested groups use one underscore after the group name, so `LOG_LEVEL` sets `log.level` and `PIPELINE_CONFIG_PATH` sets `pipeline.config_path`. `.env.example` lists every setting.
-- Pipeline choices (models, prompts, thresholds) come from the YAML file at `PIPELINE_CONFIG_PATH` (default `configs/default.yaml`). `src/main.py` loads the YAML at startup and stops with an error naming the location, such as `models.translation`, when a section is unknown or a value is invalid.
+- Paths in YAML start from the folder that contains the file. The default `app.data_dir` points to `backend/data/`. Input paths are independent of `app.data_dir`.
+- Keep `OPENAI_API_KEY` in the environment or `.env`. Set `PIPELINE_CONFIG_PATH` there to select another YAML file.
+- The CLI option `--config PATH` selects a file for one command. It takes precedence over `PIPELINE_CONFIG_PATH`.
+- For older files, each omitted `app` field falls back to its environment setting. These settings are `APP_TITLE`, `LOG_LEVEL` and `PIPELINE_DATA_DIR`. A relative `PIPELINE_DATA_DIR` starts from the working directory.
+
+The API reads the file at startup. Restart it after changes. An unknown section or invalid value stops startup with the location of the error.
 
 ### Use an OpenAI model
 
@@ -42,11 +46,11 @@ uv run python - <source.csv> <release-id> data/runs/question-table <<'PYTHON'
 import sys
 from pathlib import Path
 
-from src.app_config import app_config, load_pipeline_config
+from src.app_config import load_pipeline_config
 from src.translation.question_table import export_question_table
 
 source_path, release_id, output_directory = sys.argv[1:]
-settings = load_pipeline_config(app_config.pipeline.config_path).question_table
+settings = load_pipeline_config().question_table
 if settings is None:
     sys.exit("question_table is missing from the pipeline config")
 export_question_table(Path(source_path), release_id, Path(output_directory), settings)
@@ -64,18 +68,19 @@ The export refuses to run when either file is already there, so filled-in transl
 
 1. Set `OPENAI_API_KEY` in `.env`.
 2. Copy `configs/default.yaml` to a new file, such as `configs/pilot.yaml`.
-3. In the copy, set `translation.source` and `glossary.path`. Add the `validation` and `calibration` sections from the comments. Set every candidate, price, and threshold. The `models` section is not necessary.
+3. Set `translation.source`, `glossary.path` and `validation.images_root` in the copy. Uncomment `calibration` and set the candidates, prices and thresholds. Calibration uses its own candidates, so you can leave `models` empty.
 4. Run `refine`. Grade the sheet that the command names, then run the same command again.
 5. If the round fails, change the prompts and run `refine` again.
 6. Run `grid` in the same way, then `final`.
 
 ```bash
-uv run python -m src.calibration refine --config configs/pilot.yaml --run-id pilot-1
-uv run python -m src.calibration grid --config configs/pilot.yaml --run-id pilot-1
-uv run python -m src.calibration final --config configs/pilot.yaml --run-id pilot-1
+export PIPELINE_CONFIG_PATH=configs/pilot.yaml
+uv run python -m src.calibration refine --run-id pilot-1
+uv run python -m src.calibration grid --run-id pilot-1
+uv run python -m src.calibration final --run-id pilot-1
 ```
 
-- Read `data/calibration/<run_id>/report.md` for the results.
+- Read `<app.data_dir>/calibration/<run_id>/report.md` for the results.
 - In a sheet, write `yes` or `no` in `has_error`. Do not change other columns, except `note`.
 - Run one command at a time for one run.
 - If a provider call fails, run the command again. Saved responses are not paid again.
@@ -110,13 +115,13 @@ uv run python - data/sources/field_photos.yaml <<'PYTHON'
 import sys
 from pathlib import Path
 
-from src.app_config import app_config
+from src.app_config import load_pipeline_config
 from src.ingestion.bronze_store import BronzeStore
 from src.ingestion.source_definition import load_source_definition
 from src.ingestion.service import IngestionService
 
 definition = load_source_definition(Path(sys.argv[1]))
-service = IngestionService(BronzeStore(app_config.pipeline.data_dir / "bronze"))
+service = IngestionService(BronzeStore(load_pipeline_config().app.data_dir / "bronze"))
 print(service.ingest(definition))
 PYTHON
 ```

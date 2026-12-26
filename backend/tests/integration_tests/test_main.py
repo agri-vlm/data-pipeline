@@ -18,3 +18,11 @@ def test_default_config_starts_without_an_api_key_and_health_answers(monkeypatch
 def test_default_config_asks_openai_not_to_store_content():
     with TestClient(app) as client:
         assert client.app.state.pipeline_config.providers["openai"].settings["openai_store"] is False
+
+
+def test_yaml_sets_api_title_at_startup(tmp_path, monkeypatch):
+    path = tmp_path / "pipeline.yaml"
+    path.write_text("app: {title: Pilot API}", encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", path)
+    with TestClient(app) as client:
+        assert client.get("/openapi.json").json()["info"]["title"] == "Pilot API"

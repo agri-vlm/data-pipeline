@@ -128,16 +128,17 @@ class Pipeline {
 
 const pipeline = new Pipeline();
 
-// One row per imported file. The selected row supplies the filters and the statistics.
-function renderSourceList() {
-  const rows = pipeline.datasets.map(d => {
-    const isSelected = d.dataset_id === pipeline.options?.dataset_id;
-    return `<tr class="${isSelected ? 'sel' : ''}" data-act="sample_source" data-id="${esc(d.dataset_id)}">
-      <td class="id"><button type="button" class="linkbtn" aria-pressed="${isSelected}" title="${esc(d.dataset_id)}">${esc(sourceName(d.dataset_id))}</button></td>
-      <td class="num">${fmt(d.total_pairs)}</td><td class="num">${fmt(d.images)}</td><td class="num">${fmt(d.crops.length)}</td></tr>`;
+// One card per imported file. The selected card supplies the filters and the statistics. The last card adds a file.
+function renderSourceCards() {
+  const cards = pipeline.datasets.map(d => {
+    const split = SPLITS.filter(([key]) => d.splits[key]).map(([key, label, colour]) =>
+      `<span title="${fmt(d.splits[key])} ${label}" style="flex:${d.splits[key]};background:var(${colour})"></span>`).join('');
+    return square(`<i class="ph ph-file"></i> ${esc(sourceName(d.dataset_id))}`,
+      `<span><b class="big">${fmt(d.total_pairs)}</b> samples</span><span class="bar thin" aria-hidden="true">${split}</span>
+      <span class="muted">${esc(d.crops.map(sentence).join(', '))}</span>`, '',
+      `type="button" data-act="sample_source" data-id="${esc(d.dataset_id)}" title="${esc(d.dataset_id)}" aria-pressed="${d.dataset_id === pipeline.options?.dataset_id}"`);
   }).join('');
-  return table(['Source', ['Samples', 'num'], ['Images', 'num'], ['Crops', 'num']], rows,
-    { empty: pipeline.pending || pipeline.error ? 'Sources unavailable' : 'No sources yet. Import a curated Parquet file to start.' });
+  return `<div class="sqs">${cards}<label class="sq add"><i class="ph ph-plus"></i>Import Parquet<input class="sr" type="file" accept=".parquet" data-change="sample_upload" ${pipeline.pending ? 'disabled' : ''}></label></div>`;
 }
 
 // The right pane: basic facts about the samples that match the filters. Held samples never enter a selection.
@@ -175,7 +176,8 @@ function renderFilters(dataset) {
       ${['random', 'stratified', 'all'].map(m => opt(m, o.method, sentence(m))).join('')}</select></label>
     ${o.method === 'all' ? '' : `<label class="field">Sample size<input class="input" name="sample_size" type="number" required min="1" value="${esc(o.sample_size)}" data-input="sample_number"></label>`}
     <label class="field">Seed<input class="input" name="seed" type="number" min="0" required value="${esc(o.seed)}" data-input="sample_number"></label>
-    <button class="btn primary" ${dataset.eligible_pairs ? '' : 'disabled'}>Preview sample</button></div>
+    <button class="btn primary" ${dataset.eligible_pairs ? '' : 'disabled'}>Preview sample</button>
+    ${o.method === 'all' ? '' : `<button type="button" class="btn" data-act="sample_shuffle" title="Use a new seed" ${dataset.eligible_pairs ? '' : 'disabled'}><i class="ph ph-shuffle"></i>Shuffle</button>`}</div>
     <span class="hint">The pairs of one group stay together. Thus, the final count can be different from the sample size.</span></form>`);
 }
 
@@ -211,6 +213,12 @@ ACTIONS.sample_number = el => {
   pipeline.preview = pipeline.selection = null;
   document.getElementById('sample-result').replaceChildren();
 };
+// The same seed always gives the same sample, so a new sample needs a new seed.
+ACTIONS.sample_shuffle = el => {
+  const { seed } = el.form.elements;
+  seed.value = pipeline.options.seed = Math.floor(Math.random() * 10000);
+  el.form.requestSubmit();
+};
 ACTIONS.sample_preview = () => pipeline.sample(false);
 ACTIONS.sample_confirm = () => pipeline.sample(true);
 ACTIONS.sample_upload = el => { if (el.files[0]) pipeline.upload(el.files[0]); };
@@ -230,12 +238,10 @@ function createSelectionScreen(title, mode) {
     unmount() { pipeline.stop(); },
     render() {
       const dataset = pipeline.datasets.find(d => d.dataset_id === pipeline.options?.dataset_id);
-      const upload = `<label class="btn primary">Import Parquet<input class="sr" type="file" accept=".parquet" data-change="sample_upload" ${pipeline.pending ? 'disabled' : ''}></label>`;
-      const actions = `<div class="row">${refreshButton('sm', 'sample_reload', !!pipeline.pending)}${mode ? '<button class="btn" data-go="sources">Import a source</button>' : upload}</div>`;
-      const list = `${head(title, mode ? '' : 'Import a file, then select the samples to use.', actions)}
+      const list = `${head(title, '', refreshButton('sm', 'sample_reload', !!pipeline.pending))}
         ${pipeline.notice()}${renderModeNotice(mode)}
         <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
-          ${renderSourceList()}
+          ${renderSourceCards()}
           ${dataset ? renderFilters(dataset) : ''}
           <div id="sample-result">${renderSample()}${mode && pipeline.selection ? renderLaunch(mode) : ''}</div>
         </fieldset>`;

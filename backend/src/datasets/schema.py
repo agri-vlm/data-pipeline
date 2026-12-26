@@ -1,0 +1,49 @@
+"""Dataset and selection HTTP contracts."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class DatasetSummary(BaseModel):
+    dataset_id: str
+    total_pairs: int
+    eligible_pairs: int
+    images: int
+    groups: int
+    splits: dict[str, int]
+    crops: list[str]
+    question_types: list[str]
+
+
+class SelectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    dataset_id: str = Field(pattern="^[0-9a-f]{64}$")
+    sample_size: int
+    seed: int
+    method: Literal["random", "stratified", "all"]
+    splits: list[Literal["train", "validation", "test"]] = []
+    crops: list[str] = []
+    question_types: list[str] = []
+
+    @model_validator(mode="after")
+    def validate_size(self) -> "SelectionRequest":
+        if self.method != "all" and self.sample_size < 1:
+            raise ValueError("Sample size must be positive")
+        return self
+
+
+class PreviewPair(BaseModel):
+    pair_id: str
+    question_english: str
+    answer_english: str
+    split: str
+
+
+class SelectionSummary(BaseModel):
+    selection_id: str
+    dataset_id: str
+    eligible_pairs: int
+    selected_pairs: int
+    groups: int
+    preview: list[PreviewPair]

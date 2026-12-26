@@ -8,8 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.app_config import app_config, load_pipeline_config
 from src.calibration.router import router as calibration_router
+from src.calibration.run_directory import RunDirectory
+from src.datasets.router import router as datasets_router
+from src.datasets.service import DatasetService
 from src.inference.model_factory import build_models, build_providers
+from src.ingestion.curated_pair import CuratedColumns
+from src.pipeline.router import router as pipeline_router
 from src.runs.router import router as runs_router
+from src.runs.service import RunService
 from src.runs.store import RunStore
 from src.translation.router import router as translation_router
 from src.translation.service import TranslationService
@@ -37,6 +43,12 @@ async def lifespan(app: FastAPI):
         app.state.models = build_models(config.providers, config.models, providers)
         app.state.calibration_root = config.app.data_dir / "calibration"
         app.state.calibration_models = build_models(config.providers, candidates, providers) if candidates else {}
+        columns = config.translation.columns if config.translation else CuratedColumns()
+        app.state.datasets = DatasetService(config.app.data_dir / "datasets", columns)
+        policy = RunDirectory.active_policy(config, app_config.pipeline.config_path)
+        app.state.active_policy_version = policy.version if policy else None
+        app.state.run_service = RunService(config, app.state.models, app.state.datasets, policy)
+        stack.push_async_callback(app.state.run_service.close)
         app.state.translation = None
         app.state.validation = None
         if config.glossary:
@@ -53,6 +65,8 @@ async def lifespan(app: FastAPI):
 
 # The version covers the whole HTTP contract, so feature routers never name it. A breaking change gets a new prefix.
 api_v1 = APIRouter(prefix="/api/v1")
+api_v1.include_router(pipeline_router)
+api_v1.include_router(datasets_router)
 api_v1.include_router(calibration_router)
 api_v1.include_router(runs_router)
 api_v1.include_router(translation_router)

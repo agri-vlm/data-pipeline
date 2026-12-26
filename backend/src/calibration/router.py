@@ -4,7 +4,8 @@ from collections.abc import Iterator
 from typing import Annotated
 
 import duckdb
-from fastapi import APIRouter, Depends, HTTPException, Path, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from pydantic_ai.exceptions import ModelAPIError
 
 from src.calibration.combination_runner import ProviderFailure
 from src.calibration.run_directory import RunDirectory
@@ -15,19 +16,34 @@ router = APIRouter(prefix="/calibration", tags=["calibration"])
 
 
 def get_service(
-    request: Request, run_id: Annotated[str, Path(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
+    request: Request,
+    run_id: Annotated[str, Path(pattern=r"^[a-zA-Z0-9_-]{1,64}$")],
+    selection_id: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
 ) -> Iterator[CalibrationService]:
     state = request.app.state
+    config = state.pipeline_config
+    directory = RunDirectory(state.calibration_root, run_id)
     try:
-        service = CalibrationService(
-            state.pipeline_config, state.calibration_models, RunDirectory(state.calibration_root, run_id)
-        )
-    except CalibrationError as error:
-        raise HTTPException(503, str(error)) from error
-    try:
+        saved = directory.read_state()
+        if saved:
+            pinned = saved["pins"].get("selection")
+            if selection_id and selection_id != pinned:
+                raise CalibrationError("This run already has a sample. Choose a new run ID.")
+            selection_id = pinned
+        if selection_id and config.translation:
+            selection = state.datasets.get_selection(selection_id)
+            translation = config.translation.model_copy(update={"source": selection.source})
+            config = config.model_copy(update={"translation": translation})
+            directory = RunDirectory(
+                state.calibration_root, run_id, selection_id=selection_id, pair_ids=selection.pair_ids
+            )
+        try:
+            service = CalibrationService(config, state.calibration_models, directory)
+        except CalibrationError as error:
+            raise HTTPException(503, str(error)) from error
         yield service
     except CalibrationError as error:
-        if isinstance(error.__cause__, ProviderFailure):
+        if isinstance(error.__cause__, (ProviderFailure, ModelAPIError)):
             raise HTTPException(502, "A provider call failed. Retry this step.") from error
         raise HTTPException(409, str(error)) from error
     except (OSError, duckdb.Error) as error:

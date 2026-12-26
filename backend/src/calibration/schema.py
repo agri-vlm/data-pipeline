@@ -177,6 +177,7 @@ class GradeSubmission(BaseModel):
 
 class CalibrationRun(BaseModel):
     run_id: str
+    selection_id: str | None = None
     step: CalibrationStep
     status: Literal["new", "ready", "waiting_for_grades", "failed", "locked"]
     sheet: BlindSheet | None = None

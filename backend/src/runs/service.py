@@ -1,1 +1,147 @@
-"""Reads a run folder under data/runs/<run_id>/ for display."""
+"""Run translation and validation in resumable chunks."""
+
+import asyncio
+from collections import Counter
+from typing import TextIO
+
+from pydantic_ai.models import Model
+
+from src.app_config import PipelineConfig
+from src.datasets.service import DatasetService
+from src.runs.checkpoints import Checkpoints
+from src.runs.policy import ActivePolicy
+from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
+from src.runs.store import RunConflict, RunStore
+from src.translation.schema import TranslationRequest
+from src.translation.service import TranslationService
+from src.translation.translator import Translator
+from src.validation.schema import ValidationRequest
+from src.validation.service import ValidationService
+
+
+class RunService:
+    def __init__(
+        self,
+        config: PipelineConfig,
+        models: dict[str, Model],
+        datasets: DatasetService,
+        policy: ActivePolicy | None,
+    ):
+        self._config = config
+        self._models = models
+        self._datasets = datasets
+        self._policy = policy
+        self.checkpoints = Checkpoints(config.app.data_dir / "api-runs")
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._cancelled: set[str] = set()
+
+    def start(self, run_id: str, request: RunRequest | None = None) -> RunSummary:
+        lock = self.checkpoints.acquire(run_id)
+        try:
+            version = self._policy.version if self._policy else None
+            checkpoint = self.checkpoints.load(run_id)
+            if request is not None:
+                if checkpoint:
+                    raise RunConflict("Run ID already exists")
+                if request.mode == "production" and not self._policy:
+                    raise RunConflict("Production requires a verified policy")
+                selection = self._datasets.get_selection(request.selection_id)
+                summary = RunSummary(
+                    run_id=run_id,
+                    selection_id=request.selection_id,
+                    mode=request.mode,
+                    total_pairs=len(selection.pair_ids),
+                    policy_version=version,
+                )
+                checkpoint = RunCheckpoint(
+                    request=request,
+                    summary=summary,
+                    dataset_id=selection.dataset_id,
+                    source=selection.source,
+                    pair_ids=selection.pair_ids,
+                )
+            elif checkpoint is None:
+                raise KeyError(run_id)
+            elif checkpoint.summary.status == "completed":
+                raise RunConflict("Run already completed")
+            elif checkpoint.summary.policy_version != version or (
+                checkpoint.request.mode == "production" and not self._policy
+            ):
+                raise RunConflict("Run policy is no longer active")
+            else:
+                selection = self._datasets.get_selection(checkpoint.request.selection_id)
+                if selection.dataset_id != checkpoint.dataset_id or selection.pair_ids != checkpoint.pair_ids:
+                    raise RunConflict("Selection changed after the run started")
+                checkpoint.source = selection.source
+            checkpoint.summary.status = "running"
+            checkpoint.summary.error = None
+            self.checkpoints.save(checkpoint)
+            self._tasks[run_id] = asyncio.create_task(self._execute(checkpoint, lock))
+            return checkpoint.summary
+        except BaseException:
+            lock.close()
+            raise
+
+    async def _execute(self, checkpoint: RunCheckpoint, lock: TextIO) -> None:
+        summary = checkpoint.summary
+        with lock:
+            try:
+                await self._process(checkpoint)
+            except Exception as error:
+                summary.status = "failed"
+                summary.error = str(error) if isinstance(error, RunConflict) else type(error).__name__
+            finally:
+                self._tasks.pop(summary.run_id)
+                self._cancelled.discard(summary.run_id)
+                self.checkpoints.save(checkpoint)
+
+    async def _process(self, checkpoint: RunCheckpoint) -> None:
+        config = self._config
+        request = checkpoint.request
+        summary = checkpoint.summary
+        if not (config.translation and config.validation and config.translation_rules and config.glossary):
+            raise RunConflict("Missing pipeline settings")
+        if "translation" not in self._models:
+            raise RunConflict("Missing translation model")
+        runs = RunStore(self.checkpoints.root / request.mode, config.glossary, self._policy)
+        settings = config.translation.model_copy(update={"source": checkpoint.source})
+        translation = TranslationService(Translator(self._models["translation"], settings), runs)
+        validation = ValidationService.build(
+            config.validation, config.translation_rules, self._models, runs, translation
+        )
+        if validation is None:
+            raise RunConflict("Missing judge models")
+        while summary.validated < summary.total_pairs:
+            if request.run_id in self._cancelled:
+                summary.status = "cancelled"
+                return
+            chunk = checkpoint.pair_ids[summary.validated : summary.validated + request.processing_size]
+            batch = TranslationRequest(run_id=request.run_id, batch_id=request.selection_id, pair_ids=chunk)
+            await translation.translate(batch)
+            summary.translated = summary.validated + len(chunk)
+            self.checkpoints.save(checkpoint)
+            result = await validation.validate(
+                ValidationRequest(**batch.model_dump(exclude_none=True), auto_repair=request.auto_repair)
+            )
+            summary.validated = summary.translated
+            counts = Counter(summary.counts_by_status)
+            counts.update(result.counts_by_status)
+            summary.counts_by_status = dict(counts)
+            self.checkpoints.save(checkpoint)
+        summary.status = "completed"
+
+    async def cancel(self, run_id: str) -> RunSummary:
+        task = self._tasks.get(run_id)
+        if task:
+            self._cancelled.add(run_id)
+            await asyncio.shield(task)
+        checkpoint = self.checkpoints.load(run_id)
+        if checkpoint is None:
+            raise KeyError(run_id)
+        if checkpoint.summary.status == "running":
+            raise RunConflict("Run belongs to another worker")
+        return checkpoint.summary
+
+    async def close(self) -> None:
+        self._cancelled.update(self._tasks)
+        await asyncio.gather(*self._tasks.values())

@@ -1,0 +1,110 @@
+"""Publish complete immutable snapshots and confirmed pair lists."""
+
+import json
+import re
+from contextlib import suppress
+from hashlib import file_digest, sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import duckdb
+from pydantic import BaseModel
+
+from src.datasets.schema import SelectionRequest
+from src.ingestion.curated_pair import CuratedColumns, CuratedPair, list_pair_ids, load_pairs
+
+
+class Selection(BaseModel):
+    criteria: SelectionRequest
+    columns: CuratedColumns
+    pair_ids: list[str]
+    source: Path
+
+    @property
+    def dataset_id(self) -> str:
+        return self.criteria.dataset_id
+
+
+class DatasetStore:
+    def __init__(self, root: Path, columns: CuratedColumns):
+        self.root = root
+        self.columns = columns
+
+    def import_snapshot(self, data: bytes) -> tuple[str, list[CuratedPair]]:
+        dataset_id = sha256(data).hexdigest()
+        self.root.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=self.root, suffix=".tmp") as temporary:
+            temporary.write(data)
+            temporary.flush()
+            source = Path(temporary.name)
+            pairs = self._read_pairs(source)
+            self._validate_pairs(pairs)
+            self._publish(source, self.root / f"{dataset_id}.parquet")
+        return dataset_id, pairs
+
+    def _read_pairs(self, source: Path) -> list[CuratedPair]:
+        try:
+            identifiers = list_pair_ids(source, self.columns)
+            if not identifiers or len(set(identifiers)) != len(identifiers):
+                raise ValueError("Empty dataset or duplicate IDs")
+            return load_pairs(source, identifiers, self.columns)
+        except (duckdb.Error, ValueError) as error:
+            raise ValueError("Invalid Parquet file, curated columns or pair data") from error
+
+    @staticmethod
+    def _validate_pairs(pairs: list[CuratedPair]) -> None:
+        splits = {}
+        images = {}
+        for pair in pairs:
+            if splits.setdefault(pair.group_id, pair.split) != pair.split:
+                raise ValueError("A group spans multiple splits")
+            identity = (pair.group_id, pair.image_reference, pair.labels)
+            if images.setdefault(pair.image_id, identity) != identity:
+                raise ValueError("Inconsistent group, reference or labels for an image")
+
+    @staticmethod
+    def _publish(source: Path, destination: Path) -> None:
+        # A concurrent upload of the same content can win the race.
+        with suppress(FileExistsError):
+            destination.hardlink_to(source)
+
+    def list_ids(self) -> list[str]:
+        return sorted(path.stem for path in self.root.glob("*.parquet") if re.fullmatch("[0-9a-f]{64}", path.stem))
+
+    def load_dataset(self, dataset_id: str) -> list[CuratedPair]:
+        return self._read_pairs(self._resolve_file(dataset_id, ".parquet"))
+
+    def _resolve_file(self, identifier: str, suffix: str) -> Path:
+        if not re.fullmatch("[0-9a-f]{64}", identifier):
+            raise ValueError("Invalid identifier")
+        path = self.root / f"{identifier}{suffix}"
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Snapshot or selection not found")
+        with path.open("rb") as file:
+            if file_digest(file, "sha256").hexdigest() != identifier:
+                raise ValueError("Snapshot or selection changed on disk")
+        return path
+
+    def identify_selection(self, criteria: SelectionRequest, pair_ids: list[str], *, save: bool) -> str:
+        selection = Selection(
+            criteria=criteria,
+            columns=self.columns,
+            pair_ids=pair_ids,
+            source=self.root / f"{criteria.dataset_id}.parquet",
+        )
+        data = selection.model_dump_json(exclude={"source"}).encode()
+        selection_id = sha256(data).hexdigest()
+        if save:
+            with NamedTemporaryFile(dir=self.root) as temporary:
+                temporary.write(data)
+                temporary.flush()
+                self._publish(Path(temporary.name), self.root / f"{selection_id}.json")
+        return selection_id
+
+    def get_selection(self, selection_id: str) -> Selection:
+        data = json.loads(self._resolve_file(selection_id, ".json").read_bytes())
+        source = self._resolve_file(data["criteria"]["dataset_id"], ".parquet")
+        selection = Selection(**data, source=source)
+        if selection.columns != self.columns:
+            raise ValueError("The curated column mapping changed. Confirm a new selection.")
+        return selection

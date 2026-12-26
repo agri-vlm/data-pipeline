@@ -505,7 +505,7 @@ def test_two_models_can_fill_every_role_when_the_config_allows_it(workspace):
 
 def test_console_runs_all_steps_with_blind_grading_and_resume(workspace, monkeypatch):
     config = workspace.root / "pilot.yaml"
-    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True)))
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
     monkeypatch.setattr(app_config.pipeline, "config_path", config)
     monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
     monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
@@ -583,3 +583,30 @@ def test_console_without_calibration_settings():
         )
         headers["Origin"] = "https://other.invalid"
         assert client.options(url + "/grades", headers=headers).status_code == 400
+
+
+def test_console_pins_only_the_confirmed_pairs(workspace, monkeypatch):
+    config = workspace.root / "pilot.yaml"
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+    monkeypatch.setattr("src.main.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    with TestClient(app) as client:
+        dataset = client.post(
+            "/api/v1/datasets/import",
+            content=(workspace.root / "curated.parquet").read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        ).json()
+        criteria = dict(dataset_id=dataset["dataset_id"], sample_size=20, seed=7, method="random")
+        selection = client.post("/api/v1/selections", json=criteria).json()
+        selection_id = selection["selection_id"]
+        url = "/api/v1/calibration/run1"
+        response = client.post(f"{url}/refine", params={"selection_id": selection_id}, json={})
+        assert response.status_code == 200, response.text
+        assert client.get(url).json() == response.json()
+        assert client.get(url, params={"selection_id": "0" * 64}).status_code == 409
+        division = json.loads((workspace.run_directory / "state.json").read_text())["division"]
+        used = set(division["held_out"]).union(*division["folds"])
+        assert len(used) == 20
+        assert used == set(app.state.datasets.get_selection(selection_id).pair_ids)

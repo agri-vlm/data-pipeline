@@ -4,7 +4,7 @@ const CAL_STEPS = {
   grid: ['Grid', 'Compare the candidates with the baseline.'],
   final: ['Final', 'Test the selected candidate on held-out pairs.']
 };
-const cal = { id: '', run: null, busy: '', error: '', index: 0 };
+const cal = { draft: null, id: '', selection: '', run: null, busy: '', error: '', index: 0 };
 try { cal.id = sessionStorage.getItem('calibration.run') || ''; } catch (_) { /* Storage can be disabled. */ }
 
 // Only the answers are local. A different run or a changed sheet never inherits them.
@@ -26,7 +26,8 @@ async function requestCalibration(action, path = '', method = 'GET', body) {
   try {
     const options = { method, cache: 'no-store' };
     if (body) Object.assign(options, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const response = await fetch(`${SERVER}${API}/calibration/${encodeURIComponent(id)}${path}`, options);
+    const sample = cal.selection ? '?selection_id=' + encodeURIComponent(cal.selection) : '';
+    const response = await fetch(`${SERVER}${API}/calibration/${encodeURIComponent(id)}${path}${sample}`, options);
     const result = await response.json();
     if (!response.ok) {
       const detail = result.detail;
@@ -35,6 +36,7 @@ async function requestCalibration(action, path = '', method = 'GET', body) {
     cal.run = result;
     try {
       sessionStorage.setItem('calibration.run', id);
+      if (result.selection_id) sessionStorage.removeItem('calibration.selection');
       if (method === 'PUT') sessionStorage.removeItem(`calibration.${id}.${body.revision}`);
       if (result.sheet) {
         const draft = JSON.parse(sessionStorage.getItem(`calibration.${id}.${result.sheet.revision}`));
@@ -50,8 +52,19 @@ async function requestCalibration(action, path = '', method = 'GET', body) {
   }
 }
 
+ACTIONS.cal_clear = () => {
+  cal.draft = null;
+  cal.selection = cal.id = cal.error = '';
+  cal.run = null;
+  try {
+    sessionStorage.removeItem('calibration.selection');
+    sessionStorage.removeItem('calibration.run');
+  } catch (_) { /* Only the in-memory run needs clearing. */ }
+};
+ACTIONS.cal_id = el => { cal.draft = el.value; };
 ACTIONS.cal_open = (form) => {
   cal.id = form.elements.run.value.trim();
+  cal.draft = null;
   cal.run = null;
   requestCalibration('Opening run');
 };
@@ -111,17 +124,32 @@ SCREENS.calibration = {
     return `${head('Calibration', 'Refine prompts, select a model combination and lock the tested policy.')}
       <form class="cal-line" data-submit="cal_open">
         <label for="cal-id">Run ID</label>
-        <input class="input" id="cal-id" name="run" value="${esc(cal.id)}" required maxlength="64" pattern="[a-zA-Z0-9_\\-]+" placeholder="pilot-1" ${busy ? 'disabled' : ''}>
+        <input class="input" id="cal-id" name="run" data-input="cal_id" value="${esc(cal.draft ?? cal.id)}" required maxlength="64" pattern="[a-zA-Z0-9_\\-]+" placeholder="pilot-1" ${busy ? 'disabled' : ''}>
         <button class="btn" ${busy ? 'disabled' : ''}>Open run</button>
         <span class="hint">Use a new ID to start a trial.</span>
       </form>
+      ${cal.selection || run?.selection_id ? `<div class="cal-line">
+        <span>Confirmed sample · ${esc((cal.selection || run.selection_id).slice(0, 12))}</span>
+        <button class="btn sm" data-act="cal_clear" ${busy ? 'disabled' : ''}>Switch run</button>
+      </div>` : '<span class="hint">A new run uses the configured Parquet file. <a href="#/sources">Select a sample</a></span>'}
       <ol class="cal-steps">${steps}</ol>
       ${busy ? `<div role="status" class="cal-line">${stIcon('run')} ${esc(busy)}…</div>` : ''}
       ${error ? `<div role="alert" class="msg">${esc(error)}</div>` : ''}
       ${run ? renderCalibrationRun(run) : ''}`;
   },
   mount(page, first) {
-    if (first && cal.id && !cal.run && !cal.busy) {
+    if (!first || cal.busy) return;
+    let selection;
+    try { selection = sessionStorage.getItem('calibration.selection'); } catch (_) { /* Use the configured source. */ }
+    if (selection && selection !== cal.selection) {
+      cal.selection = selection;
+      cal.run = null;
+      cal.draft = null;
+      cal.id = cal.error = '';
+      queueMicrotask(() => { if (route() === 'calibration') render(); });
+      return;
+    }
+    if (cal.id && !cal.run) {
       requestCalibration('Opening run');
       queueMicrotask(() => { if (route() === 'calibration') render(); });
     }

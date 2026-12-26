@@ -1,89 +1,200 @@
-// ================= Sources: the list, then sample rows of one source =================
-// `sel` is the source on screen; null shows the list.
-function srcState() { return (S.src ||= { sel: null, flag: '' }); }
-ACTIONS.src_open = (el) => { Object.assign(srcState(), { sel: el.dataset.id, flag: '' }); };
-ACTIONS.src_flag = (el) => { srcState().flag = el.dataset.id; };
-ACTIONS.src_send = (el) => {
-  const r = SOURCE_ROWS.find((x) => x.row === +el.dataset.id), sel = srcState().sel, id = `row_${r.row}`;
-  const [crop, disease] = r.label.split(' · ');
-  const q = r.flag === 'EMPTY Q/A' ? { p: 'P2', kind: 'qa_validation', id, why: `No question or answer in ${sel}, row ${r.row}`, run: r.run, age: 0 } : null;
-  const rl = r.flag !== 'EMPTY Q/A' ? { id, why: r.flag === 'CONFLICT' ? 'label_conflict' : 'unknown', from: `${sel} row ${r.row}: ${r.raw}`,
-    current: { crop, disease, capture_setting: 'unknown', acquisition: '', group_key: 'none', license: SOURCES.find((s) => s.name === sel).license },
-    sources: [[sel, r.label]], suggest: null } : null;
-  if (q) QUEUE.push(q);
-  if (rl) RELABEL.push(rl);
-  r.sent = true;
-  change({ did: 'sent to review', on: id, run: r.run, from: r.flag, to: q ? 'Queue' : 'Relabel', why: `${sel}: ${r.raw}` }, `Row ${r.row} sent to ${q ? 'queue' : 'relabel'}`, () => {
-    if (q) QUEUE.splice(QUEUE.indexOf(q), 1);
-    if (rl) RELABEL.splice(RELABEL.indexOf(rl), 1);
-    r.sent = false;
-  });
-};
+// Keep the exact preview request until confirmation. A filter change invalidates both.
+class Pipeline {
+  datasets = [];
+  runs = [];
+  processingSize = 1;
+  autoRepair = false;
+  pending = '';
+  error = '';
+  revision = 0;
 
-const propList = (rows) => `<dl class="props">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
-function sourceProps(s) {
-  const classes = classStats(s.name);
-  const labels = (key) => new Set(classes.map((c) => c[key]).filter((v) => v !== 'unknown' && v !== 'healthy')).size;
-  const split = [0, 1, 2].map((i) => Math.round((sum(classes.map((c) => c.split[i])) / s.images) * 100)).join(' / ');
-  return `${propList([['Pairs', fmt(s.pairs)], ['Labels', `${labels('crop')} crops, ${labels('disease')} diseases`], ['Split', split], ['License', s.license], ['Bad rows', `<span ${s.err > 3 ? 'class="urgent"' : ''}>${s.err}%</span>`]])}`;
-}
-function queuedCard(d) {
-  const m = mapFile(d), count = (i) => new Set(m.classes.map((c) => c.value.split('.')[i]).filter((v) => v !== 'unknown' && v !== 'healthy')).size;
-  return square(d.name, `<span><b class="big">${fmt(m.unique.length)}</b> images</span>${propList([['Pairs', fmt(m.pairs)], ['Labels', `${count(0)} crops, ${count(1)} diseases`], ['Split', 'After ingestion'], ['License', d.license],
-    ['Bad rows', pct(d.rows.length - m.pairs, d.rows.length)]])}`, status('QUEUED'), `data-act="as_open" data-id="${d.name}"`);
-}
-function sourceList() {
-  const cards = [...SOURCES.map((s) => square(s.name, `<span><b class="big">${fmt(s.images)}</b> images</span>${sourceProps(s)}`,
-    status(s.status), `data-act="src_open" data-id="${s.name}"`)), ...addState().queued.map(queuedCard)];
-  return `${head('Sources', '', `<div class="row"><button class="btn" disabled title="${NO_API}"><i class="ph ph-play"></i>Run Image Verification</button><button class="btn primary" data-act="as_new"><i class="ph ph-plus"></i>Add source</button></div>`)}
-    ${cards.length ? `<div class="sqs roomy">${cards.join('')}</div>` : noData('No sources yet')}`;
-}
-function sourceRows(s) {
-  const st = srcState(), rows = SOURCE_ROWS.filter((r) => !st.flag || r.flag === st.flag);
-  const action = (r) => (r.sent ? 'Sent' : r.flag ? `<button class="btn sm" data-act="src_send" data-id="${r.row}">Send to review</button>` : '');
-  return `${backTo('Sources')}
-    ${head(s.name, `${s.license}, sample rows`)}
-    ${hero(status(s.status), `<span class="res figs"><span><b>${fmt(s.images)}</b> images</span><span><b>${fmt(s.pairs)}</b> pairs</span><span><b>${s.err}%</b> bad rows</span></span>`, '')}
-    <div class="chips">${['', 'UNKNOWN', 'CONFLICT', 'EMPTY Q/A'].map((f) => `<button class="chip" data-act="src_flag" data-id="${f}" aria-pressed="${st.flag === f}">${f ? f.charAt(0) + f.slice(1).toLowerCase().replace('q/a', 'Q/A') : 'All'}<span class="n">${SOURCE_ROWS.filter((r) => !f || r.flag === f).length}</span></button>`).join('')}</div>
-    ${table([['Row', 'num'], 'State', 'Source text', 'Question', 'Label', ['<span class="sr">Actions</span>', 'act']], rows.map((r) => `<tr><td class="num">${r.row}</td><td>${status(r.flag || 'OK')}</td>
-      <td>${esc(r.raw)}</td><td>${r.q ? esc(r.q) : '<span class="muted">Empty</span>'}</td><td>${esc(r.label)}</td><td class="num">${action(r)}</td></tr>`).join(''), { cls: 'fixed rows' })}`;
-}
-SCREENS.sources = {
-  title: 'Sources',
-  render() { const s = SOURCES.find((x) => x.name === srcState().sel); return s ? sourceRows(s) : sourceList(); },
-  opened: () => srcState().sel,
-  close() { srcState().sel = null; }
-};
-
-// ================= Dry run =================
-// `result` holds { n, src, steps, hit, cost, at }, with the pairs per step in the order of DRY_STEPS.
-function dryState() { return (S.dry ||= { src: '', n: '50', result: null }); }
-const DRY_STEPS = ['Translated', 'Passed by the judges', 'Passed by Jev', 'To repair'];
-ACTIONS.dry_src = (el) => { dryState().src = el.value; };
-ACTIONS.dry_n = (el) => { dryState().n = el.value; };
-
-SCREENS.dryrun = {
-  title: 'Dry run',
-  render() {
-    const d = dryState(), n = Number(d.n);
-    const bad = !Number.isInteger(n) || n < 1 || n > 500;
-    const r = d.result, none = '<span class="muted">–</span>';
-    const stat = (value, label) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`;
-    return `
-      ${head('Dry run', 'A test of translation and validation on a small sample')}
-      <div class="cols">
-        <div class="narrow">${card('Settings', `
-          <form style="display:flex;flex-direction:column;gap:12px">
-            <label class="field">Source<select class="input" data-change="dry_src">${SOURCES.length ? SOURCES.map((s) => opt(s.name, d.src)).join('') : opt('', '', 'No sources yet')}</select></label>
-            <label class="field">Pairs<input class="input" type="number" min="1" max="500" value="${esc(d.n)}" data-input="dry_n" data-live aria-invalid="${bad}"><span class="${bad ? 'msg' : 'hint'}">A whole number from 1 to 500</span></label>
-            <div><button class="btn primary" disabled><i class="ph ph-play"></i>Run</button></div><span class="hint">${NO_API}</span>
-          </form>`)}</div>
-        <div class="wide">
-          <div class="stats three">${stat(r ? `${r.steps[2]} / ${r.n}` : '–', 'pairs passed')}${stat(r ? pct(r.hit, 1, 0) : '–', 'calls from the cache')}${stat(r ? `$${r.cost}` : '–', 'estimated cost')}</div>
-          <section><h2>Steps</h2>${table(['Step', ['Pairs', 'num'], ['Rate', 'num']], DRY_STEPS.map((name, i) => `<tr><td>${name}</td>
-            <td class="num">${r ? `<b>${r.steps[i]}</b>` : none}</td><td class="num">${r ? pct(r.steps[i], r.n, 0) : none}</td></tr>`).join(''))}</section>
-          <p class="sub">${r ? `${esc(r.src)}, ${r.at}` : 'No results'}</p>
-        </div>
-      </div>`;
+  async request(path, body) {
+    const binary = body instanceof File;
+    const options = body === undefined ? {} : {
+      method: 'POST',
+      headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
+      body: binary ? body : JSON.stringify(body)
+    };
+    const response = await fetch(SERVER + API + path, options);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data === null) {
+      const detail = data?.detail;
+      throw new Error(Array.isArray(detail) ? detail.map(x => x.msg).join(' ') :
+        typeof detail === 'string' ? detail : `Pipeline API returned ${response.status} for ${path}.`);
+    }
+    return data;
   }
+
+  stop() {
+    clearTimeout(this.timer);
+    this.revision++;
+    this.pending = this.error = '';
+  }
+
+  async perform(label, task, apply) {
+    this.stop();
+    const revision = this.revision;
+    this.pending = label;
+    render();
+    try {
+      const result = await task();
+      if (revision === this.revision) apply(result);
+    } catch (error) {
+      if (revision === this.revision) {
+        this.error = error instanceof TypeError ? `Cannot reach the pipeline API at ${SERVER}. Refresh to check its state.` : error.message;
+      }
+    } finally {
+      if (revision === this.revision) {
+        this.pending = '';
+        render();
+      }
+    }
+  }
+
+  notice() {
+    if (this.error) return `<p role="alert" class="msg">${esc(this.error)}</p>`;
+    return `<span role="status">${esc(this.pending)}</span>`;
+  }
+
+  loadRuns(action = '') {
+    const id = this.runId;
+    if (!id) {
+      this.run = null;
+      this.perform('Loading history…', () => this.request('/runs'), runs => { this.runs = runs; });
+      return;
+    }
+    if (this.run?.run_id !== id) this.run = this.verdicts = null;
+    const path = '/runs/' + encodeURIComponent(id);
+    this.perform(action ? 'Updating run…' : '', () => action ? this.request(path + '/' + action, {}) : this.request(path),
+      run => {
+        this.run = run;
+        this.verdicts = null;
+        if (run.status === 'running') {
+          this.timer = setTimeout(() => this.loadRuns(), 1500);
+        } else {
+          this.perform('Loading verdicts…', () => this.request(path + '/pairs'), pairs => { this.verdicts = pairs; });
+        }
+      });
+  }
+
+  loadSources() {
+    this.perform('Loading sources…', () => Promise.all([this.request('/datasets'), this.request('/pipeline/config')]),
+      ([datasets, config]) => {
+        this.datasets = datasets;
+        this.config = config;
+        if (!datasets.some(d => d.dataset_id === this.options?.dataset_id)) this.choose(datasets[0]);
+      });
+  }
+
+  choose(dataset) {
+    this.selection = this.preview = null;
+    this.options = dataset && {
+      dataset_id: dataset.dataset_id, sample_size: Math.min(50, dataset.eligible_pairs) || 1,
+      seed: 42, method: 'random', splits: [], crops: [], question_types: []
+    };
+  }
+
+  upload(file) {
+    this.perform('Importing Parquet…', () => this.request('/datasets/import', file), dataset => {
+      this.datasets = [dataset, ...this.datasets.filter(d => d.dataset_id !== dataset.dataset_id)];
+      this.choose(dataset);
+    });
+  }
+
+  sample(confirm) {
+    const path = confirm ? '/selections' : '/selections/preview';
+    this.perform(confirm ? 'Confirming…' : 'Sampling…', () => this.request(path, this.options), result => {
+      this.preview = result;
+      this.selection = confirm ? result : null;
+    });
+  }
+}
+
+const pipeline = new Pipeline();
+
+function renderFilters(dataset) {
+  const o = pipeline.options;
+  const chips = (key, label, values) => values.length ? `<div class="field">${label}<div class="chips">
+    ${values.map(value => `<button type="button" class="chip" data-act="sample_filter" data-key="${key}"
+      data-id="${esc(value)}" aria-pressed="${o[key].includes(value)}">${esc(value)}</button>`).join('')}</div></div>` : '';
+  return card('Selection', `<form class="add-form" data-submit="sample_preview">
+    <label class="field">Dataset<select class="input" data-change="sample_dataset">
+      ${pipeline.datasets.map(d => opt(d.dataset_id, o.dataset_id)).join('')}</select></label>
+    <p class="sub">${fmt(dataset.eligible_pairs)} eligible of ${fmt(dataset.total_pairs)} pairs · ${fmt(dataset.images)} images · ${fmt(dataset.groups)} groups</p>
+    <span class="hint">Empty filters include all eligible values. Sampling keeps matching pairs in each group together. The final count may differ from the target.</span>
+    ${chips('splits', 'Splits', Object.keys(dataset.splits).filter(split => split !== 'held'))}
+    ${chips('crops', 'Crops', dataset.crops)}
+    ${chips('question_types', 'Question types', dataset.question_types)}
+    <div class="row"><label class="field">Method<select class="input" name="method" data-change="sample_method">
+      ${['random', 'stratified', 'all'].map(m => opt(m, o.method)).join('')}</select></label>
+    ${o.method === 'all' ? '' : `<label class="field">Sample size<input class="input" name="sample_size" type="number" required min="1" value="${esc(o.sample_size)}" data-input="sample_number"></label>`}
+    <label class="field">Seed<input class="input" name="seed" type="number" min="0" required value="${esc(o.seed)}" data-input="sample_number"></label></div>
+    <div><button class="btn primary" ${dataset.eligible_pairs ? '' : 'disabled'}>Preview sample</button></div></form>`);
+}
+
+function renderSample() {
+  const p = pipeline.preview;
+  if (!p) return '';
+  const rows = p.preview.map(row => `<tr><td>${esc(row.pair_id)}</td><td>${esc(row.split)}</td>
+    <td>${esc(row.question_english)}</td><td>${esc(row.answer_english)}</td></tr>`).join('');
+  return card(pipeline.selection ? 'Confirmed selection' : 'Sample preview', `
+    <p>${fmt(p.selected_pairs)} selected of ${fmt(p.eligible_pairs)} eligible pairs · ${fmt(p.groups)} groups</p>
+    ${table(['Pair', 'Split', 'Question', 'Answer'], rows, { empty: 'No matching pairs' })}
+    ${pipeline.selection ? `<div class="row">
+      ${pipeline.config?.capabilities.calibration ? '<button class="btn" data-act="sample_calibrate">Open Calibration</button>' : ''}
+      ${route() !== 'dryrun' ? '<button class="btn" data-go="dryrun">Dry run</button>' : ''}
+      ${route() !== 'newbatch' ? newBatchButton() : ''}</div>` :
+      `<button class="btn primary" data-act="sample_confirm" ${p.selected_pairs ? '' : 'disabled'}>Confirm selection</button>`}`);
+}
+
+ACTIONS.sample_dataset = el => pipeline.choose(pipeline.datasets.find(d => d.dataset_id === el.value));
+ACTIONS.sample_filter = el => {
+  const { key, id } = el.dataset;
+  const values = pipeline.options[key];
+  pipeline.options[key] = values.includes(id) ? values.filter(v => v !== id) : [...values, id];
+  pipeline.preview = pipeline.selection = null;
 };
+ACTIONS.sample_method = el => {
+  pipeline.options.method = el.value;
+  if (el.value === 'all') pipeline.options.sample_size = 1;
+  pipeline.preview = pipeline.selection = null;
+};
+ACTIONS.sample_number = el => {
+  pipeline.options[el.name] = el.value === '' ? '' : Number(el.value);
+  pipeline.preview = pipeline.selection = null;
+  document.getElementById('sample-result').replaceChildren();
+};
+ACTIONS.sample_preview = () => pipeline.sample(false);
+ACTIONS.sample_confirm = () => pipeline.sample(true);
+ACTIONS.sample_upload = form => pipeline.upload(form.elements.parquet.files[0]);
+ACTIONS.sample_calibrate = () => {
+  try {
+    sessionStorage.setItem('calibration.selection', pipeline.selection.selection_id);
+    go('calibration');
+  } catch (error) { pipeline.error = error.message; }
+};
+ACTIONS.sample_reload = () => pipeline.loadSources();
+
+function createSelectionScreen(title, mode) {
+  return {
+    title,
+    mount(page, first) { if (first) pipeline.loadSources(); },
+    unmount() { pipeline.stop(); },
+    render() {
+      const dataset = pipeline.datasets.find(d => d.dataset_id === pipeline.options?.dataset_id);
+      const upload = card('Curated English', `<form class="row" data-submit="sample_upload">
+        <label class="field">Single Parquet file<input type="file" name="parquet" accept=".parquet" required></label>
+        <button class="btn primary">Import Parquet</button></form>`);
+      return `${head(title, '', refreshButton('sm', 'sample_reload', !!pipeline.pending))}
+        ${pipeline.notice()}
+        <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
+          ${mode ? '<a href="#/sources">Import a source</a>' : upload}
+          ${dataset ? renderFilters(dataset) : pipeline.pending || pipeline.error ? '' : noData('No datasets yet')}
+          <div id="sample-result">${renderSample()}${mode && pipeline.selection ? renderLaunch(mode) : ''}</div>
+        </fieldset>`;
+    }
+  };
+}
+
+SCREENS.sources = createSelectionScreen('Sources');
+SCREENS.dryrun = createSelectionScreen('Dry run', 'dry_run');

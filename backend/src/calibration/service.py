@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -59,6 +60,7 @@ class CalibrationService:
         run = CalibrationRun(run_id=self._directory.run_id, step="refine", status="ready")
         if not state:
             return run
+        run.selection_id = state["pins"].get("selection")
         sheet = self._select_step(run, state)
         if sheet and sheet.exists():
             grades = BlindSheet.read(sheet)
@@ -203,6 +205,7 @@ class CalibrationService:
             )
             if locked is None:
                 return "The final test failed, so nothing is locked. See the report."
+            state["final"]["config_sha256"] = hashlib.sha256(locked.read_bytes()).hexdigest()
             return f"The final test passed. The locked config is {locked}."
 
     @contextmanager

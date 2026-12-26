@@ -493,3 +493,8 @@ summary + * { margin-top: 8px; }
 .cal-line [aria-pressed="true"] { border-color: var(--link); color: var(--link); background: var(--accent-soft); }
 .cal-report { margin: 0; overflow-x: auto; font-size: 13px; line-height: 1.6; }
 details.card > summary { cursor: pointer; }
+
+.pipeline-form { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.pipeline-form .field, .pipeline-form input { min-width: 0; max-width: 100%; }
+.pipeline-form .card-b, .pipeline-run { overflow-wrap: anywhere; }
+.pipeline-run pre { white-space: pre-wrap; font-size: 12px; }

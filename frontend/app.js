@@ -10,8 +10,8 @@ const S = {};         // per-screen UI state, kept across navigation
 
 // A count may be a function so the sidebar follows the data as it changes.
 const NAV = [
-  { items: [['dashboard', 'Dashboard', 'ph-squares-four', () => (RUNS.some((r) => r.state === 'RUNNING') ? 'run' : '')], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
-  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => SOURCES.length + addState().queued.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Dry run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
+  { items: [['dashboard', 'Dashboard', 'ph-squares-four'], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
+  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Dry run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => QUEUE.length], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()]] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
@@ -195,7 +195,7 @@ document.getElementById('find').addEventListener('keydown', (e) => {
   const q = e.target.value.trim().toLowerCase();
   const hitQ = QUEUE.find((x) => x.id.toLowerCase().includes(q));
   const hitR = RELABEL.find((x) => x.id === q);
-  if (q.startsWith('run')) { if (RUNS.some((r) => r.id === q)) runsState().sel = q; go('dashboard'); }
+  if (q.startsWith('run')) { pipeline.runId = q; if (route() === 'dashboard') pipeline.loadRuns(); else go('dashboard'); }
   else if (q.startsWith('grp')) { SCREENS.group.close(); if (groupById(q)) S.group = q; go('group'); }
   else if (hitR) { relabelState().sel = hitR.id; go('relabel'); }
   else if (hitQ) go(hitQ.kind);

@@ -149,7 +149,7 @@ PIPELINE_CONFIG_PATH=configs/pilot.yaml uv run uvicorn src.main:app
 ### Import and select a sample
 
 1. Open [Sources](http://127.0.0.1:5173/#/sources). Select the **Import Parquet** card and choose one joined Curated English file. The import starts immediately. The file needs the columns in `translation.columns`.
-2. Select the card of a source. Each card shows some questions, the number of samples and the splits. A window opens with the number, ID, text and labels of all pairs in the source, ten on each page. Close it with **Esc** or a click outside it.
+2. Select the card of a source. Each card shows the first questions, the number of samples and the splits. A window opens with the number, ID, text and labels of all pairs in the source, ten on each page. Close it with **Esc** or a click outside it.
 3. Filter by split, crop or question type. An empty filter includes all values.
 4. Choose the random, stratified or all method. Stratified sampling rotates between split and crop combinations.
 5. Set the sample size and seed. The same seed gives the same sample. Select **Shuffle** to preview a sample with a new seed. The all method has no sample size.

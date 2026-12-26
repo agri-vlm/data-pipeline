@@ -102,7 +102,7 @@ The API stores these files in `<app.data_dir>/datasets/`:
 - **Name:** The `name` parameter of the import request gives the name. The console sends the file name without `.parquet`. A new import of the same content with a different name replaces it. Without a name, the summary gives `null`.
 - **Checks:** The import rejects duplicate pair IDs, a group in more than one split, and an image with inconsistent metadata. Each read compares the file with its SHA-256.
 - **Counts:** `distribution` in the dataset summary gives the number of pairs for each crop, disease, question type and split. It includes `held` pairs. A selection never includes them.
-- **Questions:** `sample_questions` gives a maximum of five different questions from the pairs that a selection can include. The console shows them on the card of the source.
+- **First pairs:** `sample_pairs` gives the first three pairs, in the order of their IDs. The console shows them on the card of the source.
 
 ## API runs
 

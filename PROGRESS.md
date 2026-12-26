@@ -1,5 +1,19 @@
 # Progress
 
+### 2026-12-26 20:38 UTC+07:00 — Run progress and sample distribution in the console
+
+| Commit | Change |
+|---|---|
+| `9dc57b9` feat(runs): report the source and chunk size of each run | The console can group runs by source and show the current chunk. Older checkpoints load with both values. |
+| `d70dbb6` feat(datasets): count samples per class, question type and split | The API returns pair counts per crop, disease, question type and split. |
+| `9cb46d7` feat(console): show live run progress and compare batches by source | The dashboard compares batches, samples and verdicts by source. The run page shows meters, pair activity and judge votes. |
+| `c555b50` feat(console): show the sample distribution of all sources | One filtered table joins all sources. Its counts replace an estimated 70/10/20 split. |
+| `39c511b` style(console): write the interface text in plain sentences | The text follows ASD-STE100 and has no separator symbols. |
+| `604a84d` feat(console): split the dashboard and the run page into two panes | The list and the details scroll in separate panes. |
+| `f8e0abb` style(console): align the figures and always show every status | Fewer figures compete for attention, and a failed run always shows in the same place. |
+
+All 394 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
+
 ### 2026-12-26 20:12 UTC+07:00 — Calibration and batch runs in the review console
 
 | Commit | Change |
@@ -96,22 +110,3 @@ Check: 85 tests and all hooks passed on the PR; one real text request succeeded.
 | `6c1be6b` docs: remove the okf metadata bundle | No tool read the bundle; `docs/README.md` is the only reading map |
 
 Check: 72 tests and all hooks passed on `main`. The column names are not yet compared with the real source file.
-
-### 2026-12-23 10:07 UTC+07:00 — Review console: start runs from selected data
-
-| Commit | Change |
-|---|---|
-| `90e0387` feat(frontend): show saved run records in one table format | Only steps with a saved record appear; tables and states share one format |
-| `f2f1adf` feat(frontend): add class distribution to dashboard and batches | Class counts are visible for source images and for a batch |
-| `9e312e7` feat(frontend): add activity screen for dataset changes | Each change shows who made it, both values and the reason |
-| `128e74d` feat(frontend): show service health on every screen | A silent service is visible before a run starts |
-| `58a5574` feat(frontend): add source flow from file to schema | A new file is mapped to the label schema before ingestion |
-| `6912d12` refactor(frontend): name runs after the lld v10 stages | Run names match the blocks of the design board |
-| `77ebbf5` feat(frontend): start runs from selected data | No run starts until a person selects the data and the number of pairs |
-| `ed827ea` feat(frontend): center search and group menu by data and review | Service health shows on the dashboard only; batches and glossary sit under Data, blind audit under Review |
-| `e358c20` feat(frontend): group class tables by crop and frame every table | Crop and disease have their own columns; each crop shows its total |
-| `1599322` feat(frontend): split translation from validation runs | Runs follow the pipeline order; a batch has a translation run, then a validation run |
-| `76a7ce2` feat(frontend): add a source from an upload or a url | A person adds data with files or a Hugging Face link, not with a server path |
-| `8ef5647` refactor(frontend): remove sample data and simulated runs | Lists are empty until the backend has endpoints; only the health check calls the API |
-
-Check: every screen renders at each commit in a script with a stubbed page; the final version was used in a browser at 1440 px and 420 px. The screens hold no sample data and the backend is unchanged.

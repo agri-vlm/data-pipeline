@@ -122,6 +122,10 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 page.get_by_text("Batches by source", exact=True).wait_for()
                 assert page.locator(".src-bars li").count() == 1
                 page.locator(".charts").get_by_text("100.0%").wait_for()
+                page.locator('.eda [data-key="crop"]').select_option(index=1)
+                page.locator(".eda .sub").get_by_text("of the total").wait_for()
+                page.get_by_role("button", name="Clear filters").click()
+                page.locator(".eda .sub").get_by_text("of the total").wait_for(state="detached")
                 page.locator('a[href="#/sources"]').first.click()
                 select_sample(page, 40)
                 page.get_by_role("button", name="Open Calibration").click()

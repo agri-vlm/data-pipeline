@@ -92,7 +92,8 @@ function renderHistory() {
     <section><div class="head"><h2>Run history</h2>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
     ${table(['Run', 'Status', 'Source', 'Mode', 'Translated', 'Validated'], rows,
-      { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>`;
+      { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
+    ${pipeline.datasets.length ? edaSection(false) : ''}`;
 }
 
 function renderRunProgress(run) {
@@ -206,7 +207,7 @@ SCREENS.dashboard = {
       pipeline.loadRuns();
     }
   },
-  unmount() { pipeline.stop(); },
+  unmount() { pipeline.stop(); edaState().find = ''; },
   opened: () => pipeline.runId,
   close() { go('dashboard'); }
 };

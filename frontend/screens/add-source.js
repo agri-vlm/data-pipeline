@@ -163,7 +163,7 @@ function schemaStep(d) {
 function ingestStep(d) {
   const m = mapFile(d), held = d.license === 'Not clear', known = m.unique.length - m.unknown;
   const state = d.queued ? 'QUEUED' : !m.ready ? 'NEEDS REVIEW' : held ? 'HELD' : 'READY';
-  const now = new Map(classStats('').map((c) => [`${c.crop}.${c.disease}`, c.n]));
+  const now = new Map(classStats(sourceSamples(), []).map((c) => [`${c.crop}.${c.disease}`, c.n]));
   const added = countBy(m.unique.filter((r) => m.classOf(r)), m.classOf).map(([key, n]) => ({ crop: key.split('.')[0], disease: key.split('.')[1], n, before: now.get(key) || 0 })), max = Math.max(...added.map((a) => a.before + a.n));
   const parts = held ? [['held', m.unique.length, '--s-pending']] : [['with a known class', known, '--s-pass'], ['with an unknown class', m.unknown, '--s-pending']];
   const all = m.classes.length + m.captures.length, required = RECORD_FIELDS.filter((f) => f.required).length;

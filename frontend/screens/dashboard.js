@@ -6,16 +6,14 @@ function runRows() {
     <td><button class="linkbtn" data-act="run_open" data-id="${r.id}">${esc(r.name)}</button><div class="small muted">${r.id}</div></td>
     <td>${status(r.state)}</td><td>${figures(r.size)}${r.batch ? `<div class="small muted">${r.batch}</div>` : ''}</td><td>${runResult(r)}</td><td class="num"><b>${openReview(r).length}</b></td><td class="muted">${esc(r.when)}, ${r.startAt}</td></tr>`).join('');
 }
-// The one check the backend supports: does GET /health answer? The API sends no CORS header, so the page can see that an
-// answer came but cannot read it.
-const SERVER = 'http://127.0.0.1:8000', SERVICE_TIMEOUT = 3000;
+const SERVICE_TIMEOUT = 3000;
 const HEALTH = { state: '', at: '', ms: 0, busy: false };
 ACTIONS.health_check = async () => {
   const start = performance.now();
   HEALTH.busy = true;
   try {
-    await fetch(`${SERVER}/health`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(SERVICE_TIMEOUT) });
-    HEALTH.state = 'UP';
+    const response = await fetch(`${SERVER}/health`, { cache: 'no-store', signal: AbortSignal.timeout(SERVICE_TIMEOUT) });
+    HEALTH.state = response.ok ? 'UP' : 'DOWN';
   } catch (_) {
     HEALTH.state = 'DOWN';
   }
@@ -30,7 +28,7 @@ function serviceStrip() {
 function overview() {
   const stat = (value, label, to) => `<a class="stat" href="#/${to}"><b>${value}</b><span>${label}</span></a>`;
   const body = `
-    ${head('Dashboard', 'The backend does not send data yet.', newBatchButton())}
+    ${head('Dashboard', 'Open Calibration to start a trial or review its results.', newBatchButton())}
     ${serviceStrip()}
     <div class="stats">
       ${stat(sum(backlog().map((k) => k[1])), 'items to review', 'queue')}

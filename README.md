@@ -21,7 +21,7 @@ The diagram shows the target design. Phase 1 uses [one source](docs/architecture
 | `backend/data/` | Local datasets and pipeline outputs |
 | `backend/tests/` | Automated tests |
 | `backend/notebooks/` | Data exploration |
-| `frontend/` | Review console; its lists stay empty until the API has endpoints |
+| `frontend/` | [Review console](docs/development/local-development.md#frontend) for calibration, blind grading and API health |
 | `docs/` | Project documentation |
 
 ## Development

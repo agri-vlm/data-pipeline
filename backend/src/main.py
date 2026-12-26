@@ -4,8 +4,10 @@ import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from src.app_config import app_config, load_pipeline_config
+from src.calibration.router import router as calibration_router
 from src.inference.model_factory import build_models, build_providers
 from src.runs.router import router as runs_router
 from src.runs.store import RunStore
@@ -24,12 +26,17 @@ async def lifespan(app: FastAPI):
     logging.basicConfig(level=config.app.log_level, format="%(asctime)s %(levelname)-8s %(name)s: %(message)s")
     app.title = config.app.title
     app.openapi_schema = None
-    providers = build_providers(config.providers, config.models, api_keys={"openai": app_config.openai.api_key})
+    candidates = config.calibration.build_roles() if config.calibration else {}
+    # Candidate names may overlap with production roles. Only the providers are shared.
+    roles = config.models | {f"calibration.{name}": role for name, role in candidates.items()}
+    providers = build_providers(config.providers, roles, api_keys={"openai": app_config.openai.api_key})
     async with AsyncExitStack() as stack:
         for provider in providers.values():
             await stack.enter_async_context(provider)
         app.state.providers = providers
         app.state.models = build_models(config.providers, config.models, providers)
+        app.state.calibration_root = config.app.data_dir / "calibration"
+        app.state.calibration_models = build_models(config.providers, candidates, providers) if candidates else {}
         app.state.translation = None
         app.state.validation = None
         if config.glossary:
@@ -46,11 +53,17 @@ async def lifespan(app: FastAPI):
 
 # The version covers the whole HTTP contract, so feature routers never name it. A breaking change gets a new prefix.
 api_v1 = APIRouter(prefix="/api/v1")
+api_v1.include_router(calibration_router)
 api_v1.include_router(runs_router)
 api_v1.include_router(translation_router)
 api_v1.include_router(validation_router)
 
 app = FastAPI(title=app_config.app_title, version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+    allow_methods=["GET", "POST", "PUT"],
+)
 app.include_router(api_v1)
 
 

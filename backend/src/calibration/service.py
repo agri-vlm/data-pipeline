@@ -1,4 +1,4 @@
-"""Offline calibration: the ordered steps that refine the prompts, choose a candidate and test it on held-out."""
+"""Calibration: the ordered steps that refine the prompts, choose a candidate and test it on held-out."""
 
 from __future__ import annotations
 
@@ -15,12 +15,13 @@ from pydantic_ai.models import Model
 
 from src.calibration.calibration_plan import CalibrationPlan
 from src.calibration.combination_runner import CombinationRunner, ProviderFailure
-from src.calibration.grading_sheet import Grade, build_item_id
+from src.calibration.grading_sheet import BlindSheet, Grade, build_item_id
 from src.calibration.locked_config import update_locked_config
 from src.calibration.metrics import Rate, calculate_agreement, calculate_judge_metrics
 from src.calibration.planted_errors import plant_errors
+from src.calibration.report import render_report
 from src.calibration.run_directory import RunDirectory
-from src.calibration.schema import CalibrationError
+from src.calibration.schema import CalibrationError, CalibrationRun, CalibrationStep, GradeSubmission
 from src.calibration.selection import check_final, choose_candidate
 from src.runs.policy import hash_json
 from src.validation.schema import PairVerdict
@@ -45,6 +46,79 @@ class CalibrationService:
         self._prompts_sha256 = hash_json([config.translation.prompt, config.validation.judge_prompt])
         self._models = models
         self._directory = directory
+
+    def read_run(self) -> CalibrationRun:
+        """Read an existing CLI or console run without starting a trial."""
+        if not self._directory.path.exists():
+            return CalibrationRun(run_id=self._directory.run_id, step="refine", status="new")
+        with self._directory.lock():
+            return self._describe_run()
+
+    def _describe_run(self) -> CalibrationRun:
+        state = self._directory.read_state()
+        run = CalibrationRun(run_id=self._directory.run_id, step="refine", status="ready")
+        if not state:
+            return run
+        sheet = self._select_step(run, state)
+        if sheet and sheet.exists():
+            grades = BlindSheet.read(sheet)
+            if any(item.has_error is None for item in grades.items):
+                # Withhold the candidate and report while the person grades translations.
+                run.status, run.sheet, run.candidate = "waiting_for_grades", grades, None
+                return run
+        run.report = render_report(self._directory.run_id, state, self._settings.has_repeated_models())
+        return run
+
+    def _select_step(self, run: CalibrationRun, state: dict[str, Any]) -> Path | None:
+        """Find the next action and its grading sheet, including runs started from the CLI."""
+        grid = state["grid"]
+        if grid:
+            if not grid["candidate"]:
+                run.step, run.status = "grid", "failed"
+                return None
+            run.step, run.candidate = "final", grid["candidate"]["name"]
+            if not state["final"]:
+                return self._directory.path / "final.csv"
+            if state["final"]["failures"]:
+                run.status = "failed"
+            else:
+                run.policy_version = self._directory.read_locked_policy()
+                run.status = "locked"
+            return None
+        if state["grid_prompts_sha256"]:
+            run.step = "grid"
+            return self._directory.path / "grid.csv"
+
+        prompts = self._prompts_sha256
+        for number, current in enumerate(state["rounds"], start=1):
+            if current["prompts_sha256"] != prompts:
+                continue
+            if current["result"] is None:
+                return self._directory.path / f"refine-round-{number}.csv"
+            if current["result"]["passed"]:
+                run.step = "grid"
+            else:
+                run.status = "failed"
+            break
+        return None
+
+    def save_grades(self, submission: GradeSubmission) -> CalibrationRun:
+        """Check the run and sheet again under the same lock as the CLI."""
+        with self._directory.lock():
+            run = self._describe_run()
+            if run.sheet is None or run.sheet.revision != submission.revision:
+                raise CalibrationError("The grading sheet changed. Open the run again.")
+            run.sheet.save(submission.grades)
+            return self._describe_run()
+
+    async def run_step(self, step: CalibrationStep) -> CalibrationRun:
+        """Start or resume only the step available in the console."""
+        run = self.read_run()
+        if run.status not in ("new", "ready") or run.step != step:
+            raise CalibrationError("This step is unavailable. Open the run again.")
+        commands = {"refine": self.refine, "grid": self.grid, "final": self.final}
+        await commands[step]()
+        return self.read_run()
 
     async def refine(self) -> str:
         """Finish one refinement round of the current prompts (3.2)."""

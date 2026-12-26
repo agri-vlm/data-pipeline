@@ -11,7 +11,7 @@ from src.app_config import PipelineConfig, app_config, load_pipeline_config
 from src.calibration.run_directory import RunDirectory
 from src.calibration.schema import CalibrationError
 from src.calibration.service import CalibrationService
-from src.inference.model_factory import RoleModelConfig, build_models, build_providers
+from src.inference.model_factory import build_models, build_providers
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
@@ -31,10 +31,7 @@ def main(arguments: Sequence[str] | None = None) -> None:
 async def _run_step(command: str, config: PipelineConfig, run_id: str) -> str:
     if config.calibration is None:
         raise CalibrationError("The config needs the sections: calibration")
-    candidates = {
-        candidate.name: RoleModelConfig(model=candidate.model, settings=candidate.settings)
-        for candidate in config.calibration.list_candidates()
-    }
+    candidates = config.calibration.build_roles()
     providers = build_providers(config.providers, candidates, api_keys={"openai": app_config.openai.api_key})
     async with AsyncExitStack() as stack:
         for provider in providers.values():

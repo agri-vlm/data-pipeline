@@ -130,11 +130,31 @@ Rerunning the same revision returns the stored manifest. Changed inputs need a n
 
 ## Frontend
 
-`frontend/` is the review console in plain HTML, CSS and JavaScript, with no build step. It holds no sample data: the lists stay empty, and buttons that need a missing endpoint are disabled. The only call it makes is `GET /health` on `http://127.0.0.1:8000`, to show whether the API answers; the other endpoints it shows are proposals. The command below serves it at `http://localhost:5173` with Python, so there is nothing to install. From the repository root:
+The review console uses plain HTML, CSS and JavaScript. Start it from the repository root.
 
 ```bash
 npm --prefix frontend run dev
 ```
+
+The console calls the local API on port 8000. The API allows requests from `http://127.0.0.1:5173` and `http://localhost:5173`.
+Keep both services on the local machine. The API has no login and a calibration step can incur model charges.
+
+To run calibration from the console, complete steps 1 to 3 of [Run calibration](#run-calibration).
+Start the API from `backend/` with the same configuration you would use for the CLI.
+
+```bash
+PIPELINE_CONFIG_PATH=configs/pilot.yaml uv run uvicorn src.main:app
+```
+
+1. Open [Calibration](http://127.0.0.1:5173/#/calibration). Enter a new or existing run ID and select **Open run**.
+2. Select **Run Refine**. Each step can take several minutes.
+3. Grade each translation. Select **Yes** if it contains an error. The tab keeps your draft until you submit the sheet.
+4. Select **Save grades**, then run the same step again. This completes the step using the saved model responses.
+5. Repeat for **Grid** and **Final**. Open **Calibration report** to inspect the results.
+
+If the prompts need changes, edit the configuration before Grid starts. Restart the API and reopen the run.
+After an interruption, reopen the same run ID. The CLI and console share the run directory and its lock.
+A successful Final writes `locked.yaml`. To activate it, restart the API with `PIPELINE_CONFIG_PATH` set to that file.
 
 ## Hooks
 

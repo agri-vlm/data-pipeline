@@ -106,7 +106,7 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
-| `calibration/` | Does `C1` to `C4` offline as [three commands](calibration.md#commands), with the translation and validation services. It has no router. | Done, except the text-only check and the reference gap |
+| `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the text-only check and the reference gap |
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
 | `runs/` | Gives endpoints for runs, rejected rows, and batch reports. | Planned |
 

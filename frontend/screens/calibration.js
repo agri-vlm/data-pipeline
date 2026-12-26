@@ -1,0 +1,129 @@
+// Open a run without making any model calls. Only the step button can start inference.
+const CAL_STEPS = {
+  refine: ['Refine', 'Check the prompts on a small sample.'],
+  grid: ['Grid', 'Compare the candidates with the baseline.'],
+  final: ['Final', 'Test the selected candidate on held-out pairs.']
+};
+const cal = { id: '', run: null, busy: '', error: '', index: 0 };
+try { cal.id = sessionStorage.getItem('calibration.run') || ''; } catch (_) { /* Storage can be disabled. */ }
+
+// Only the answers are local. A different run or a changed sheet never inherits them.
+function updateGradeDraft(field, value) {
+  const { items, revision } = cal.run.sheet;
+  items[cal.index][field] = value;
+  try {
+    sessionStorage.setItem(`calibration.${cal.id}.${revision}`, JSON.stringify(items.map(({ has_error, note }) => [has_error, note])));
+  } catch (_) {
+    cal.error = 'Cannot keep a draft in this tab. Save the complete sheet before reloading.';
+  }
+}
+
+async function requestCalibration(action, path = '', method = 'GET', body) {
+  if (cal.busy) return;
+  cal.busy = action;
+  cal.error = '';
+  const id = cal.id.trim();
+  try {
+    const options = { method, cache: 'no-store' };
+    if (body) Object.assign(options, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const response = await fetch(`${SERVER}${API}/calibration/${encodeURIComponent(id)}${path}`, options);
+    const result = await response.json();
+    if (!response.ok) {
+      const detail = result.detail;
+      throw new Error(Array.isArray(detail) ? detail.map((item) => item.msg).join(' ') : detail || response.statusText);
+    }
+    cal.run = result;
+    try {
+      sessionStorage.setItem('calibration.run', id);
+      if (method === 'PUT') sessionStorage.removeItem(`calibration.${id}.${body.revision}`);
+      if (result.sheet) {
+        const draft = JSON.parse(sessionStorage.getItem(`calibration.${id}.${result.sheet.revision}`));
+        if (draft) result.sheet.items.forEach((item, i) => { [item.has_error, item.note] = draft[i]; });
+      }
+    } catch (_) { /* The sheet from the API is still usable. */ }
+    cal.index = result.sheet ? Math.max(0, result.sheet.items.findIndex((item) => item.has_error === null)) : 0;
+  } catch (error) {
+    cal.error = error instanceof TypeError ? `Cannot reach the pipeline API at ${SERVER}. Open the run again to check progress.` : error.message;
+  } finally {
+    cal.busy = '';
+    if (route() === 'calibration') render();
+  }
+}
+
+ACTIONS.cal_open = (form) => {
+  cal.id = form.elements.run.value.trim();
+  cal.run = null;
+  requestCalibration('Opening run');
+};
+ACTIONS.cal_step = () => requestCalibration(`Running ${CAL_STEPS[cal.run.step][0]}`, '/' + cal.run.step, 'POST', {});
+ACTIONS.cal_move = (el) => { cal.index += Number(el.dataset.by); };
+ACTIONS.cal_note = (el) => { updateGradeDraft('note', el.value); };
+ACTIONS.cal_grade = (el) => { updateGradeDraft('has_error', el.dataset.v === 'yes'); };
+ACTIONS.cal_save = () => {
+  const { items, revision } = cal.run.sheet;
+  const grades = items.map(({ item_id, has_error, note }) => ({ item_id, has_error, note }));
+  requestCalibration('Saving grades', '/grades', 'PUT', { revision, grades });
+};
+
+function renderBlindSheet(items) {
+  const index = cal.index, item = items[index], graded = items.filter((row) => row.has_error !== null).length;
+  const text = (language, title) => `<section><h3>${title}</h3><p>${esc(item['question_' + language])}</p><p>${esc(item['answer_' + language])}</p></section>`;
+  const grade = (value, label) => `<button class="btn" data-act="cal_grade" data-v="${value}" aria-pressed="${item.has_error === (value === 'yes')}">${label}</button>`;
+  return card('Blind grading', `
+    <fieldset class="cal-form" ${cal.busy ? 'disabled' : ''}>
+      ${progress(graded, items.length, 'graded', '--s-pass')}
+      <div class="cal-pair">${text('english', 'English')}${text('vietnamese', 'Vietnamese')}</div>
+      <div class="cal-line"><b>Does the translation contain an error?</b>${grade('no', 'No')}${grade('yes', 'Yes')}</div>
+      <label class="field">Note (optional)<textarea class="input" rows="2" data-input="cal_note">${esc(item.note)}</textarea></label>
+      <div class="cal-line">
+        <button class="btn" data-act="cal_move" data-by="-1" ${index === 0 ? 'disabled' : ''}>Previous</button>
+        <span aria-live="polite">${index + 1} / ${items.length}</span>
+        <button class="btn" data-act="cal_move" data-by="1" ${index + 1 === items.length ? 'disabled' : ''}>Next</button>
+        <span class="spacer"></span><button class="btn primary" data-act="cal_save" ${graded === items.length ? '' : 'disabled'}>Save grades</button>
+      </div>
+      <span class="hint">Drafts stay in this tab. Save all grades to continue the run.</span>
+    </fieldset>`, `<span class="muted">${esc(item.pair_id)}</span>`);
+}
+
+function renderCalibrationRun(run) {
+  if (run.sheet) return renderBlindSheet(run.sheet.items);
+  const title = CAL_STEPS[run.step][0];
+  let body;
+  if (run.status === 'locked') {
+    body = `${status('LOCKED')} <b>${esc(run.policy_version)}</b><p>Restart the API with this run’s locked.yaml to use this policy.</p>`;
+  } else if (run.status === 'failed') {
+    const advice = run.step === 'refine' ? 'Update the prompts, restart the API and reopen this run.' : 'Review the report before starting a new run.';
+    body = `${status('FAILED')} ${advice}`;
+  } else {
+    body = `<div class="cal-line"><button class="btn primary" data-act="cal_step" ${cal.busy ? 'disabled' : ''}>Run ${title}</button>
+      <span class="hint">This step can incur model charges.${run.step === 'final' ? ' It reserves held-out groups for this candidate.' : ''}</span></div>`;
+  }
+  return card(esc(run.run_id), body, run.candidate ? `Candidate · ${esc(run.candidate)}` : '') +
+    (run.report ? `<details class="card"><summary class="card-h">Calibration report</summary><pre class="card-b cal-report">${esc(run.report)}</pre></details>` : '');
+}
+
+SCREENS.calibration = {
+  title: 'Calibration',
+  render() {
+    const { run, busy, error } = cal;
+    const steps = Object.entries(CAL_STEPS).map(([id, [label, description]], index) =>
+      `<li ${run?.step === id ? 'aria-current="step"' : ''}><b>${index + 1} · ${label}</b><span class="hint">${description}</span></li>`).join('');
+    return `${head('Calibration', 'Refine prompts, select a model combination and lock the tested policy.')}
+      <form class="cal-line" data-submit="cal_open">
+        <label for="cal-id">Run ID</label>
+        <input class="input" id="cal-id" name="run" value="${esc(cal.id)}" required maxlength="64" pattern="[a-zA-Z0-9_\\-]+" placeholder="pilot-1" ${busy ? 'disabled' : ''}>
+        <button class="btn" ${busy ? 'disabled' : ''}>Open run</button>
+        <span class="hint">Use a new ID to start a trial.</span>
+      </form>
+      <ol class="cal-steps">${steps}</ol>
+      ${busy ? `<div role="status" class="cal-line">${stIcon('run')} ${esc(busy)}…</div>` : ''}
+      ${error ? `<div role="alert" class="msg">${esc(error)}</div>` : ''}
+      ${run ? renderCalibrationRun(run) : ''}`;
+  },
+  mount(page, first) {
+    if (first && cal.id && !cal.run && !cal.busy) {
+      requestCalibration('Opening run');
+      queueMicrotask(() => { if (route() === 'calibration') render(); });
+    }
+  }
+};

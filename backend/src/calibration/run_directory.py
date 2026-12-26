@@ -12,6 +12,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
+
 from src.calibration.grading_sheet import Grade, GradingItem, export_grading_sheet, load_grades
 from src.calibration.report import render_report
 from src.calibration.sample_division import divide_sample
@@ -38,12 +40,17 @@ class RunDirectory:
     @contextmanager
     def open(self) -> Iterator[ResponseStore]:
         """Keep the run locked until the response cache closes."""
-        self.path.mkdir(parents=True, exist_ok=True)
-        with (
-            self._lock(self.path / ".lock", f"Another process works in {self.path}"),
-            closing(ResponseStore(self.path / "responses.jsonl")) as store,
-        ):
+        with self.lock(), closing(ResponseStore(self.path / "responses.jsonl")) as store:
             yield store
+
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        self.path.mkdir(parents=True, exist_ok=True)
+        with self._lock(self.path / ".lock", "This run is busy. Try again after the step finishes."):
+            yield
+
+    def read_state(self) -> dict[str, Any] | None:
+        return self._read(self.path / "state.json")
 
     @staticmethod
     @contextmanager
@@ -73,7 +80,7 @@ class RunDirectory:
         """Resume a run with unchanged inputs or save the initial sample division."""
         settings = config.calibration
         pins = self._build_pins(config)
-        state = self._read(self.path / "state.json")
+        state = self.read_state()
         if state is not None:
             changed = [name for name, digest in pins.items() if state["pins"].get(name) != digest]
             if changed:
@@ -138,6 +145,10 @@ class RunDirectory:
             return load_grades(sheet, items)
         except ValueError as error:
             raise CalibrationError(str(error)) from error
+
+    def read_locked_policy(self) -> str:
+        locked = yaml.safe_load((self.path / "locked.yaml").read_text(encoding="utf-8"))
+        return locked["translation"]["policy_version"]
 
     def open_held_out(self, candidate_sha256: str, pair_ids: Sequence[str], translation: TranslationSettings) -> None:
         """Reserve the groups before any model call and let only the same candidate resume."""

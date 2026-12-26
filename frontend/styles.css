@@ -480,3 +480,16 @@ summary + * { margin-top: 8px; }
   .g2, .g3, .g4 { grid-template-columns: minmax(0, 1fr); }
   .tl { grid-template-columns: 72px minmax(0, 1fr); padding: 10px; }
 }
+
+/* Calibration */
+.cal-line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.cal-line .input { min-width: 0; max-width: 100%; }
+.cal-steps, .cal-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px; padding: 0; margin: 0; }
+.cal-steps li { display: grid; gap: 4px; padding: 12px 0; border-top: 3px solid var(--line); }
+.cal-steps [aria-current] { border-color: var(--accent); color: var(--link); }
+.cal-form { display: grid; gap: 16px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.cal-pair section { padding: 16px; border-radius: var(--r); background: var(--surface-2); overflow-wrap: anywhere; }
+.cal-pair p { white-space: pre-wrap; margin: 8px 0 0; }
+.cal-line [aria-pressed="true"] { border-color: var(--link); color: var(--link); background: var(--accent-soft); }
+.cal-report { margin: 0; overflow-x: auto; font-size: 13px; line-height: 1.6; }
+details.card > summary { cursor: pointer; }

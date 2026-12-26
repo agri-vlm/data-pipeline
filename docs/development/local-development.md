@@ -12,10 +12,10 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 
 Edit `configs/default.yaml` for both the API and the calibration CLI. Set the API title, log level and output directory under `app`. The same file holds the models, prompts, input paths, column names and thresholds.
 
-- Paths in YAML start from the folder that contains the file. The default `app.data_dir` points to `backend/data/`. Input paths are independent of `app.data_dir`.
+- Paths in YAML start from the folder that contains the file. Leave `app.data_dir` commented to keep existing runs under `PIPELINE_DATA_DIR`. The fallback is `data/` in the working directory. Input paths are independent of `app.data_dir`.
 - Keep `OPENAI_API_KEY` in the environment or `.env`. Set `PIPELINE_CONFIG_PATH` there to select another YAML file.
 - The CLI option `--config PATH` selects a file for one command. It takes precedence over `PIPELINE_CONFIG_PATH`.
-- For older files, each omitted `app` field falls back to its environment setting. These settings are `APP_TITLE`, `LOG_LEVEL` and `PIPELINE_DATA_DIR`. A relative `PIPELINE_DATA_DIR` starts from the working directory.
+- Each omitted `app` field falls back to its environment setting. These settings are `APP_TITLE`, `LOG_LEVEL` and `PIPELINE_DATA_DIR`. A relative `PIPELINE_DATA_DIR` starts from the working directory.
 
 The API reads the file at startup. Restart it after changes. An unknown section or invalid value stops startup with the location of the error.
 

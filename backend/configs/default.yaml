@@ -3,7 +3,8 @@
 app:
   title: data-pipeline
   log_level: INFO
-  data_dir: ../data
+  # Keep existing runs under PIPELINE_DATA_DIR unless you choose a new directory.
+  # data_dir: ../data
 
 # One shared client per provider. `settings` apply to every role that uses the provider; a role can override them.
 # Setting names are those of Pydantic AI, in OpenAIResponsesModelSettings for openai.

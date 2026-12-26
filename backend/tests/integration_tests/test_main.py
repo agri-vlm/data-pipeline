@@ -26,3 +26,9 @@ def test_yaml_sets_api_title_at_startup(tmp_path, monkeypatch):
     monkeypatch.setattr(app_config.pipeline, "config_path", path)
     with TestClient(app) as client:
         assert client.get("/openapi.json").json()["info"]["title"] == "Pilot API"
+
+
+def test_default_yaml_keeps_existing_run_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_config.pipeline, "data_dir", tmp_path)
+    with TestClient(app) as client:
+        assert client.app.state.pipeline_config.app.data_dir == tmp_path

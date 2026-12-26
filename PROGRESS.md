@@ -1,5 +1,16 @@
 # Progress
 
+### 2026-12-26 20:12 UTC+07:00 — Calibration and batch runs in the review console
+
+| Commit | Change |
+|---|---|
+| `003bf16` feat(calibration): run and grade calibration from the review console | Reviewers can submit blind grades and reopen a run. |
+| `f017e84` feat(pipeline): connect curated samples to resumable console runs | Selected groups feed calibration, dry runs and production. Production checks the locked policy and glossary. |
+| `21e2b58` test(console): exercise calibration and batch runs in chromium | The browser drives the local API with test models and checks activation after restart. |
+| `98d05b2` docs(console): explain sampling and policy activation | The local guide covers imports, run controls and offline browser tests. |
+
+All 395 tests passed with Chromium and local test models. All seven hooks and JavaScript syntax checks passed.
+
 ### 2026-12-26 20:01 UTC+07:00 — Shared configuration and run storage
 
 | Commit | Change |

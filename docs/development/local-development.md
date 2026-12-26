@@ -137,7 +137,7 @@ npm --prefix frontend run dev
 ```
 
 The console calls the local API on port 8000. The API allows requests from `http://127.0.0.1:5173` and `http://localhost:5173`.
-Keep both services on the local machine. The API has no login. Dry runs, calibration and production can all incur model charges.
+Keep both services on the local machine. The API has no login. Trial runs, calibration and production can all incur model charges.
 
 To run calibration from the console, complete steps 1 to 3 of [Run calibration](#run-calibration).
 Start the API from `backend/` with the same configuration you would use for the CLI.
@@ -166,7 +166,7 @@ The API stores the snapshot, name, criteria, column mapping and ordered pair IDs
 ### Run translation and validation
 
 1. Configure `models.translation`, the roles in `validation.judge_roles`, and the glossary. Restart the API.
-2. Choose **Dry run** to try translation and validation before calibration. Use **New batch** for production after activation.
+2. Choose **Trial run** to try translation and validation before calibration. Use **New batch** for production after activation.
 3. Import and confirm a sample in **Sources**, or confirm one on the page of the run mode.
 4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. Use at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
 5. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
@@ -179,7 +179,7 @@ Pair numbers on the run page follow the order of the verdicts. Select a pair to 
 
 **Cancel** waits for the current chunk. Use **Resume** after a cancellation or failure. If the API process crashes during a run, the run shows as failed.
 A resume checks the original selection and source. The API refuses a resume after the active policy changes. Keep one API worker and the same data directory.
-Dry runs and production store separate results under `<app.data_dir>/api-runs/`.
+Trial runs and production store separate results under `<app.data_dir>/api-runs/`.
 
 | Route under `/api/v1` | Purpose |
 |---|---|

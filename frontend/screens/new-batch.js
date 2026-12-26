@@ -5,13 +5,13 @@ SCREENS.newbatch.parent = ['report', 'Batches'];
 function renderModeNotice(mode) {
   if (!mode || !pipeline.config || pipeline.config.capabilities[mode]) return '';
   return `<p>${mode === 'production' && pipeline.config.capabilities.dry_run ?
-    'Production needs a calibrated policy. Complete <a href="#/calibration">Calibration</a>, then restart the API with the locked configuration. Until then, use <a href="#/dryrun">Dry run</a>.' :
+    'Production needs a calibrated policy. Complete <a href="#/calibration">Calibration</a>, then restart the API with the locked configuration. Until then, use <a href="#/dryrun">Trial run</a>.' :
     'This run mode is not available. Check the pipeline configuration.'}</p>`;
 }
 
 function renderLaunch(mode) {
   const config = pipeline.config;
-  const label = mode === 'production' ? 'production' : 'dry run';
+  const label = mode === 'production' ? 'production' : 'trial run';
   if (!config?.capabilities[mode]) return '';
   return card('Run settings', `<p>Active policy: ${esc(config.active_policy_version ?? 'None')}</p>
     <form class="row" data-submit="pipeline_start" data-mode="${mode}">

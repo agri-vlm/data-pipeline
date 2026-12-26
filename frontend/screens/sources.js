@@ -191,7 +191,7 @@ function renderSample() {
     ${table([['Pair', 'num'], 'Split', 'Question', 'Answer'], rows, { empty: 'No pairs match the filters.' })}
     ${pipeline.selection ? `<div class="row">
       ${pipeline.config?.capabilities.calibration ? '<button class="btn" data-act="sample_calibrate">Open Calibration</button>' : ''}
-      ${route() !== 'dryrun' ? '<button class="btn" data-go="dryrun">Dry run</button>' : ''}
+      ${route() !== 'dryrun' ? '<button class="btn" data-go="dryrun">Trial run</button>' : ''}
       ${route() !== 'newbatch' ? newBatchButton() : ''}</div>` :
       `<button class="btn primary" data-act="sample_confirm" ${p.selected_pairs ? '' : 'disabled'}>Confirm selection</button>`}`);
 }
@@ -248,4 +248,4 @@ function createSelectionScreen(title, mode) {
 }
 
 SCREENS.sources = createSelectionScreen('Sources');
-SCREENS.dryrun = createSelectionScreen('Dry run', 'dry_run');
+SCREENS.dryrun = createSelectionScreen('Trial run', 'dry_run');

@@ -105,7 +105,7 @@ The API stores these files in `<app.data_dir>/datasets/`:
 
 ## API runs
 
-An API run translates and validates one confirmed selection. Its `mode` is `dry_run` or `production`. Production requires an [active policy](calibration.md#active-policy).
+An API run translates and validates one confirmed selection. Its `mode` is `dry_run` or `production`. The console calls a `dry_run` a trial run, because it calls the real models and costs money. Production requires an [active policy](calibration.md#active-policy).
 
 The run divides the selection into chunks of `processing_size` pairs. It translates and validates one chunk before it starts the next chunk.
 
@@ -167,7 +167,7 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
 | `datasets/` | Imports a joined Parquet file. Previews and saves [selections](#datasets-and-selections) by group. | Done |
 | `pipeline/` | Reports available workflows and the active policy version. | Done |
-| `runs/` | Does translation and validation in chunks as [API runs](#api-runs). Stores checkpoints, counts and per-pair verdicts. | Dry run and production |
+| `runs/` | Does translation and validation in chunks as [API runs](#api-runs). Stores checkpoints, counts and per-pair verdicts. | Trial run and production |
 
 `rules.py` has a known false alarm: a number in words that becomes a digit in the translation.
 

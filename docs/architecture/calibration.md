@@ -84,7 +84,7 @@ Final records the SHA-256 digest of `locked.yaml` in the run state.
 Production requires a restart with that exact file in its original run directory.
 Older locks without a digest and tests with repeated models do not enable production.
 The API verifies the glossary at startup. A different glossary leaves production off.
-While a policy is active, each [API run](pipeline-overview.md#api-runs) verifies the glossary again before each stage of a chunk. This includes dry runs.
+While a policy is active, each [API run](pipeline-overview.md#api-runs) verifies the glossary again before each stage of a chunk. This includes trial runs.
 Direct requests to `/translation` and `/validation` do not check the active policy.
 
 ### How the code applies the steps

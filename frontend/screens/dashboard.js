@@ -19,7 +19,7 @@ function serviceStrip() {
     <span class="small muted">${detail}</span><button class="linkbtn small" data-act="health_check" ${busy ? 'disabled' : ''}>Check again</button></section>`;
 }
 const toneOf = state => 't-' + (STATE_TAG[state.toUpperCase()] || 'mute');
-const modeName = run => run.mode === 'production' ? 'Production' : 'Dry run';
+const modeName = run => run.mode === 'production' ? 'Production' : 'Trial run';
 // People read the name of a file and the start of a run. The full ID stays in the tooltip.
 function sourceName(id) {
   if (!id) return 'Unknown source';
@@ -79,7 +79,7 @@ function renderOverview() {
   const stat = (label, value, note) => `<div class="stat"><span>${label}</span><b>${value}</b><span class="small">${note}</span></div>`;
   return `<section><div class="head"><h2>Overview</h2><div class="row" role="status"><span class="small muted">Batch status</span>${states}</div></div>
     <div class="stats">
-      ${stat('Batches', fmt(runs.length), `${fmt(count('mode', 'production'))} production, ${fmt(count('mode', 'dry_run'))} dry run`)}
+      ${stat('Batches', fmt(runs.length), `${fmt(count('mode', 'production'))} production, ${fmt(count('mode', 'dry_run'))} trial`)}
       ${stat('Sources', fmt(sources.length), `${fmt(sources.filter(source => source.batches).length)} used in batches`)}
       ${stat('Samples validated', fmt(samples), `of ${fmt(sum(runs.map(run => run.total_pairs)))} selected`)}
       ${stat('Pass rate', samples ? pct(passed, samples) : 'No data', `${fmt(passed)} passed`)}
@@ -118,7 +118,7 @@ function renderHistory() {
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${renderResult(run)}</td></tr>`).join('');
   const list = `${serviceStrip()}${head('Dashboard', 'Open a run to see its translation and validation progress.',
-    '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Dry run</button>' + newBatchButton() + '</div>')}
+    '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Trial run</button>' + newBatchButton() + '</div>')}
     ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${source ? `<span class="muted">Only ${esc(sourceName(source))}</span><button class="linkbtn" data-act="trace_source" data-id="${esc(source)}">Show all sources</button>` : ''}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
@@ -133,7 +133,7 @@ function renderRunProgress(run) {
   const running = run.status === 'running';
   const phase = translated > validated ? 'Validating' : 'Translating';
   const chunk = size && validated < total ? `chunk ${fmt(Math.floor(validated / size) + 1)} of ${fmt(Math.ceil(total / size))}` : '';
-  const activity = validated === total ? 'All pairs are validated.' : running ? `${phase} ${chunk}` :
+  const activity = validated === total ? '' : running ? `${phase} ${chunk}` :
     `The run ${run.status === 'failed' ? 'failed' : 'stopped'}. Pairs to validate: ${fmt(total - validated)}.`;
   const track = (label, count, kind) => `<div class="run-track ${kind}">
     <span>${label} <b>${fmt(count)} / ${fmt(total)}</b></span>
@@ -162,8 +162,8 @@ function renderPairInspector({ pair, number }) {
   const flags = pair.rule_flags.map(flag =>
     `<p><b>${esc(flag.rule)}</b> in ${esc(flag.field)}: ${esc(flag.details.join(', '))}</p>`).join('');
   return `<section class="run-inspector">
-    <div class="row"><h2>Pair ${number}</h2>${status(pair.status.toUpperCase())}</div>
-    <div class="run-meta">${esc(pair.pair_id)}, attempt ${pair.attempt}, route ${esc(pair.route)}</div>
+    <div class="row"><h2 title="${esc(pair.pair_id)}">Pair ${number}</h2>${status(pair.status.toUpperCase())}</div>
+    ${pair.attempt > 1 ? '<div class="run-meta">Translated again after a repair request</div>' : ''}
     ${text('English', 'english')}${text('Vietnamese', 'vietnamese')}
     ${flags ? `<section class="run-flags"><h3>Rule flags</h3>${flags}</section>` : ''}
     <section class="run-judges"><h3>Judge votes</h3>${pair.judges_skipped ? '<p>The judges did not vote on this pair.</p>' :
@@ -212,7 +212,7 @@ function renderRun() {
   const policy = run?.policy_version ? ', policy ' + esc(run.policy_version) : '';
   const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
   const list = `<div class="pipeline-run">
-    ${head(esc(title), (run ? describeRun(run) + policy + (isNamed(run) ? '' : `, ID ${esc(run.run_id)}`) : esc(pipeline.runId)), actions)}
+    ${head(`<span title="${esc(pipeline.runId)}">${esc(title)}</span>`, run ? describeRun(run) + policy : esc(pipeline.runId), actions)}
     ${pipeline.pending || pipeline.error ? pipeline.notice() : ''}
     ${run ? renderRunProgress(run) + renderPairActivity(run) : ''}
   </div>`;

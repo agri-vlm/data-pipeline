@@ -11,7 +11,7 @@ const S = {};         // per-screen UI state, kept across navigation
 // A count may be a function so the sidebar follows the data as it changes.
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four'], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
-  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Dry run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
+  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => QUEUE.length], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()]] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.

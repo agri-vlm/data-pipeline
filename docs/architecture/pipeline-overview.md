@@ -89,7 +89,7 @@ Open questions from the [Databricks Free Edition limitations](https://docs.datab
 
 ## Module layout
 
-Status: scaffold. A planned module holds only a docstring that gives its responsibility. Translation calls the configured model.
+The API supports local runs with one worker.
 
 | Module in `backend/src/` | Responsibility | Status |
 |---|---|---|
@@ -102,13 +102,15 @@ Status: scaffold. A planned module holds only a docstring that gives its respons
 | `ingestion/service.py` | Ingests one declared source into Bronze. | Done, no endpoint |
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
 | `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt to the full artifact. | Batch and repair endpoint |
-| `validation/service.py` | Runs steps `5` to `7`, the repair, and the MLflow export. | Planned |
+| `validation/service.py` | Checks translations, gathers judge votes, and runs optional repair. | Pair validation |
 | `validation/rules.py` | Checks one English text and its translation (`5.1`). `check_translation()` returns a list of flags, each with the rule and its details. | Numbers, leftover English and possible added labels |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Planned |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the text-only check and the reference gap |
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
-| `runs/` | Gives endpoints for runs, rejected rows, and batch reports. | Planned |
+| `datasets/` | Imports a joined Parquet file. Previews and saves samples by group. | Done |
+| `pipeline/` | Reports available workflows and the active policy version. | Done |
+| `runs/` | Runs translation and validation in chunks. Stores checkpoints, counts and per-pair verdicts. | Dry run and production |
 
 `rules.py` has a known false alarm: a number in words that becomes a digit in the translation.
 

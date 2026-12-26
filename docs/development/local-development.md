@@ -137,7 +137,7 @@ npm --prefix frontend run dev
 ```
 
 The console calls the local API on port 8000. The API allows requests from `http://127.0.0.1:5173` and `http://localhost:5173`.
-Keep both services on the local machine. The API has no login and a calibration step can incur model charges.
+Keep both services on the local machine. The API has no login. Dry runs, calibration and production can all incur model charges.
 
 To run calibration from the console, complete steps 1 to 3 of [Run calibration](#run-calibration).
 Start the API from `backend/` with the same configuration you would use for the CLI.
@@ -146,6 +146,41 @@ Start the API from `backend/` with the same configuration you would use for the 
 PIPELINE_CONFIG_PATH=configs/pilot.yaml uv run uvicorn src.main:app
 ```
 
+### Import and select a sample
+
+1. Open [Sources](http://127.0.0.1:5173/#/sources). Import one joined Curated English Parquet file with the columns in `translation.columns`.
+2. Filter by split, crop or question type. The API excludes `held` rows.
+3. Choose random, stratified or all. Stratified sampling rotates between split and crop combinations.
+4. Set a target and seed. Select **Preview sample** and check the actual count before **Confirm selection**.
+
+The API keeps the matching pairs of each group together. The last group can exceed the target.
+A target above the eligible count selects all eligible pairs. The preview shows up to ten rows.
+The API stores the snapshot, criteria, column mapping and ordered pair IDs under `<app.data_dir>/datasets/`.
+
+### Run translation and validation
+
+1. Configure `models.translation`, the roles in `validation.judge_roles`, and the glossary. Restart the API.
+2. Choose **Dry run** to try translation and validation before calibration. Use **New batch** for production after activation.
+3. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
+4. Start the run. Check **Dashboard** for progress, totals and the latest verdict for each pair.
+
+**Cancel** waits for the current chunk. Use **Resume** after a cancellation or failure.
+A resume checks the original selection and source. Keep one API worker and the same data directory.
+Dry runs and production store separate results under `<app.data_dir>/api-runs/`.
+
+| Route under `/api/v1` | Purpose |
+|---|---|
+| `GET /pipeline/config` | Check the API version, active policy and available workflows. |
+| `POST /datasets/import`, `GET /datasets` | Upload Parquet bytes as `application/octet-stream` or list snapshots. |
+| `POST /selections/preview`, `POST /selections` | Preview or confirm the same selection request. |
+| `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. |
+| `GET /runs/{run_id}`, `GET /runs/{run_id}/pairs` | Read progress or verdicts. |
+| `POST /runs/{run_id}/cancel`, `POST /runs/{run_id}/resume` | Send `{}` as JSON to stop or resume. |
+
+### Calibrate from the console
+
+Choose **Open Calibration** on a confirmed sample. Opening Calibration directly uses the configured source for a new run.
+
 1. Open [Calibration](http://127.0.0.1:5173/#/calibration). Enter a new or existing run ID and select **Open run**.
 2. Select **Run Refine**. Each step can take several minutes.
 3. Grade each translation. Select **Yes** if it contains an error. The tab keeps your draft until you submit the sheet.
@@ -153,8 +188,19 @@ PIPELINE_CONFIG_PATH=configs/pilot.yaml uv run uvicorn src.main:app
 5. Repeat for **Grid** and **Final**. Open **Calibration report** to inspect the results.
 
 If the prompts need changes, edit the configuration before Grid starts. Restart the API and reopen the run.
-After an interruption, reopen the same run ID. The CLI and console share the run directory and its lock.
+After an interruption, reopen the same run ID. Use the console for runs with an imported sample.
 A successful Final writes `locked.yaml`. To activate it, restart the API with `PIPELINE_CONFIG_PATH` set to that file.
+
+### Test the console offline
+
+Run these commands from `backend/` with local ports 5173 and 8000 free.
+The test serves the frontend and FastAPI, uses temporary data and replaces model calls with local test doubles.
+Set `CHROMIUM_EXECUTABLE` to use an existing browser and skip the install command.
+
+```bash
+uv run --with playwright playwright install chromium
+uv run --with playwright python -m pytest -q tests/integration_tests/test_console_e2e.py
+```
 
 ## Hooks
 

@@ -5,7 +5,14 @@ from itertools import zip_longest
 from pathlib import Path
 from random import Random
 
-from src.datasets.schema import DatasetSummary, PreviewPair, SampleCount, SelectionRequest, SelectionSummary
+from src.datasets.schema import (
+    DatasetPair,
+    DatasetSummary,
+    PreviewPair,
+    SampleCount,
+    SelectionRequest,
+    SelectionSummary,
+)
 from src.datasets.store import DatasetStore, Selection
 from src.ingestion.curated_pair import CuratedColumns, CuratedPair
 
@@ -33,8 +40,7 @@ class DatasetService:
             splits=Counter(pair.split for pair in pairs),
             crops=sorted({pair.labels.crop for pair in eligible}),
             question_types=sorted({pair.question_type for pair in eligible}),
-            # Common questions repeat, so each text appears once.
-            sample_questions=list(dict.fromkeys(pair.question_english for pair in eligible))[:5],
+            sample_pairs=self._describe_pairs(pairs[:3]),
             distribution=[
                 SampleCount(crop=crop, disease=disease, question_type=question_type, split=split, pairs=count)
                 for (crop, disease, question_type, split), count in sorted(samples.items())
@@ -43,6 +49,16 @@ class DatasetService:
 
     def list_datasets(self) -> list[DatasetSummary]:
         return [self._summarize(key, self.store.load_dataset(key)) for key in self.store.list_ids()]
+
+    def list_pairs(self, dataset_id: str, offset: int, limit: int) -> list[DatasetPair]:
+        return self._describe_pairs(self.store.load_page(dataset_id, offset, limit))
+
+    @staticmethod
+    def _describe_pairs(pairs: list[CuratedPair]) -> list[DatasetPair]:
+        return [
+            DatasetPair(**pair.model_dump(include=set(DatasetPair.model_fields)), **pair.labels.model_dump())
+            for pair in pairs
+        ]
 
     def select_pairs(self, request: SelectionRequest, *, save: bool) -> SelectionSummary:
         groups = defaultdict(list)

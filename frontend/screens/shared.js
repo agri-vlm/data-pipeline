@@ -31,7 +31,7 @@ function donut(parts, unit) {
     start += share;
     return arc;
   }).join('');
-  return `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="${esc(shown.map(([label, n]) => `${label} ${pct(n, total, 0)}`).join(', '))}">${arcs}</svg><span><b>${fmt(total)}</b>${unit}</span></div>`;
+  return `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="${esc(shown.map(([label, n]) => `${label} ${pct(n, total, 0)}`).join(', '))}">${arcs}</svg><span><b style="font-size:${Math.min(24, 130 / fmt(total).length)}px">${fmt(total)}</b>${unit}</span></div>`;
 }
 function progress(done, total, unit, colour) {
   return `<span class="res"><span class="bar thin" aria-hidden="true">${done ? `<span style="flex:${done};background:var(${colour})"></span>` : ''}${total > done ? `<span style="flex:${total - done};background:var(--line)"></span>` : ''}</span>

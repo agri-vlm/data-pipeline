@@ -13,6 +13,19 @@ class SampleCount(BaseModel):
     pairs: int
 
 
+class PreviewPair(BaseModel):
+    pair_id: str
+    question_english: str
+    answer_english: str
+    split: str
+
+
+class DatasetPair(PreviewPair):
+    question_type: str
+    crop: str
+    disease: str
+
+
 class DatasetSummary(BaseModel):
     dataset_id: str
     name: str | None
@@ -23,7 +36,7 @@ class DatasetSummary(BaseModel):
     splits: dict[str, int]
     crops: list[str]
     question_types: list[str]
-    sample_questions: list[str]
+    sample_pairs: list[DatasetPair]
     distribution: list[SampleCount]
 
 
@@ -42,13 +55,6 @@ class SelectionRequest(BaseModel):
         if self.method != "all" and self.sample_size < 1:
             raise ValueError("Sample size must be positive")
         return self
-
-
-class PreviewPair(BaseModel):
-    pair_id: str
-    question_english: str
-    answer_english: str
-    split: str
 
 
 class SelectionSummary(BaseModel):

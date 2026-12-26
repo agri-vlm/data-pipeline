@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import duckdb
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -52,15 +52,7 @@ def load_pairs(source: Path, pair_ids: list[str], columns: CuratedColumns) -> li
     """Return selected pairs in request order, rejecting missing or ambiguous rows."""
     with duckdb.connect() as connection:
         table = connection.read_parquet(str(source))
-        mapping = columns.model_dump()
-        mapping["image_reference"] = columns.image_reference or columns.image_id
-        if columns.answer_type is None:
-            if "answer_type" in table.columns:
-                mapping["answer_type"] = "answer_type"
-            else:
-                mapping.pop("answer_type")
-        if missing := set(mapping.values()) - set(table.columns):
-            raise ValueError(f"Missing source columns: {sorted(missing)}")
+        mapping = _map_columns(columns, table.columns)
         projection = [duckdb.ColumnExpression(name).alias(field) for field, name in mapping.items()]
         table.select(*projection).create_view("curated")
         rows = connection.execute("SELECT * FROM curated WHERE pair_id IN (SELECT unnest(?))", [pair_ids])
@@ -75,7 +67,12 @@ def load_pairs(source: Path, pair_ids: list[str], columns: CuratedColumns) -> li
                 record["answer_type"] = (
                     raw_type.strip().casefold() if isinstance(raw_type, str) and raw_type.strip() else None
                 )
-            pair = CuratedPair.model_validate(record)
+            try:
+                pair = CuratedPair.model_validate(record)
+            except ValidationError as error:
+                issue = error.errors()[0]
+                field = issue["loc"][-1]
+                raise ValueError(f"Invalid {field} in pair {record['pair_id']}: {issue['msg']}") from error
             if pair.pair_id in pairs:
                 raise ValueError(f"Duplicate English pair: {pair.pair_id}")
             pairs[pair.pair_id] = pair
@@ -88,7 +85,20 @@ def list_pair_ids(source: Path, columns: CuratedColumns) -> list[str]:
     """Return the pair ID of every row, in a stable order."""
     with duckdb.connect() as connection:
         table = connection.read_parquet(str(source))
-        if columns.pair_id not in table.columns:
-            raise ValueError(f"Missing source columns: {[columns.pair_id]}")
+        _map_columns(columns, table.columns)
         rows = table.select(duckdb.ColumnExpression(columns.pair_id)).fetchall()
     return sorted(str(row[0]) for row in rows)
+
+
+def _map_columns(columns: CuratedColumns, available: list[str]) -> dict[str, str]:
+    """Return the source column of each field, or name every column that the file does not have."""
+    mapping = columns.model_dump()
+    mapping["image_reference"] = columns.image_reference or columns.image_id
+    if columns.answer_type is None:
+        if "answer_type" in available:
+            mapping["answer_type"] = "answer_type"
+        else:
+            mapping.pop("answer_type")
+    if missing := set(mapping.values()) - set(available):
+        raise ValueError(f"Missing source columns: {', '.join(sorted(missing))}")
+    return mapping

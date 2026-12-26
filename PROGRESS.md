@@ -1,5 +1,16 @@
 # Progress
 
+### 2026-12-26 07:37 UTC+07:00 — Calibration reliability
+
+| Commit | Change |
+|---|---|
+| `0ae680b` refactor(calibration): reuse fold outcomes and simplify grading | Fold totals and the paired bootstrap use the same graded outcomes |
+| `0be7429` fix(calibration): reserve held-out groups across runs atomically | A shared lock protects the check and the marker write |
+| `7be32ca` fix(calibration): stop if a run folder cannot be cleared | Stale attempts cannot hide calls from the cost calculation |
+| `7e9d66a` fix(inference): index cached responses by byte offset on disk | A temporary SQLite index keeps the response history out of memory |
+
+Check: 366 backend tests and all 7 hooks passed. Eight processes competed for one leaf group. Exactly one reserved it. An offline replay of 50 pairs matched all five saved artifacts byte for byte with no provider calls.
+
 ### 2026-12-26 00:56 UTC+07:00 — Calibration commands
 
 | Commit | Change |

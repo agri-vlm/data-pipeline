@@ -64,7 +64,9 @@ The files of a run are in `<PIPELINE_DATA_DIR>/calibration/<run_id>/`:
 ### How the code applies the steps
 
 - The run pins the calibration settings, rules, glossary, source data, provider settings, and sample division. A change stops the run. Only the prompts can change, and only before the first `grid`.
-- A later run does not put a held-out group of an earlier run into its own held-out set.
+- Runs under the same calibration folder share a lock when they reserve held-out groups. If the lock is busy, retry `final`. If another run already reserved a group, start a new run.
+- Each command scans the response file one line at a time. A temporary SQLite index locates each response by byte offset. The command discards the index when it exits.
+- Calibration stops if it cannot clear a combination's folder. Old attempts would hide calls and reduce the reported cost. Check the reported path and retry the command.
 - A provider error stops the command. Run it again. Invalid translator output rejects the combination.
 - The baseline needs all three votes. Equal judges vote independently.
 - `allow_same_model: true` lets one model fill several roles. The three judges stay different candidates. Use it only for a smoke test: the report says that the result is not evidence for a choice of models.

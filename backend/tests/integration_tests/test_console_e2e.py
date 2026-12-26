@@ -1,0 +1,141 @@
+"""Drive the local console and API together with only the model provider replaced."""
+
+import os
+import socket
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Thread
+
+import pytest
+import uvicorn
+import yaml
+from pydantic import SecretStr
+from starlette.staticfiles import StaticFiles
+from test_calibration import Workspace
+
+from src.app_config import app_config
+from src.main import app
+
+
+@contextmanager
+def serve(application, port):
+    """Bind before launching the browser so a test can never use a running developer API."""
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        server = uvicorn.Server(uvicorn.Config(application, log_level="warning", ws="none"))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                if not thread.is_alive() or time.monotonic() > deadline:
+                    pytest.fail(f"Could not start test server on port {port}")
+                time.sleep(0.01)
+            yield
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+def select_sample(page, count):
+    page.locator('input[name="sample_size"]').fill(str(count))
+    page.get_by_role("button", name="Preview sample").click()
+    page.get_by_role("button", name="Confirm selection").click()
+    page.get_by_text("Confirmed selection", exact=True).wait_for()
+
+
+def run_batch(page, mode):
+    page.locator('input[name="processing_size"]').fill("2")
+    page.locator('input[name="auto_repair"]').check()
+    page.get_by_role("button", name=f"Start {mode}").click()
+    page.get_by_text("Completed", exact=True).wait_for()
+    page.get_by_text("Validated 4 / 4").wait_for()
+    page.get_by_text("View verdict").first.click()
+    page.get_by_text("Vietnamese", exact=True).first.wait_for()
+    assert page.get_by_text("View verdict").count() == 4
+    page.reload()
+    page.get_by_text("Completed", exact=True).first.wait_for()
+
+
+def grade_calibration(page):
+    page.locator("#cal-id").fill("pilot")
+    page.get_by_role("button", name="Open run").click()
+    for step in ("Refine", "Grid", "Final"):
+        button = page.get_by_role("button", name=f"Run {step}", exact=True)
+        button.click()
+        page.get_by_text("Blind grading", exact=True).wait_for()
+        if step == "Refine":
+            page.locator("textarea").fill("Check again")
+            page.reload()
+            page.locator("textarea").wait_for()
+            assert page.locator("textarea").input_value() == "Check again"
+        while True:
+            flawed = "sai" in page.locator(".cal-pair section").last.inner_text()
+            page.get_by_role("button", name="Yes" if flawed else "No", exact=True).click()
+            advance = page.get_by_role("button", name="Next", exact=True)
+            if advance.is_disabled():
+                break
+            advance.click()
+        page.get_by_role("button", name="Save grades").click()
+        button.click()
+    page.get_by_text("Locked", exact=True).wait_for()
+    page.get_by_text("Calibration report", exact=True).click()
+
+
+def test_console_with_local_api(tmp_path, monkeypatch):
+    playwright = pytest.importorskip("playwright.sync_api")
+    workspace = Workspace(tmp_path)
+    config = workspace.config.model_dump(mode="json", exclude_none=True)
+    config["app"]["data_dir"] = str(tmp_path)
+    config["translation"]["source"] = "unselected.parquet"
+    config["models"] = {"translation": {"model": "openai:alpha"}, "a": {"model": "openai:beta"}}
+    path = tmp_path / "pilot.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", path)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+
+    def build_fakes(providers, roles, clients):
+        models = workspace.world.build_models(workspace.config)
+        return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
+
+    monkeypatch.setattr("src.main.build_models", build_fakes)
+    frontend = Path(__file__).resolve().parents[3] / "frontend"
+    with playwright.sync_playwright() as driver, serve(StaticFiles(directory=frontend, html=True), 5173):
+        browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+        page = browser.new_page()
+        page.set_default_timeout(15000)
+        page.route("https://**/*", lambda route: route.abort())
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            with serve(app, 8000):
+                page.goto("http://127.0.0.1:5173/#/sources")
+                page.locator('input[type="file"]:enabled').set_input_files(tmp_path / "curated.parquet")
+                page.get_by_role("button", name="Import Parquet").click()
+                select_sample(page, 4)
+                page.get_by_role("button", name="Dry run", exact=True).click()
+                run_batch(page, "dry run")
+                page.locator('a[href="#/sources"]').first.click()
+                select_sample(page, 40)
+                page.get_by_role("button", name="Open Calibration").click()
+                grade_calibration(page)
+                assert app.state.active_policy_version is None
+            locked = tmp_path / "calibration" / "pilot" / "locked.yaml"
+            monkeypatch.setattr(app_config.pipeline, "config_path", locked)
+            with serve(app, 8000):
+                assert app.state.active_policy_version
+                page.goto("http://127.0.0.1:5173/#/newbatch")
+                page.reload()
+                select_sample(page, 4)
+                run_batch(page, "production")
+                assert not errors
+            locked.write_text(locked.read_text() + "\n# modified after Final\n")
+            with serve(app, 8000):
+                assert app.state.active_policy_version is None
+        except Exception:
+            print(errors, page.locator("body").inner_text()[:1200])
+            raise
+        finally:
+            browser.close()

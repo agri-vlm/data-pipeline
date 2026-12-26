@@ -56,16 +56,23 @@ function batchFindings(classes) {
     clean.length && { id: 'clean', value: clean.length, label: `${classWord(clean)} with no review`, has: (c) => clean.includes(c) }
   ].filter(Boolean);
 }
+// How many diseases have a sample in each split. `has` marks the diseases that the split does not have.
 function sourceFindings(classes) {
-  const known = classes.filter((c) => c.disease !== 'unknown'), unknown = sum(classes.filter((c) => c.disease === 'unknown').map((c) => c.n));
-  const missing = (index, id, label) => {
-    const rows = classes.filter((c) => !c.split[index]);
-    return rows.length && { id, value: rows.length, label: `${classWord(rows)} with no ${label} sample`, has: (c) => rows.includes(c) };
-  };
-  return [
-    known.length > 1 && imbalance(known), missing(0, 'train', 'train'), missing(1, 'val', 'val'), missing(2, 'test', 'test'),
-    unknown && { id: 'unknown', value: fmt(unknown), label: 'samples with no disease label', has: (c) => c.disease === 'unknown' }
-  ].filter(Boolean);
+  const known = classes.filter((c) => c.disease !== 'unknown');
+  return known.length ? SPLITS.filter(([split]) => split !== 'held').map(([id, label, colour], i) => {
+    const missing = known.filter((c) => !c.split[i]);
+    return { id, label, colour, missing: missing.length, total: known.length, has: (c) => missing.includes(c) };
+  }) : [];
+}
+// On the dashboard, a click on a split marks the missing diseases in the table.
+function renderCoverage(findings, canMark) {
+  const rows = findings.map(({ id, label, colour, missing, total }) => {
+    const body = `<span class="ln"><span>${label}</span><b>${fmt(total - missing)} / ${fmt(total)}</b></span>
+      <span class="meter"><span style="width:${100 * (total - missing) / total}%;background:var(${colour})"></span></span>`;
+    const title = `${label} has no sample of ${fmt(missing)} ${missing === 1 ? 'disease' : 'diseases'}`;
+    return canMark ? `<button class="share-row" data-act="eda_find" data-id="${id}" aria-pressed="${id === edaState().find}" title="${title}">${body}</button>` : `<div class="share-row" title="${title}">${body}</div>`;
+  }).join('');
+  return rows ? `<section class="share"><h3>Diseases in each split</h3>${rows}</section>` : '';
 }
 
 ACTIONS.eda_set = (el) => {
@@ -112,9 +119,12 @@ function batchView() {
     questions: QUESTION_TYPES.map(([label, n]) => [label, n]), filters: '', colours: ''
   };
 }
-function edaSide({ findings, questions }) {
+function renderFindings(findings) {
   const { find } = edaState();
-  return `${findings.length ? `<section><h3>Check these</h3>${findings.map((f) => `<button class="find-i" data-act="eda_find" data-id="${f.id}" aria-pressed="${f.id === find}"><b>${f.value}</b><span>${esc(f.label)}</span></button>`).join('')}</section>` : ''}
+  return findings.length ? `<section><h3>Check these</h3>${findings.map((f) => `<button class="find-i" data-act="eda_find" data-id="${f.id}" aria-pressed="${f.id === find}"><b>${f.value}</b><span>${esc(f.label)}</span></button>`).join('')}</section>` : '';
+}
+function edaSide({ by, findings, questions }) {
+  return `${by === 'outcome' ? renderFindings(findings) : renderCoverage(findings, true)}
     ${shareBars('Question type', questions)}`;
 }
 // The batch report keeps the facts beside the table. The dashboard shows them in its right pane.

@@ -150,15 +150,14 @@ function renderSourceStatistics(dataset) {
   const total = count(samples), held = dataset.total_pairs - dataset.eligible_pairs;
   if (!total) return noData('No samples match the filters');
   const splits = SPLITS.filter(([split]) => split !== 'held').map(([split, label, colour]) => [label, count(samples.filter(row => row.split === split)), colour]);
-  const findings = sourceFindings(classStats(samples, []));
   return `<div class="statistics">
     <section><h3>Samples by split</h3>${donut(splits, 'samples')}
       <ul class="keys">${splits.map(([label, n, colour]) => `<li class="key" ${n ? '' : 'data-zero'}><i class="sw" style="background:var(${colour})"></i><span>${label}</span><b>${fmt(n)}</b></li>`).join('')}</ul>
-      <p class="hint">${total < dataset.eligible_pairs ? `The filters match ${fmt(total)} of ${fmt(dataset.eligible_pairs)} samples.` : `The source has ${fmt(dataset.images)} images in ${fmt(dataset.groups)} groups.`}${held ? ` ${fmt(held)} held samples are not available.` : ''}</p></section>
+      ${held ? `<p class="hint">${fmt(held)} held samples are not available.</p>` : ''}</section>
+    ${renderCoverage(sourceFindings(classStats(samples, [])), false)}
     ${shareBars('Crops', countBy('crop'), 6)}
     ${shareBars('Diseases', countBy('disease'), 6)}
     ${shareBars('Question type', countBy('question_type'))}
-    ${findings.length ? `<section><h3>Check these</h3>${findings.map(f => `<p class="find-i"><b>${f.value}</b><span>${esc(f.label)}</span></p>`).join('')}</section>` : ''}
   </div>`;
 }
 

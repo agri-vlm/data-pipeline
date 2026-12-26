@@ -94,9 +94,9 @@ function renderStatistics() {
   const mix = Object.entries(VERDICT_COLOURS).filter(([key]) => key in verdicts).map(([key, colour]) => [key, verdicts[key], colour]);
   const part = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   return `<div class="statistics">
-      ${part('Samples by source', renderSources(sources) + '<p class="hint">A pair in two batches counts two times.</p>')}
+      ${part('Samples by source', renderSources(sources))}
       ${part('Pair verdicts', `${samples ? donut(mix, 'pairs') : ''}<ul class="keys">${mix.map(([key, n, colour]) =>
-        `<li class="key" ${n ? '' : 'data-zero'}><i class="sw" style="background:var(${colour})"></i><span>${sentence(key)}</span><b>${fmt(n)}</b></li>`).join('')}</ul><p class="hint">Each validated pair gets one verdict. A pending pair waits for a reviewer.</p>`)}
+        `<li class="key" ${n ? '' : 'data-zero'}><i class="sw" style="background:var(${colour})"></i><span>${sentence(key)}</span><b>${fmt(n)}</b></li>`).join('')}</ul>`)}
       ${pipeline.datasets.length ? edaSide(sourceView()) : ''}
     </div>`;
 }

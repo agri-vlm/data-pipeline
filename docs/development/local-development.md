@@ -174,8 +174,8 @@ The API stores the snapshot, name, criteria, column mapping and ordered pair IDs
 7. Open **Dashboard** to compare batches, validated samples and verdicts across sources.
 
 The run history shows the name, type, start time, status, source and result of each run. The newest run is first.
-An automatic ID shows as a number, and the run page shows the full ID. **Run 1** is the oldest run. Named runs also take a number in this count, but show their name.
-Pair numbers on the run page follow the order of the verdicts. Select a pair to see its full ID.
+An automatic ID shows as a number. Point to the title of the run page to see the full ID. **Run 1** is the oldest run. Named runs also take a number in this count, but show their name.
+Pair numbers on the run page follow the order of the verdicts. Point to a pair number to see its full ID.
 
 **Cancel** waits for the current chunk. Use **Resume** after a cancellation or failure. If the API process crashes during a run, the run shows as failed.
 A resume checks the original selection and source. The API refuses a resume after the active policy changes. Keep one API worker and the same data directory.

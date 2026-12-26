@@ -180,11 +180,13 @@ function listPairs() {
 }
 
 function renderPairActivity(run) {
-  const counts = run.counts_by_status;
+  // A chunk that fails has verdicts that the run summary does not count.
+  const counts = { ...VERDICTS };
+  for (const { status } of pipeline.verdicts) counts[status]++;
   const filter = (key, label, count) => `<button data-act="run_filter" class="chip" data-key="${esc(key)}"
     aria-pressed="${key === pipeline.filter}">${esc(label)} <b>${fmt(count)}</b></button>`;
   const filters = filter('', 'All', pipeline.verdicts.length) +
-    Object.entries({ ...VERDICTS, ...counts }).map(([key, n]) => filter(key, key, n)).join('');
+    Object.entries(counts).map(([key, n]) => filter(key, key, n)).join('');
   const { entries, current } = listPairs();
   const rows = entries.map(({ pair, number }) => `<button class="run-entry ${toneOf(pair.status)}" data-act="inspect_pair" data-id="${esc(pair.pair_id)}"
         aria-pressed="${pair === current.pair}">

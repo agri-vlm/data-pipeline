@@ -20,7 +20,7 @@ function table(heads, rows, { cls = '', id = '', empty = 'No items match this fi
 // A bar with its figures below it. `parts` is a list of [label, count, colour].
 function ratio(parts) {
   return `<span class="res"><span class="bar thin" aria-hidden="true">${parts.map(([label, n, colour]) => (n ? `<span title="${fmt(n)} ${esc(label)}" style="flex:${n};background:var(${colour})"></span>` : '')).join('')}</span>
-    <span class="figs">${parts.map(([label, n, colour]) => `<span><i class="sw" style="background:var(${colour})"></i><b>${fmt(n)}</b> ${label}</span>`).join('')}</span></span>`;
+    <span class="figs">${parts.map(([label, n, colour]) => `<span><i class="sw" style="background:var(${colour})"></i><b>${fmt(n)}</b> ${esc(label)}</span>`).join('')}</span></span>`;
 }
 // A ring for the parts of one whole, with the total in the middle. `parts` is a list of [label, count, colour].
 function donut(parts, unit) {

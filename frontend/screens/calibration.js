@@ -34,6 +34,8 @@ async function requestCalibration(action, path = '', method = 'GET', body) {
       throw new Error(Array.isArray(detail) ? detail.map((item) => item.msg).join(' ') : detail || response.statusText);
     }
     cal.run = result;
+    // The run now keeps its sample. Another run must not receive it.
+    if (result.selection_id) cal.selection = '';
     try {
       sessionStorage.setItem('calibration.run', id);
       if (result.selection_id) sessionStorage.removeItem('calibration.selection');

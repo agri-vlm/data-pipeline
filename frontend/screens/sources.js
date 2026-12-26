@@ -59,13 +59,14 @@ class Pipeline {
   loadRuns(action = '') {
     const id = this.runId;
     if (!id) {
+      // The API reads each Parquet file to list the sources, so the poll of a live run skips them.
       this.run = this.verdicts = null;
       this.perform(this.runs.length ? '' : 'Loading history', () => Promise.all([
-        this.request('/runs'), this.datasets.length ? this.datasets : this.request('/datasets')
+        this.request('/runs'), action === 'poll' ? this.datasets : this.request('/datasets')
       ]), ([runs, datasets]) => {
         this.runs = runs;
         this.datasets = datasets;
-        if (runs.some(run => run.status === 'running')) this.timer = setTimeout(() => this.loadRuns(), 2500);
+        if (runs.some(run => run.status === 'running')) this.timer = setTimeout(() => this.loadRuns('poll'), 2500);
       });
       return;
     }
@@ -106,7 +107,7 @@ class Pipeline {
   }
 
   upload(file) {
-    this.perform('Importing the Parquet file', () => this.request('/datasets/import', file), dataset => {
+    this.perform('Importing the Parquet file', () => this.request('/datasets/import?name=' + encodeURIComponent(file.name.replace(/\.parquet$/i, '').slice(0, 120)), file), dataset => {
       this.datasets = [dataset, ...this.datasets.filter(d => d.dataset_id !== dataset.dataset_id)];
       this.choose(dataset);
     });
@@ -130,7 +131,7 @@ function renderFilters(dataset) {
       data-id="${esc(value)}" aria-pressed="${o[key].includes(value)}">${esc(value)}</button>`).join('')}</div></div>` : '';
   return card('Selection', `<form class="add-form" data-submit="sample_preview">
     <label class="field">Dataset<select class="input" data-change="sample_dataset">
-      ${pipeline.datasets.map(d => opt(d.dataset_id, o.dataset_id)).join('')}</select></label>
+      ${pipeline.datasets.map(d => opt(d.dataset_id, o.dataset_id, sourceName(d.dataset_id))).join('')}</select></label>
     <p class="sub">Eligible pairs: ${fmt(dataset.eligible_pairs)} of ${fmt(dataset.total_pairs)}. The dataset has ${fmt(dataset.images)} images in ${fmt(dataset.groups)} groups.</p>
     <span class="hint">An empty filter includes all eligible values. The pairs of one group stay together. Thus, the final count can be different from the sample size.</span>
     ${chips('splits', 'Splits', Object.keys(dataset.splits).filter(split => split !== 'held'))}

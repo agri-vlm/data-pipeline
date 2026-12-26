@@ -38,7 +38,7 @@ const CLASS_HEADS = ['Crop', 'Disease'], BAR_HEAD = ['<span class="sr">Bar</span
 function classRows(classes, total, cells, { attrs = () => '', figure = fmt, order = EDA_ORDERS.most[1] } = {}) {
   const crops = [...Map.groupBy(classes, (c) => c.crop)].map(([crop, list]) => ({ crop, list, n: sum(list.map(total)) }));
   return crops.sort(order).map(({ crop, list, n }) => list.sort(order).map((c, i) => `<tr ${i ? '' : 'class="first"'} ${attrs(c)}>
-    ${i ? '' : `<th scope="row" class="crop" rowspan="${list.length}"><div>${esc(sentence(crop))}<span>${figure(n)}</span></div></th>`}
+    ${i ? '' : `<th scope="row" class="crop" rowspan="${list.length}"><div>${esc(sentence(crop))}<span>${esc(figure(n))}</span></div></th>`}
     ${c.disease ? `<th scope="row">${esc(words(c.disease))}</th>` : ''}${cells(c)}</tr>`).join('')).join('');
 }
 
@@ -91,13 +91,13 @@ function sourceView() {
   const questions = Map.groupBy(samples.filter((row) => matches(row, st)), (row) => row.question_type);
   const parts = {
     split: SPLITS.map(([, label, colour], i) => [label, colour, i]),
-    source: sources.map(({ id, colour }, i) => [shortSource(id), colour, i])
+    source: sources.map(({ id, colour }, i) => [sourceName(id), colour, i])
   };
   return {
     classes, by: st.by, unit: 'samples', whole: sum(samples.map((row) => row.pairs)), findings: sourceFindings(classes), parts: parts[st.by],
     columns: SPLITS.map(([split, label], i) => [label, (r) => r.split[i], split]).filter(([, , split]) => split !== 'held' || samples.some((row) => row.split === 'held')),
     questions: [...questions].map(([label, rows]) => [label, sum(rows.map((row) => row.pairs))]),
-    filters: `${sources.length > 1 ? edaSelect('source', 'Source', [['', 'All sources'], ...sources.map(({ id }) => [id, shortSource(id)])]) : ''}
+    filters: `${sources.length > 1 ? edaSelect('source', 'Source', [['', 'All sources'], ...sources.map(({ id }) => [id, sourceName(id)])]) : ''}
       ${pick('crop', 'Crop', 'All crops')}${pick('disease', 'Disease', 'All diseases', samples.filter((row) => !st.crop || row.crop === st.crop))}
       ${pick('question_type', 'Question type', 'All types')}`,
     colours: sources.length > 1 ? edaSelect('by', 'Colour', [['split', 'Split'], ['source', 'Source']]) : ''
@@ -124,10 +124,10 @@ function edaSection(isBatch) {
   const marked = view.findings.find((f) => f.id === st.find);
   // A crop row is marked when one of its classes is.
   const isMarked = (r) => (r.disease ? marked.has(r) : classes.some((c) => c.crop === r.crop && marked.has(c)));
-  const title = (r) => `${sentence(className(r))}, ${pct(r.n, whole)} of the total: ${view.parts.filter(([, , i]) => r[by][i]).map(([label, , i]) => `${label} ${fmt(r[by][i])}`).join(', ')}`;
+  const title = (r) => `${sentence(className(r))}, ${pct(r.n, total)} of these ${unit}: ${view.parts.filter(([, , i]) => r[by][i]).map(([label, , i]) => `${label} ${fmt(r[by][i])}`).join(', ')}`;
   const body = classRows(rows, (r) => r.n, (r) => `<td><span class="dist-bar" style="width:${(r.n / max) * 100}%">${view.parts.map(([, colour, i]) => (r[by][i] ? `<i style="flex:${r[by][i]};background:var(${colour})"></i>` : '')).join('')}</span></td>
     <td class="num"><b>${fmt(r.n)}</b></td>${view.columns.map(([, count]) => `<td class="num muted">${count(r) ? fmt(count(r)) : ''}</td>`).join('')}`,
-    { attrs: (r) => `${marked ? `data-on="${isMarked(r)}"` : ''} title="${esc(title(r))}"`, figure: (n) => pct(n, whole, 0), order: EDA_ORDERS[st.order][1] });
+    { attrs: (r) => `${marked ? `data-on="${isMarked(r)}"` : ''} title="${esc(title(r))}"`, figure: (n) => (n / total < .005 ? '<1%' : pct(n, total, 0)), order: EDA_ORDERS[st.order][1] });
   const legend = view.parts.map(([label, colour, i]) => [label, sum(rows.map((r) => r[by][i])), colour]).filter(([, n]) => n);
   const filtered = !isBatch && Object.keys(EDA_FILTERS).some((key) => st[key]);
   return `<section class="eda">

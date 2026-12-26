@@ -20,7 +20,17 @@ function serviceStrip() {
 }
 const toneOf = state => 't-' + (STATE_TAG[state.toUpperCase()] || 'mute');
 const modeName = run => run.mode === 'production' ? 'Production' : 'Dry run';
-const shortSource = id => id ? id.slice(0, 8) : 'Unknown';
+// People read the name of a file and the start of a run. The full ID stays in the tooltip.
+function sourceName(id) {
+  if (!id) return 'Unknown source';
+  const name = pipeline.datasets.find(d => d.dataset_id === id)?.name;
+  if (!name) return `Unnamed ${id.slice(0, 6)}`;
+  return pipeline.datasets.filter(d => d.name === name).length > 1 ? `${name} (${id.slice(0, 4)})` : name;
+}
+function runName(run) {
+  const start = run.started_at && new Date(run.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return `${modeName(run)}, ${start || run.run_id}`;
+}
 
 // A source keeps its colour in every chart because the slot follows the sorted ID, not the rank.
 const SOURCE_SLOTS = 5;
@@ -35,19 +45,16 @@ function summarizeSources() {
   });
 }
 
-function renderSourceBatches(sources) {
-  const most = Math.max(1, ...sources.map(source => source.batches));
-  return `<ul class="src-bars">${[...sources].sort((a, b) => b.batches - a.batches).map(({ id, colour, batches, dataset }) =>
-    `<li title="${esc(id)}"><span><b>${esc(shortSource(id))}</b>${dataset ? `<small>${fmt(dataset.eligible_pairs)} pairs from ${fmt(dataset.crops.length)} ${dataset.crops.length === 1 ? 'crop' : 'crops'}</small>` : ''}</span>
-      <span class="src-track"><i style="width:${100 * batches / most}%;background:var(${colour})"></i></span><b>${fmt(batches)}</b></li>`).join('')}</ul>`;
-}
-
-function renderContribution(sources, total) {
-  const parts = sources.slice(0, SOURCE_SLOTS).filter(source => source.samples)
-    .map(({ id, samples, colour }) => [shortSource(id), samples, colour]);
-  const other = sum(sources.slice(SOURCE_SLOTS).map(source => source.samples));
-  if (other) parts.push(['Other sources', other, '--faint']);
-  return ratio(parts.map(([name, n, colour]) => [`${esc(name)} (${pct(n, total, 0)})`, n, colour]));
+// Each source is a button that limits the run history and the sample distribution to it.
+function renderSources(sources) {
+  const total = sum(sources.map(source => source.samples)), { source: selected } = edaState();
+  const parts = sources.slice(0, SOURCE_SLOTS).map(({ id, samples, colour }) => [sourceName(id), samples, colour]);
+  parts.push(['Other sources', sum(sources.slice(SOURCE_SLOTS).map(source => source.samples)), '--faint']);
+  const rows = [...sources].sort((a, b) => b.samples - a.samples).map(({ id, colour, batches, samples }) =>
+    `<li><button class="key" data-act="trace_source" data-id="${esc(id)}" aria-pressed="${id === selected}" title="${esc(id)}">
+      <i class="sw" style="background:var(${colour})"></i><span>${esc(sourceName(id))}<small>${fmt(batches)} ${batches === 1 ? 'batch' : 'batches'}</small></span>
+      <b>${total ? pct(samples, total, 0) : ''}</b></button></li>`).join('');
+  return `${total ? donut(parts, 'validated') : noData('No validated samples yet')}<ul class="keys">${rows}</ul>`;
 }
 
 // The pipeline gives these verdicts. A reviewer can add others.
@@ -86,25 +93,25 @@ function renderBreakdown() {
   const mix = Object.keys(colours).filter(key => key in verdicts).map(key => [key, verdicts[key], colours[key]]);
   const part = (title, body) => `<section><h3>${title}</h3>${body}</section>`;
   return `<div class="breakdown">
-      ${part('Batches by source', renderSourceBatches(sources))}
-      ${part('Sample contribution', (samples ? renderContribution(sources, samples) : noData('No validated samples yet')) + '<p class="hint">This chart shows the validated samples from each source. Each batch counts a pair one time.</p>')}
-      ${part('Verdicts', ratio(mix))}
+      ${part('Samples by source', renderSources(sources) + '<p class="hint">A pair in two batches counts two times.</p>')}
+      ${part('Verdicts', `${samples ? donut(mix, 'verdicts') : ''}<ul class="keys">${mix.map(([key, n, colour]) =>
+        `<li class="key" ${n ? '' : 'data-zero'}><i class="sw" style="background:var(${colour})"></i><span>${sentence(key)}</span><b>${fmt(n)}</b></li>`).join('')}</ul>`)}
       ${pipeline.datasets.length ? edaSide(sourceView()) : ''}
     </div>`;
 }
 
 function renderHistory() {
-  const rows = pipeline.runs.map(run => `<tr>
-    <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(run.run_id)}</a></td><td>${status(run.status.toUpperCase())}</td>
-    <td class="one-line" title="${esc(run.dataset_id)}">${esc(shortSource(run.dataset_id))}</td>
-    <td class="one-line">${modeName(run)}</td>
+  const { source } = edaState();
+  const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
+    <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(runName(run))}</a></td><td>${status(run.status.toUpperCase())}</td>
+    <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${progress(run.validated, run.total_pairs, 'pairs', '--blue')}</td></tr>`).join('');
   const list = `${serviceStrip()}${head('Dashboard', 'Open a run to see its translation and validation progress.',
     '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Dry run</button>' + newBatchButton() + '</div>')}
     ${renderOverview()}
-    <section><div class="head"><h2>Run history</h2>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
+    <section><div class="head"><h2>Run history</h2>${source ? `<span class="muted">Only ${esc(sourceName(source))}</span><button class="linkbtn" data-act="trace_source" data-id="${esc(source)}">Show all sources</button>` : ''}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
-    ${table(['Run', 'Status', 'Source', 'Mode', 'Validated'], rows,
+    ${table(['Run', 'Status', 'Source', 'Validated'], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>
     ${pipeline.datasets.length ? edaSection(false) : ''}`;
   return pane('Dashboard', list) + (pipeline.runs.length || pipeline.datasets.length ? pane('Breakdown', renderBreakdown(), '', 'p-side') : '');
@@ -192,7 +199,7 @@ function renderRun() {
   const running = run?.status === 'running';
   const control = run && run.status !== 'completed' ?
     `<button class="btn primary" data-act="pipeline_control" data-id="${running ? 'cancel' : 'resume'}" ${pipeline.pending ? 'disabled' : ''}>${running ? 'Cancel' : 'Resume'}</button>` : '';
-  const title = run ? modeName(run) : 'Run';
+  const title = run ? runName(run) : 'Run';
   const policy = run?.policy_version ? ', policy ' + esc(run.policy_version) : '';
   const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
   const list = `<div class="pipeline-run">
@@ -205,6 +212,7 @@ function renderRun() {
   return pane(title, list) + (current ? pane(current.pair_id, `<div class="pipeline-run">${renderPairInspector(current)}</div>`) : '');
 }
 
+ACTIONS.trace_source = el => { const state = edaState(); Object.assign(state, { source: state.source === el.dataset.id ? '' : el.dataset.id, find: '' }); };
 ACTIONS.pipeline_refresh = () => pipeline.loadRuns();
 ACTIONS.pipeline_control = el => pipeline.loadRuns(el.dataset.id);
 ACTIONS.run_filter = el => { pipeline.filter = el.dataset.key; pipeline.pairId = ''; };
@@ -229,6 +237,6 @@ SCREENS.dashboard = {
     }
   },
   unmount() { pipeline.stop(); edaState().find = ''; },
-  opened: () => pipeline.runId,
+  opened: () => pipeline.runId && (pipeline.run ? runName(pipeline.run) : 'Run'),
   close() { go('dashboard'); }
 };

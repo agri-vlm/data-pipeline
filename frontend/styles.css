@@ -315,12 +315,16 @@ section > h2 { font-size: 18px; margin-bottom: 12px; }
 [data-zero] .state { background: none; border-color: var(--line-2); color: var(--muted); } [data-zero] .state::before { display: none; }
 .breakdown > section { padding: 16px 0; } .breakdown > section:first-child { padding-top: 0; } .breakdown > section + section { border-top: 1px solid var(--line); }
 .breakdown h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
-.breakdown .hint { margin: 10px 0 0; }
-.src-bars { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.src-bars li { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
-.src-bars b { font-weight: 600; } .src-bars small { display: block; color: var(--muted); }
-.src-track { display: block; height: 16px; border-left: 1px solid var(--line-2); }
-.src-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.breakdown .hint { margin: 8px 0 0; }
+.donut { position: relative; width: 148px; margin: 4px auto 14px; }
+.donut svg { display: block; transform: rotate(-90deg); } .donut circle { fill: none; stroke-width: 6; }
+.donut > span { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-size: 12px; color: var(--muted); pointer-events: none; }
+.donut b { font-size: 24px; line-height: 1.1; font-weight: 600; color: var(--ink); }
+.keys { margin: 0; padding: 0; list-style: none; }
+.key { width: calc(100% + 16px); margin: 0 -8px; padding: 5px 8px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; text-align: left; }
+.key > span { overflow-wrap: anywhere; } .key small { display: block; color: var(--muted); } .key b { font-family: system-ui, sans-serif; font-weight: 600; }
+.key[data-zero] { color: var(--muted); } .key[data-zero] b { font-weight: 400; }
+button.key { cursor: pointer; } button.key:hover { background: var(--surface-2); } button.key[aria-pressed="true"] { background: var(--flow-soft); }
 .eda { padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px; }
 .eda h2 { font-size: 18px; }
 .eda h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }

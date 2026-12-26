@@ -179,6 +179,9 @@ class CalibrationService:
                 except ProviderFailure as error:
                     state["stopped"] = f"A provider call failed: {error}. Run the command again."
                     raise CalibrationError(state["stopped"]) from error
+                except RunBusy as error:
+                    state["stopped"] = str(error)
+                    raise CalibrationError(str(error)) from error
                 except CalibrationError as error:
                     state["stopped"] = str(error)
                     raise
@@ -496,9 +499,8 @@ class CalibrationService:
             return
         groups = self._read_groups()
         group_ids = {groups[pair_id] for pair_id in state["division"]["held_out"]}
-        if self._directory.find_opened_groups() & group_ids:
+        if not self._directory.claim_held_out(candidate_sha256, group_ids):
             raise CalibrationError("Another run opened some of these held-out groups. Start a new run.")
-        self._directory.write_marker(candidate_sha256, sorted(group_ids))
 
     def _judge_final(
         self,

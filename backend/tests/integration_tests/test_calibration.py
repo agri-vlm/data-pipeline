@@ -2,6 +2,7 @@
 
 import asyncio
 import csv
+import fcntl
 import json
 from collections import Counter
 from pathlib import Path
@@ -281,6 +282,28 @@ def test_second_candidate_cannot_open_held_out(workspace):
 
     with pytest.raises(CalibrationError, match="another candidate"):
         workspace.run("final")
+
+
+def test_final_checks_for_overlapping_groups_after_another_run_releases_the_lock(workspace):
+    workspace.complete("refine", "refine-round-1.csv")
+    workspace.complete("grid", "grid.csv")
+    workspace.world.paid.clear()
+    root = workspace.run_directory.parent
+    other = root / "other"
+    other.mkdir()
+    pair_id = workspace.read_state()["division"]["held_out"][0]
+    group = pair_id.replace("p", "leaf")
+
+    with (root / ".held-out.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(CalibrationError, match="held-out"):
+            workspace.run("final")
+        (other / "held-out.json").write_text(json.dumps({"group_ids": [group]}), encoding="utf-8")
+
+    with pytest.raises(CalibrationError, match="Another run opened"):
+        workspace.run("final")
+    assert not (workspace.run_directory / "held-out.json").exists()
+    assert not workspace.world.paid
 
 
 def test_interrupted_grid_pays_only_for_the_missing_calls(workspace, tmp_path_factory):

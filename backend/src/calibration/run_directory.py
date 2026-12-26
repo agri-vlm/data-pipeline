@@ -22,11 +22,17 @@ class RunDirectory:
     @contextmanager
     def lock(self) -> Iterator[None]:
         self.path.mkdir(parents=True, exist_ok=True)
-        with (self.path / ".lock").open("w") as file:
+        with self._lock(self.path / ".lock", f"Another process works in {self.path}"):
+            yield
+
+    @staticmethod
+    @contextmanager
+    def _lock(path: Path, busy_message: str) -> Iterator[None]:
+        with path.open("a") as file:
             try:
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
-                raise RunBusy(f"Another process works in {self.path}") from error
+                raise RunBusy(busy_message) from error
             yield
 
     def read_state(self) -> dict[str, Any] | None:
@@ -38,8 +44,15 @@ class RunDirectory:
     def read_marker(self) -> dict[str, Any] | None:
         return self._read(self.path / "held-out.json")
 
-    def write_marker(self, candidate_sha256: str, group_ids: list[str]) -> None:
-        self._write(self.path / "held-out.json", {"candidate_sha256": candidate_sha256, "group_ids": group_ids})
+    def claim_held_out(self, candidate_sha256: str, group_ids: set[str]) -> bool:
+        """Reserve the groups before any other run can check the same markers."""
+        message = "Another run is reserving held-out groups. Run the final command again."
+        with self._lock(self._root / ".held-out.lock", message):
+            if self.find_opened_groups() & group_ids:
+                return False
+            marker = {"candidate_sha256": candidate_sha256, "group_ids": sorted(group_ids)}
+            self._write(self.path / "held-out.json", marker)
+            return True
 
     def find_opened_groups(self) -> set[str]:
         """The held-out leaf groups that any other run has opened."""

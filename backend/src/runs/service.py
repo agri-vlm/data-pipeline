@@ -5,10 +5,12 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import TextIO
 
+from pydantic_ai.exceptions import ModelQuotaExceededError
 from pydantic_ai.models import Model
 
 from src.app_config import PipelineConfig
 from src.datasets.service import DatasetService
+from src.inference.metered_model import MeteredModel, ModelPrice
 from src.runs.checkpoints import Checkpoints
 from src.runs.policy import ActivePolicy
 from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
@@ -56,6 +58,7 @@ class RunService:
                     total_pairs=len(selection.pair_ids),
                     processing_size=request.processing_size,
                     policy_version=version,
+                    usage=[],
                 )
                 checkpoint = RunCheckpoint(
                     request=request,
@@ -93,7 +96,10 @@ class RunService:
                 await self._process(checkpoint)
             except Exception as error:
                 summary.status = "failed"
-                summary.error = str(error) if isinstance(error, RunConflict) else type(error).__name__
+                if isinstance(error, ModelQuotaExceededError):
+                    summary.error = "The provider account has no credit, or it reached a spend limit."
+                else:
+                    summary.error = str(error) if isinstance(error, RunConflict) else type(error).__name__
             finally:
                 self._tasks.pop(summary.run_id)
                 self._cancelled.discard(summary.run_id)
@@ -107,12 +113,11 @@ class RunService:
             raise RunConflict("Missing pipeline settings")
         if "translation" not in self._models:
             raise RunConflict("Missing translation model")
+        models = self._meter_models(summary)
         runs = RunStore(self.checkpoints.root / request.mode, config.glossary, self._policy)
         settings = config.translation.model_copy(update={"source": checkpoint.source})
-        translation = TranslationService(Translator(self._models["translation"], settings), runs)
-        validation = ValidationService.build(
-            config.validation, config.translation_rules, self._models, runs, translation
-        )
+        translation = TranslationService(Translator(models["translation"], settings), runs)
+        validation = ValidationService.build(config.validation, config.translation_rules, models, runs, translation)
         if validation is None:
             raise RunConflict("Missing judge models")
         while summary.validated < summary.total_pairs:
@@ -133,6 +138,19 @@ class RunService:
             summary.counts_by_status = dict(counts)
             self.checkpoints.save(checkpoint)
         summary.status = "completed"
+
+    def _meter_models(self, summary: RunSummary) -> dict[str, Model]:
+        if summary.usage is None:
+            # The first part of this run has no token counts, so a total would be wrong.
+            return self._models
+        # Calibration already needs a price for each candidate model.
+        candidates = self._config.calibration.list_candidates() if self._config.calibration else []
+        prices = {item.model: ModelPrice(item.input_price, item.output_price) for item in candidates}
+        names = {role: config.model for role, config in self._config.models.items()}
+        return {
+            role: MeteredModel(model, summary.usage, prices.get(names.get(role)))
+            for role, model in self._models.items()
+        }
 
     async def cancel(self, run_id: str) -> RunSummary:
         task = self._tasks.get(run_id)

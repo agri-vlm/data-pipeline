@@ -19,7 +19,7 @@ function table(heads, rows, { cls = '', id = '', empty = 'No items match this fi
 }
 // A bar with its figures below it. `parts` is a list of [label, count, colour].
 function ratio(parts) {
-  return `<span class="res"><span class="bar thin" aria-hidden="true">${parts.map(([, n, colour]) => (n ? `<span style="flex:${n};background:var(${colour})"></span>` : '')).join('')}</span>
+  return `<span class="res"><span class="bar thin" aria-hidden="true">${parts.map(([label, n, colour]) => (n ? `<span title="${fmt(n)} ${esc(label)}" style="flex:${n};background:var(${colour})"></span>` : '')).join('')}</span>
     <span class="figs">${parts.map(([label, n, colour]) => `<span><i class="sw" style="background:var(${colour})"></i><b>${fmt(n)}</b> ${label}</span>`).join('')}</span></span>`;
 }
 function progress(done, total, unit, colour) {

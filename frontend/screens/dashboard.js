@@ -14,75 +14,199 @@ ACTIONS.health_check = async () => {
 };
 function serviceStrip() {
   const { state, at, ms, busy } = HEALTH, checking = busy || !state;
-  return `<section><div class="head"><h2>Services</h2><span class="small muted">${at ? `Updated ${at}` : ''}</span>${refreshButton('sm', 'health_check', busy)}</div>
-    <ul class="services"><li data-s="${state}"><span class="small">Pipeline API</span>${checking ? '<span class="state"><span class="st run"></span>Checking</span>' : status(state)}<span class="small muted">${checking ? '' : state === 'UP' ? `${ms} ms` : `No answer from ${SERVER}`}</span></li></ul></section>`;
+  const detail = checking ? 'Checking…' : state === 'UP' ? `${ms} ms · checked at ${at}` : `No answer from ${SERVER} at ${at}`;
+  return `<section class="services" aria-label="Services" role="status"><b>Pipeline API</b>${state ? status(state) : ''}
+    <span class="small muted">${detail}</span><button class="linkbtn small" data-act="health_check" ${busy ? 'disabled' : ''}>Check again</button></section>`;
 }
+const toneOf = state => 't-' + (STATE_TAG[state.toUpperCase()] || 'mute');
+const modeName = run => run.mode === 'production' ? 'Production' : 'Dry run';
+const shortSource = id => id ? id.slice(0, 8) : 'Unknown';
+
+// A source keeps its colour in every chart because the slot follows the sorted ID, not the rank.
+const SOURCE_SLOTS = 5;
+function summarizeSources() {
+  const ids = new Set([...pipeline.datasets, ...pipeline.runs].map(item => item.dataset_id));
+  return [...ids].sort().map((id, i) => {
+    const runs = pipeline.runs.filter(run => run.dataset_id === id);
+    return {
+      id, colour: i < SOURCE_SLOTS ? `--src-${i + 1}` : '--faint', batches: runs.length,
+      samples: sum(runs.map(run => run.validated)), dataset: pipeline.datasets.find(d => d.dataset_id === id)
+    };
+  });
+}
+
+function renderSourceBatches(sources) {
+  const most = Math.max(1, ...sources.map(source => source.batches));
+  return `<ul class="src-bars">${[...sources].sort((a, b) => b.batches - a.batches).map(({ id, colour, batches, dataset }) =>
+    `<li title="${esc(id)}"><span><b>${esc(shortSource(id))}</b>${dataset ? `<small>${fmt(dataset.eligible_pairs)} pairs · ${fmt(dataset.crops.length)} ${dataset.crops.length === 1 ? 'crop' : 'crops'}</small>` : ''}</span>
+      <span class="src-track"><i style="width:${100 * batches / most}%;background:var(${colour})"></i></span><b>${fmt(batches)}</b></li>`).join('')}</ul>`;
+}
+
+function renderContribution(sources, total) {
+  const label = (name, n) => `${esc(name)} · ${pct(n, total)}`;
+  const parts = sources.slice(0, SOURCE_SLOTS).filter(source => source.samples)
+    .map(({ id, samples, colour }) => [label(shortSource(id), samples), samples, colour]);
+  const other = sum(sources.slice(SOURCE_SLOTS).map(source => source.samples));
+  if (other) parts.push([label('Other sources', other), other, '--faint']);
+  return ratio(parts);
+}
+
+function renderOverview() {
+  const { runs } = pipeline;
+  if (!runs.length) return '';
+  const sources = summarizeSources();
+  const samples = sum(runs.map(run => run.validated));
+  const count = (key, value) => runs.filter(run => run[key] === value).length;
+  const verdicts = {};
+  runs.forEach(run => Object.entries(run.counts_by_status).forEach(([key, n]) => { verdicts[key] = (verdicts[key] || 0) + n; }));
+  const colours = { pass: '--s-pass', repair: '--s-repair', pending: '--s-pending', accepted: '--s-accepted', rejected: '--s-rejected' };
+  const mix = Object.keys(colours).filter(key => verdicts[key]).map(key => [key, verdicts[key], colours[key]]);
+  const states = ['running', 'failed', 'cancelled', 'completed'].filter(state => count('status', state))
+    .map(state => `<span class="row tight">${status(state.toUpperCase())}<b>${fmt(count('status', state))}</b></span>`).join('');
+  const stat = (label, value, note) => `<div class="stat"><span>${label}</span><b>${value}</b><span class="small">${note}</span></div>`;
+  const none = noData('No validated samples yet');
+  return `<section><div class="head"><h2>Overview</h2><div class="row" role="status">${states}</div></div>
+    <div class="stats">
+      ${stat('Batches', fmt(runs.length), `${fmt(count('mode', 'production'))} production · ${fmt(count('mode', 'dry_run'))} dry run`)}
+      ${stat('Sources', fmt(sources.length), `${fmt(sources.filter(source => source.batches).length)} used in batches`)}
+      ${stat('Samples validated', fmt(samples), `of ${fmt(sum(runs.map(run => run.total_pairs)))} selected`)}
+      ${stat('Pass rate', samples ? pct(verdicts.pass || 0, samples) : '–', `${fmt(verdicts.pass || 0)} passed`)}
+    </div></section>
+    <div class="charts">
+      ${card('Batches by source', renderSourceBatches(sources))}
+      ${card('Sample contribution', (samples ? renderContribution(sources, samples) : none) + '<p class="hint">Validated samples from each source. A pair counts once per batch.</p>')}
+      ${card('Verdicts', mix.length ? ratio(mix) : none)}
+    </div>`;
+}
+
 function renderHistory() {
   const rows = pipeline.runs.map(run => `<tr>
-    <td><button class="linkbtn" data-act="pipeline_open" data-id="${esc(run.run_id)}">${esc(run.run_id)}</button></td>
-    <td>${esc(run.mode.replace('_', ' '))}</td><td>${status(run.status.toUpperCase())}</td>
-    <td>${fmt(run.total_pairs)}</td><td>${fmt(run.translated)}</td><td>${fmt(run.validated)}</td></tr>`).join('');
-  return `${head('Dashboard', 'Import Curated English data and select pairs before starting a run.',
+    <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(run.run_id)}</a></td><td>${status(run.status.toUpperCase())}</td>
+    <td class="one-line" title="${esc(run.dataset_id)}">${esc(shortSource(run.dataset_id))}</td>
+    <td class="one-line">${modeName(run)}</td>
+    <td>${progress(run.translated, run.total_pairs, 'pairs', '--teal')}</td>
+    <td>${progress(run.validated, run.total_pairs, 'pairs', '--blue')}</td></tr>`).join('');
+  return `${serviceStrip()}${head('Dashboard', 'Open a run to inspect translation and validation progress.',
     '<div class="row"><button class="btn" data-go="sources">Sources</button><button class="btn" data-go="dryrun">Dry run</button>' + newBatchButton() + '</div>')}
-    ${serviceStrip()}
+    ${renderOverview()}
     <section><div class="head"><h2>Run history</h2>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}</div>
     ${pipeline.notice()}
-    ${table(['Run', 'Mode', 'Status', 'Pairs', 'Translated', 'Validated'], rows,
+    ${table(['Run', 'Status', 'Source', 'Mode', 'Translated', 'Validated'], rows,
       { empty: pipeline.pending || pipeline.error ? 'History unavailable' : 'No runs yet' })}</section>`;
 }
 
-function renderVerdict(pair) {
+function renderRunProgress(run) {
+  const { translated, validated, total_pairs: total, processing_size: size } = run;
+  const running = run.status === 'running';
+  const phase = translated > validated ? 'Validating' : 'Translating';
+  const chunk = size && validated < total ? `chunk ${fmt(Math.floor(validated / size) + 1)} of ${fmt(Math.ceil(total / size))}` : '';
+  const activity = validated === total ? 'All pairs validated' : running ? `${phase} ${chunk}` :
+    `${run.status === 'failed' ? 'Failed' : 'Stopped'} · ${fmt(total - validated)} left to validate`;
+  const track = (label, count, kind) => `<div class="run-track ${kind}">
+    <span>${label} <b>${fmt(count)} / ${fmt(total)}</b></span>
+    <div class="run-meter" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${total}"
+      aria-valuenow="${count}" style="--parts:${Math.min(60, total)}"><i style="width:${100 * count / total}%"></i></div></div>`;
+  return `<section class="run-progress" data-phase="${running ? phase : ''}">
+    <div class="row" role="status">${status(run.status.toUpperCase())}<span class="muted">${activity}</span>
+      <strong>${Math.floor(100 * validated / total)}%</strong></div>
+    ${track('Translated', translated, 'gen')}${track('Validated', validated, 'val')}
+    ${run.error ? `<p role="alert">${esc(run.error)}</p>` : ''}
+    </section>`;
+}
+
+function renderJudge(vote) {
+  const result = vote.vote || vote.status;
+  return `<li class="judge-branch ${toneOf(result)}">
+    <div class="row"><b>${esc(vote.role)}</b><span class="muted">${esc(vote.model)}</span>
+      ${status(result.toUpperCase())}</div>
+    <p>${esc(vote.reason || vote.error)}</p>
+    ${vote.correction ? `<p><b>Correction</b> ${esc(vote.correction)}</p>` : ''}</li>`;
+}
+
+function renderPairInspector(pair) {
+  if (!pair) return '<section class="run-inspector"><p class="muted">Select a recorded verdict to inspect the pair.</p></section>';
+  const text = (label, language) => `<section class="run-qa" lang="${language === 'english' ? 'en' : 'vi'}">
+    <h3>${label}</h3><b>${esc(pair['question_' + language])}</b><p>${esc(pair['answer_' + language])}</p></section>`;
   const flags = pair.rule_flags.map(flag =>
-    `<li>${esc(flag.field)} · ${esc(flag.rule)} · ${esc(flag.details.join(', '))}</li>`).join('');
-  const votes = pair.judge_votes.map(vote =>
-    `<li>${esc(vote.role)} · ${esc(vote.vote ?? vote.status)} · ${esc(vote.reason ?? vote.error)}</li>`).join('');
-  return `<details><summary>View verdict</summary>
-    <p><strong>English</strong><br>${esc(pair.question_english)}<br>${esc(pair.answer_english)}</p>
-    <p><strong>Vietnamese</strong><br>${esc(pair.question_vietnamese)}<br>${esc(pair.answer_vietnamese)}</p>
-    <p>Attempt ${pair.attempt}${pair.judges_skipped ? ' · Judges skipped' : ''}</p>
-    ${flags || votes ? `<ul>${flags}${votes}</ul>` : ''}
-    ${pair.validation_feedback ? `<p>${esc(pair.validation_feedback)}</p>` : ''}
-    </details>`;
+    `<p><b>${esc(flag.rule)}</b> · ${esc(flag.field)} · ${esc(flag.details.join(', '))}</p>`).join('');
+  return `<section class="run-inspector" aria-label="Pair details">
+    <div class="row"><h2>Pair details</h2>${status(pair.status.toUpperCase())}</div>
+    <div class="run-meta">${esc(pair.pair_id)} · Attempt ${pair.attempt} · Route ${esc(pair.route)}</div>
+    ${text('English', 'english')}${text('Vietnamese', 'vietnamese')}
+    ${flags ? `<section class="run-flags"><h3>Rule flags</h3>${flags}</section>` : ''}
+    <section class="run-judges"><h3>Judge votes</h3>${pair.judges_skipped ? '<p>Judges skipped</p>' :
+      `<ul>${pair.judge_votes.map(renderJudge).join('')}</ul>`}</section>
+    ${pair.validation_feedback ? `<section class="run-flags"><h3>Feedback</h3><p>${esc(pair.validation_feedback)}</p></section>` : ''}
+  </section>`;
+}
+
+function renderPairActivity(run) {
+  const counts = run.counts_by_status;
+  const filter = (key, label, count) => `<button data-act="run_filter" class="chip" data-key="${esc(key)}"
+    aria-pressed="${key === pipeline.filter}">${esc(label)} <b>${fmt(count)}</b></button>`;
+  const filters = filter('', 'All', pipeline.verdicts.length) +
+    Object.entries(counts).map(([key, n]) => filter(key, key, n)).join('');
+  const entries = pipeline.verdicts.map((pair, index) => ({ pair, index }))
+    .filter(({ pair }) => !pipeline.filter || pipeline.filter === pair.status).reverse();
+  const current = entries.find(({ pair }) => pair.pair_id === pipeline.pairId) || entries[0];
+  const rows = entries.map(({ pair, index }) => {
+    const chunk = run.processing_size ? `Chunk ${fmt(Math.floor(index / run.processing_size) + 1)} · ` : '';
+    return `<button class="run-entry ${toneOf(pair.status)}" data-act="inspect_pair" data-id="${esc(pair.pair_id)}"
+        aria-pressed="${pair === current.pair}">
+      <span class="entry-branch" aria-hidden="true"></span>
+      <span class="entry-text"><span>${esc(pair.question_english)}</span>
+        <small>${chunk}Pair ${fmt(index + 1)} · ${esc(pair.pair_id)}</small></span>
+      ${status(pair.status.toUpperCase())}
+    </button>`;
+  }).join('');
+  const empty = run.status === 'running' ? 'Waiting for the first verdict…' : 'No verdicts recorded.';
+  return `<div class="run-workspace">
+    <section class="run-activity" aria-label="Pair activity">
+      <div class="row"><h2>Pair activity</h2><span class="run-meta">Latest first</span>
+        ${pipeline.pairId && run.status === 'running' ? '<button class="linkbtn" data-act="follow_run">Follow latest</button>' : ''}</div>
+      <div class="run-filters" role="group" aria-label="Filter by verdict">${filters}</div>
+      <div class="run-feed">${rows || `<p class="muted">${empty}</p>`}</div>
+    </section>${renderPairInspector(current?.pair)}</div>`;
 }
 
 function renderRun() {
   const run = pipeline.run;
-  const back = '<button class="btn" data-act="close">Run history</button>';
-  const refresh = refreshButton('sm', 'pipeline_refresh', !!pipeline.pending);
-  const heading = head(esc(pipeline.runId), '', `<div class="row">${back}${refresh}</div>`);
-  if (!run) return heading + pipeline.notice();
-  const running = run.status === 'running';
-  const action = running ? 'cancel' : 'resume';
-  const counts = Object.entries(run.counts_by_status).map(([label, n]) => `<span>${esc(label)} · ${fmt(n)}</span>`).join('');
-  const pairs = pipeline.verdicts?.map(pair => `<tr>
-    <td>${esc(pair.pair_id)}</td><td>${esc(pair.status)}</td><td>${esc(pair.route)}</td>
-    <td>${renderVerdict(pair)}</td></tr>`).join('');
-  return `<div class="pipeline-run">${heading}${pipeline.notice()}
-    ${card('Progress', `<div class="row" role="status">${status(run.status.toUpperCase())}
-      <span>Translated ${fmt(run.translated)} / ${fmt(run.total_pairs)}</span>
-      <span>Validated ${fmt(run.validated)} / ${fmt(run.total_pairs)}</span></div>
-      <p>${esc(run.mode.replace('_', ' '))} · Policy ${esc(run.policy_version ?? 'None')}</p>
-      <div class="row">${counts}</div>${run.error ? `<p role="alert">${esc(run.error)}</p>` : ''}`,
-      run.status === 'completed' ? '' : `<button class="btn" data-act="pipeline_control" data-id="${action}" ${pipeline.pending ? 'disabled' : ''}>${running ? 'Cancel' : 'Resume'}</button>`)}
-    ${pipeline.verdicts ? card('Pair verdicts', table(['Pair', 'Status', 'Route', 'Details'], pairs, { empty: 'No verdicts recorded' })) : ''}</div>`;
+  const running = run?.status === 'running';
+  const control = run && run.status !== 'completed' ?
+    `<button class="btn primary" data-act="pipeline_control" data-id="${running ? 'cancel' : 'resume'}" ${pipeline.pending ? 'disabled' : ''}>${running ? 'Cancel' : 'Resume'}</button>` : '';
+  const title = run ? modeName(run) : 'Run';
+  const policy = run?.policy_version ? ' · Policy ' + esc(run.policy_version) : '';
+  const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
+  return `<div class="pipeline-run">
+    ${head(title, esc(pipeline.runId) + policy, actions)}
+    ${pipeline.pending || pipeline.error ? pipeline.notice() : ''}
+    ${run ? renderRunProgress(run) + renderPairActivity(run) : ''}
+  </div>`;
 }
 
-ACTIONS.pipeline_open = el => { pipeline.runId = el.dataset.id; pipeline.loadRuns(); };
 ACTIONS.pipeline_refresh = () => pipeline.loadRuns();
 ACTIONS.pipeline_control = el => pipeline.loadRuns(el.dataset.id);
+ACTIONS.run_filter = el => { pipeline.filter = el.dataset.key; pipeline.pairId = ''; };
+ACTIONS.follow_run = () => { pipeline.pairId = ''; };
+ACTIONS.inspect_pair = el => {
+  pipeline.pairId = el.dataset.id;
+  if (matchMedia('(max-width: 900px)').matches) {
+    requestAnimationFrame(() => document.querySelector('.run-inspector')?.scrollIntoView({ block: 'start' }));
+  }
+};
 
 SCREENS.dashboard = {
   title: 'Dashboard',
   render() { return pipeline.runId ? renderRun() : renderHistory(); },
   mount(page, first) {
-    if (!first) return;
-    ACTIONS.health_check();
-    pipeline.loadRuns();
+    const id = new URLSearchParams(location.hash.split('?')[1]).get('run');
+    if (first || id !== pipeline.runId) {
+      pipeline.runId = id;
+      if (!id) ACTIONS.health_check();
+      pipeline.loadRuns();
+    }
   },
   unmount() { pipeline.stop(); },
   opened: () => pipeline.runId,
-  close() {
-    pipeline.runId = null;
-    if (route() === 'dashboard') pipeline.loadRuns();
-  }
+  close() { go('dashboard'); }
 };

@@ -23,7 +23,6 @@ ACTIONS.pipeline_start = form => {
   pipeline.processingSize = request.processing_size;
   pipeline.autoRepair = request.auto_repair;
   pipeline.perform('Starting run…', () => pipeline.request('/runs', request), run => {
-    pipeline.runId = run.run_id;
-    go('dashboard');
+    go('dashboard?run=' + encodeURIComponent(run.run_id));
   });
 };

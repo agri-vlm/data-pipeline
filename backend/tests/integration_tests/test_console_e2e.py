@@ -52,9 +52,10 @@ def run_batch(page, mode):
     page.get_by_role("button", name=f"Start {mode}").click()
     page.get_by_text("Completed", exact=True).wait_for()
     page.get_by_text("Validated 4 / 4").wait_for()
-    page.get_by_text("View verdict").first.click()
-    page.get_by_text("Vietnamese", exact=True).first.wait_for()
-    assert page.get_by_text("View verdict").count() == 4
+    assert page.locator(".run-entry").count() == 4
+    page.locator(".run-entry").last.click()
+    assert page.locator(".run-entry").last.get_attribute("aria-pressed") == "true"
+    page.get_by_text("Vietnamese", exact=True).wait_for()
     page.reload()
     page.get_by_text("Completed", exact=True).first.wait_for()
 
@@ -117,6 +118,10 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 select_sample(page, 4)
                 page.get_by_role("button", name="Dry run", exact=True).click()
                 run_batch(page, "dry run")
+                page.get_by_role("link", name="Run history").click()
+                page.get_by_text("Batches by source", exact=True).wait_for()
+                assert page.locator(".src-bars li").count() == 1
+                page.locator(".charts").get_by_text("100.0%").wait_for()
                 page.locator('a[href="#/sources"]').first.click()
                 select_sample(page, 40)
                 page.get_by_role("button", name="Open Calibration").click()

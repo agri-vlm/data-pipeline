@@ -54,7 +54,7 @@ function batchReport() {
         <div class="grid g2">
           ${small('Alias leaks', ['Question type', ['TRAIN', 'num'], ['VAL', 'num'], ['TEST', 'num']],
             ALIAS_LEAKS.map(([k, ...v]) => [k, ...v.map(bold)]))}
-          ${small('Asset rights', ['License', ['Images', 'num']], SOURCES.map((s) => [`${s.license} ${s.license.includes('NC') ? tag('FLAG', false) : ''}`, bold(fmt(s.images))]))}
+          ${small('Asset rights', ['License', ['Images', 'num']], SOURCES.map((s) => [`${s.license} ${s.license.includes('NC') ? tag('FLAG') : ''}`, bold(fmt(s.images))]))}
           ${small('Split ledger', ['Split', ['Images', 'num']], ['TRAIN', 'VAL', 'TEST (frozen)'].map((k, i) => [k, bold(fmt(sum(classStats('').map((c) => c.split[i]))))]))}
           ${small('Quality', ['Measure', ['Value', 'num']], QUALITY.map(([k, v]) => [esc(k), bold(esc(v))]))}
         </div>

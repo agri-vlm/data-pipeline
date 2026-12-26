@@ -162,7 +162,8 @@ The API stores the snapshot, criteria, column mapping and ordered pair IDs under
 1. Configure `models.translation`, the roles in `validation.judge_roles`, and the glossary. Restart the API.
 2. Choose **Dry run** to try translation and validation before calibration. Use **New batch** for production after activation.
 3. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
-4. Start the run. Check **Dashboard** for progress, totals and the latest verdict for each pair.
+4. Start the run. The run page shows progress, the verdict of each pair and the vote of each judge.
+5. Open **Dashboard** to compare batches, validated samples and verdicts across sources.
 
 **Cancel** waits for the current chunk. Use **Resume** after a cancellation or failure.
 A resume checks the original selection and source. Keep one API worker and the same data directory.

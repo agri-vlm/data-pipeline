@@ -35,7 +35,7 @@ class Pipeline {
     this.stop();
     const revision = this.revision;
     this.pending = label;
-    render();
+    if (label) render();
     try {
       const result = await task();
       if (revision === this.revision) apply(result);
@@ -59,22 +59,33 @@ class Pipeline {
   loadRuns(action = '') {
     const id = this.runId;
     if (!id) {
-      this.run = null;
-      this.perform('Loading history…', () => this.request('/runs'), runs => { this.runs = runs; });
+      this.run = this.verdicts = null;
+      this.perform(this.runs.length ? '' : 'Loading history…', () => Promise.all([
+        this.request('/runs'), this.datasets.length ? this.datasets : this.request('/datasets')
+      ]), ([runs, datasets]) => {
+        this.runs = runs;
+        this.datasets = datasets;
+        if (runs.some(run => run.status === 'running')) this.timer = setTimeout(() => this.loadRuns(), 2500);
+      });
       return;
     }
-    if (this.run?.run_id !== id) this.run = this.verdicts = null;
+    if (this.run?.run_id !== id) {
+      this.run = this.verdicts = null;
+      this.filter = this.pairId = '';
+    }
     const path = '/runs/' + encodeURIComponent(id);
-    this.perform(action ? 'Updating run…' : '', () => action ? this.request(path + '/' + action, {}) : this.request(path),
-      run => {
-        this.run = run;
-        this.verdicts = null;
-        if (run.status === 'running') {
-          this.timer = setTimeout(() => this.loadRuns(), 1500);
-        } else {
-          this.perform('Loading verdicts…', () => this.request(path + '/pairs'), pairs => { this.verdicts = pairs; });
-        }
-      });
+    const label = action === 'cancel' ? 'Stopping after the current chunk…' : action ? 'Resuming…' : this.run ? '' : 'Loading run…';
+    this.perform(label, async () => {
+      const run = await (action ? this.request(path + '/' + action, {}) : this.request(path));
+      // The API publishes the validated count after the whole chunk has finished.
+      const changed = run.validated !== this.run?.validated || run.status !== this.run?.status;
+      const pairs = changed || !this.verdicts || label ? await this.request(path + '/pairs') : this.verdicts;
+      return { run, pairs };
+    }, ({ run, pairs }) => {
+      this.run = run;
+      this.verdicts = pairs;
+      if (run.status === 'running') this.timer = setTimeout(() => this.loadRuns(), 1500);
+    });
   }
 
   loadSources() {
@@ -135,7 +146,7 @@ function renderFilters(dataset) {
 function renderSample() {
   const p = pipeline.preview;
   if (!p) return '';
-  const rows = p.preview.map(row => `<tr><td>${esc(row.pair_id)}</td><td>${esc(row.split)}</td>
+  const rows = p.preview.map(row => `<tr><td class="id" title="${esc(row.pair_id)}">${esc(row.pair_id)}</td><td class="one-line">${esc(row.split)}</td>
     <td>${esc(row.question_english)}</td><td>${esc(row.answer_english)}</td></tr>`).join('');
   return card(pipeline.selection ? 'Confirmed selection' : 'Sample preview', `
     <p>${fmt(p.selected_pairs)} selected of ${fmt(p.eligible_pairs)} eligible pairs · ${fmt(p.groups)} groups</p>

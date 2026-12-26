@@ -33,7 +33,7 @@ docs/pipeline-overview
 Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`.
 
 - English, imperative, lowercase, no trailing period, at most 72 characters in the subject.
-- Scope is the package or area: `translation`, `validation`, `calibration`, `inference`, `runs`, `api`, `frontend`, `config`, `docs`, `docker`.
+- Scope is the package or area: `translation`, `validation`, `calibration`, `inference`, `datasets`, `pipeline`, `runs`, `api`, `frontend`, `config`, `docs`, `docker`.
 - One logical change per commit. Add a body when the why is not obvious.
 - Mark a breaking change with `!` after the scope and a `BREAKING CHANGE:` footer.
 - Reference issues in a footer: `Refs: #12`, `Closes: #12`.

@@ -117,7 +117,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
             with serve(app, 8000):
                 page.goto("http://127.0.0.1:5173/#/sources")
                 page.locator('input[type="file"]:enabled').set_input_files(tmp_path / "curated.parquet")
-                page.get_by_role("button", name="Import Parquet").click()
+                page.locator(".p-side").get_by_text("Samples by split").wait_for()
                 select_sample(page, 4)
                 page.get_by_role("button", name="Dry run", exact=True).click()
                 run_batch(page, "dry run")

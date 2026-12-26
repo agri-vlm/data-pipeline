@@ -94,7 +94,7 @@ i.ph, i.ph-fill, i.ph-bold { font-size: 16px; line-height: 1; flex: none; }
 .pane-scroll > * { flex-shrink: 0; }
 .pane-foot { display: flex; align-items: center; gap: 12px; padding: 6px 20px 8px 4px; font-size: 12px; color: var(--muted); }
 .p-step { flex: 0 0 320px; }
-.p-side { flex: 0 0 300px; }
+.p-side { flex: 0 0 clamp(320px, 27vw, 420px); }
 
 /* Square cards. Content that does not fit fades out above the status line. */
 .sqs { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 14px; }
@@ -167,7 +167,8 @@ section > .head:has(> h2) { align-items: center; margin-bottom: 12px; }
 .btn.danger { color: var(--bad); border-color: var(--bad-line); }
 .btn.ghost { border-color: transparent; background: none; color: var(--link); }
 .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
-.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.btn:has(> .sr) { position: relative; } .btn:has(> .sr:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; }
+.btn[disabled], .btn:has(> .sr:disabled) { opacity: .45; cursor: not-allowed; }
 .kbd { font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; background: var(--surface-2); color: var(--ink-2); font-weight: 500; }
 .btn.primary .kbd { background: var(--ink-hover); border-color: var(--ink-key); color: var(--on-ink); }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font-weight: 500; }
@@ -341,7 +342,7 @@ button.key { cursor: pointer; } button.key:hover { background: var(--surface-2);
 .eda-side > * + * { border-top: 1px solid var(--line); }
 .share { gap: 8px; }
 .share .ln b { text-align: right; font-weight: 600; }
-.find-i { width: calc(100% + 20px); display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 5px 10px; margin-left: -10px; border: 0; border-radius: 6px; background: none; font-size: 13px; text-align: left; cursor: pointer; }
+.find-i { width: calc(100% + 20px); display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 5px 10px; margin-left: -10px; border: 0; border-radius: 6px; background: none; font-size: 13px; text-align: left; } button.find-i { cursor: pointer; } p.find-i { margin-block: 0; }
 .find-i b { font-size: 14px; font-weight: 600; }
 .find-i span { color: var(--muted); }
 .find-i:hover { background: var(--surface-2); }
@@ -524,6 +525,7 @@ summary + * { margin-top: 8px; }
 details.card > summary { cursor: pointer; }
 
 .pipeline-form { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.pipeline-form .add-form { max-width: none; } .pipeline-form .add-form .row { align-items: end; }
 .pipeline-form .field, .pipeline-form input { min-width: 0; max-width: 100%; }
 .pipeline-form .card-b, .pipeline-run { overflow-wrap: anywhere; }
 .pipeline-run pre { white-space: pre-wrap; font-size: 12px; }

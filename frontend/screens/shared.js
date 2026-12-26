@@ -27,7 +27,7 @@ function donut(parts, unit) {
   const total = sum(parts.map((p) => p[1])), shown = parts.filter((p) => p[1]), gap = shown.length > 1 ? 1.5 : 0;
   let start = 0;
   const arcs = shown.map(([label, n, colour]) => {
-    const share = 100 * n / total, arc = `<circle cx="21" cy="21" r="16" pathLength="100" stroke-dasharray="${Math.max(share - gap, .5)} 100" stroke-dashoffset="${-start}" style="stroke:var(${colour})"><title>${esc(label)}: ${fmt(n)} (${pct(n, total)})</title></circle>`;
+    const share = 100 * n / total, arc = `<circle cx="21" cy="21" r="16" pathLength="100" ${gap ? `stroke-dasharray="${Math.max(share - gap, .5)} 100" stroke-dashoffset="${-start}"` : ''} style="stroke:var(${colour})"><title>${esc(label)}: ${fmt(n)} (${pct(n, total)})</title></circle>`;
     start += share;
     return arc;
   }).join('');

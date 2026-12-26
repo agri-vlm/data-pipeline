@@ -75,10 +75,11 @@ ACTIONS.eda_set = (el) => {
 ACTIONS.eda_clear = () => { Object.assign(edaState(), EDA_FILTERS, { find: '' }); };
 ACTIONS.eda_find = (el) => { const st = edaState(); st.find = st.find === el.dataset.id ? '' : el.dataset.id; };
 
-function shareBars(title, parts) {
+// `limit` keeps the largest parts and counts the rest in one line.
+function shareBars(title, parts, limit = Infinity) {
   const total = sum(parts.map((p) => p[1])), shown = parts.filter((p) => p[1]).sort((a, b) => b[1] - a[1]);
-  return `<section class="share"><h3>${title}</h3>${shown.map(([label, n]) => `<div class="share-row" title="${fmt(n)} samples"><span class="ln"><span>${esc(label)}</span><b>${pct(n, total, 0)}</b></span>
-    <span class="meter"><span style="width:${100 * n / total}%"></span></span></div>`).join('')}</section>`;
+  return `<section class="share"><h3>${title}</h3>${shown.slice(0, limit).map(([label, n]) => `<div class="share-row" title="${fmt(n)} samples"><span class="ln"><span>${esc(label)}</span><b>${pct(n, total, 0)}</b></span>
+    <span class="meter"><span style="width:${100 * n / total}%"></span></span></div>`).join('')}${shown.length > limit ? `<p class="hint">${fmt(shown.length - limit)} more, ${pct(sum(shown.slice(limit).map((p) => p[1])), total, 0)} of the samples</p>` : ''}</section>`;
 }
 function edaSelect(key, label, options) {
   return `<label class="field">${label}<select class="input" ${EDA_FILTERS[key] === '' && edaState()[key] ? 'data-on' : ''} data-change="eda_set" data-key="${key}">${options.map(([v, text]) => opt(v, edaState()[key], text)).join('')}</select></label>`;

@@ -15,6 +15,8 @@
 | `d965f4d` feat(console): trace sources and runs by name with ring charts | A click on a source limits the page to it. Refresh reads the sources again. |
 | `5d89724` feat(console): split the run history into id, type and start columns | Each fact has its own column. Labels separate the status of a batch from the verdict of a pair. |
 | `59530bc` style(console): say that the filter values come from the dataset | The form tells people where the crops and question types come from. |
+| `25ec753` feat(console): show the verdicts of each run in the history | A full bar told nothing about a completed run. The bar now shows the verdicts and the pairs that are left. |
+| `8db8d29` style(console): name the right pane statistics | The pane holds charts and class checks of all batches. |
 
 All 396 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
 

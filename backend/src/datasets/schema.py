@@ -23,6 +23,7 @@ class DatasetSummary(BaseModel):
     splits: dict[str, int]
     crops: list[str]
     question_types: list[str]
+    sample_questions: list[str]
     distribution: list[SampleCount]
 
 

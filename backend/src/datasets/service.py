@@ -33,6 +33,8 @@ class DatasetService:
             splits=Counter(pair.split for pair in pairs),
             crops=sorted({pair.labels.crop for pair in eligible}),
             question_types=sorted({pair.question_type for pair in eligible}),
+            # Common questions repeat, so each text appears once.
+            sample_questions=list(dict.fromkeys(pair.question_english for pair in eligible))[:5],
             distribution=[
                 SampleCount(crop=crop, disease=disease, question_type=question_type, split=split, pairs=count)
                 for (crop, disease, question_type, split), count in sorted(samples.items())

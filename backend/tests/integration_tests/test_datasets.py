@@ -51,6 +51,7 @@ def test_confirm_whole_groups(client: TestClient, tmp_path: Path, method: str):
     assert client.get("datasets").json() == [dataset]
     assert dataset["splits"] == {"train": 2, "validation": 1, "held": 1}
     assert dataset["eligible_pairs"] == 3
+    assert dataset["sample_questions"] == ["question"]
     assert [list(count.values()) for count in dataset["distribution"]] == [
         ["corn", "leaf", "other", "validation", 1],
         ["corn", "leaf", "type", "held", 1],

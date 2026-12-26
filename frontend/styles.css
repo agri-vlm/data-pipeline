@@ -109,6 +109,7 @@ button.sq:hover { border-color: var(--faint); }
 .sq-f { min-height: 22px; white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .sq-pic { display: grid; place-items: center; }
 .bar.thin { height: 12px; }
+.sq-f .bar { flex: 1; }
 .big { font-size: 30px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; }
 .reason { line-height: 1.45; }
 .quote { color: var(--muted); }

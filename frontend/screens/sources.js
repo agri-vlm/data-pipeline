@@ -128,14 +128,14 @@ class Pipeline {
 
 const pipeline = new Pipeline();
 
-// One card per imported file. The selected card supplies the filters and the statistics. The last card adds a file.
+// One card per imported file, with some of its questions. The selected card supplies the filters and the statistics. The last card adds a file.
 function renderSourceCards() {
   const cards = pipeline.datasets.map(d => {
     const split = SPLITS.filter(([key]) => d.splits[key]).map(([key, label, colour]) =>
       `<span title="${fmt(d.splits[key])} ${label}" style="flex:${d.splits[key]};background:var(${colour})"></span>`).join('');
     return square(`<i class="ph ph-file"></i> ${esc(sourceName(d.dataset_id))}`,
-      `<span><b class="big">${fmt(d.total_pairs)}</b> samples</span><span class="bar thin" aria-hidden="true">${split}</span>
-      <span class="muted">${esc(d.crops.map(sentence).join(', '))}</span>`, '',
+      d.sample_questions.map(question => `<span class="ln" title="${esc(question)}"><span>${esc(question)}</span></span>`).join(''),
+      `${fmt(d.total_pairs)} samples<span class="bar thin" aria-hidden="true">${split}</span>`,
       `type="button" data-act="sample_source" data-id="${esc(d.dataset_id)}" title="${esc(d.dataset_id)}" aria-pressed="${d.dataset_id === pipeline.options?.dataset_id}"`);
   }).join('');
   return `<div class="sqs">${cards}<label class="sq add"><i class="ph ph-plus"></i>Import Parquet<input class="sr" type="file" accept=".parquet" data-change="sample_upload" ${pipeline.pending ? 'disabled' : ''}></label></div>`;

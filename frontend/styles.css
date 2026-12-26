@@ -526,7 +526,8 @@ summary + * { margin-top: 8px; }
 details.card > summary { cursor: pointer; }
 
 .pipeline-form { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-.pipeline-form .add-form { max-width: none; } .pipeline-form .add-form .row { align-items: end; }
+.pipeline-form .add-form { max-width: none; } .pipeline-form form .row, .pipeline-form form.row { align-items: end; }
+.check { display: flex; align-items: center; gap: 8px; height: 32px; }
 .pipeline-form .field, .pipeline-form input { min-width: 0; max-width: 100%; }
 .pipeline-form .card-b, .pipeline-run { overflow-wrap: anywhere; }
 .pipeline-run pre { white-space: pre-wrap; font-size: 12px; }

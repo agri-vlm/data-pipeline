@@ -45,11 +45,13 @@ class DatasetStore:
     def _read_pairs(self, source: Path) -> list[CuratedPair]:
         try:
             identifiers = list_pair_ids(source, self.columns)
-            if not identifiers or len(set(identifiers)) != len(identifiers):
-                raise ValueError("Empty dataset or duplicate IDs")
+            if not identifiers:
+                raise ValueError("The file has no pairs")
+            if len(set(identifiers)) != len(identifiers):
+                raise ValueError("The file has duplicate pair IDs")
             return load_pairs(source, identifiers, self.columns)
-        except (duckdb.Error, ValueError) as error:
-            raise ValueError("Invalid Parquet file, curated columns or pair data") from error
+        except duckdb.Error as error:
+            raise ValueError("The file is not a readable Parquet file") from error
 
     @staticmethod
     def _validate_pairs(pairs: list[CuratedPair]) -> None:
@@ -85,6 +87,11 @@ class DatasetStore:
 
     def load_dataset(self, dataset_id: str) -> list[CuratedPair]:
         return self._read_pairs(self._resolve_file(dataset_id, ".parquet"))
+
+    def load_page(self, dataset_id: str, offset: int, limit: int) -> list[CuratedPair]:
+        """Read only the pairs of one page, because a source can have many pairs."""
+        source = self._resolve_file(dataset_id, ".parquet")
+        return load_pairs(source, list_pair_ids(source, self.columns)[offset : offset + limit], self.columns)
 
     def _resolve_file(self, identifier: str, suffix: str) -> Path:
         if not re.fullmatch("[0-9a-f]{64}", identifier):

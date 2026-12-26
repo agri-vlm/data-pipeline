@@ -51,6 +51,12 @@ class PreviewPair(BaseModel):
     split: str
 
 
+class DatasetPair(PreviewPair):
+    question_type: str
+    crop: str
+    disease: str
+
+
 class SelectionSummary(BaseModel):
     selection_id: str
     dataset_id: str

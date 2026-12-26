@@ -13,6 +13,8 @@
 | `f8e0abb` style(console): align the figures and always show every status | Fewer figures compete for attention, and a failed run always shows in the same place. |
 | `b90fd2e` feat(api): name sources and record the start of each run | People can trace a file name and a start time, but not a hash. |
 | `d965f4d` feat(console): trace sources and runs by name with ring charts | A click on a source limits the page to it. Refresh reads the sources again. |
+| `5d89724` feat(console): split the run history into id, type and start columns | Each fact has its own column. Labels separate the status of a batch from the verdict of a pair. |
+| `59530bc` style(console): say that the filter values come from the dataset | The form tells people where the crops and question types come from. |
 
 All 396 backend tests, the Chromium test and Ruff passed. Screenshots at four widths showed no overflow.
 

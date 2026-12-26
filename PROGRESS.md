@@ -7,6 +7,7 @@
 | `663dbd7` feat(datasets): read pairs by page and explain a refused import | The API reads only one page of a large source. A refused import names the missing columns, or the wrong field and its pair. |
 | `f481f4a` feat(console): open the pairs of a source in a window | A click on a source card shows the number, ID, text and labels of its pairs. The number in a ring chart gets smaller when it is long. |
 | `b62ddf2` docs(console): describe the source window and the pairs route | The guide explains the window and the new route. |
+| `750b25a` feat(console): show the first pairs on each source card | A card shows full questions with their number, crop and disease, in the same style as the window. |
 
 ### 2026-12-26 21:28 UTC+07:00 — Model status, tokens and cost in the console
 

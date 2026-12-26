@@ -1,0 +1,216 @@
+"""Exercise chunk boundaries, policy checks and restart through HTTP."""
+
+import json
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from threading import Event, Timer
+
+import duckdb
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
+
+from src.app_config import PipelineConfig
+from src.datasets.schema import SelectionRequest
+from src.datasets.service import DatasetService
+from src.runs.policy import ActivePolicy, hash_json
+from src.runs.router import router
+from src.runs.service import RunService
+
+URL = "/api/v1/runs"
+
+
+@pytest.fixture
+def pipeline(tmp_path):
+    source = tmp_path / "input.parquet"
+    with duckdb.connect() as connection:
+        connection.sql("""
+            SELECT id AS qa_id, 'image' AS image_id, 'leaf' AS split_group_id, 'val' AS split,
+                   'diagnosis' AS question_category, 'What ' || id AS question, 'Red leaf spot' AS answer,
+                   'tea' AS crop, 'red leaf spot' AS disease, 'disease' AS category, 'UNKNOWN' AS severity
+            FROM (VALUES ('a'), ('b'), ('c')) pairs(id)
+        """).write_parquet(str(source))
+    glossary = tmp_path / "terms.csv"
+    glossary.write_text("source,target\ntea,chè\nred leaf spot,đốm lá đỏ\n")
+    config = PipelineConfig.model_validate(
+        {
+            "app": {"data_dir": tmp_path},
+            "translation": {"source": tmp_path / "unused", "policy_version": "v1", "prompt": "Translate."},
+            "validation": {"judge_roles": ["judge"], "policy_version": "v1", "judge_prompt": "Judge."},
+            "translation_rules": {"english_words": ["leaf"]},
+            "glossary": {"path": glossary, "version": "v1"},
+        }
+    )
+    datasets = DatasetService(tmp_path / "datasets", config.translation.columns)
+    dataset = datasets.import_dataset(source.read_bytes())
+    selection = datasets.select_pairs(
+        SelectionRequest(dataset_id=dataset.dataset_id, sample_size=3, seed=1, method="all"), save=True
+    )
+    body = dict(
+        run_id="pilot", selection_id=selection.selection_id, mode="dry_run", processing_size=1, auto_repair=False
+    )
+    calls = []
+    entered, release = Event(), Event()
+
+    def translate(messages, info):
+        calls.append(json.loads(messages[0].parts[-1].content)["question_english"])
+        if (tmp_path / "pause").exists():
+            entered.set()
+            assert release.wait(5)
+        if len(calls) == 2 and (tmp_path / "fail").exists():
+            raise RuntimeError("Interrupted")
+        output = {"question_vietnamese": "Bệnh gì?", "answer_vietnamese": "Đốm lá đỏ"}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
+
+    def judge(messages, info):
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"vote": "pass", "reason": "Correct"})])
+
+    models = {"translation": FunctionModel(translate), "judge": FunctionModel(judge)}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        policy = None
+        if app.state.policy:
+            policy = ActivePolicy(
+                app.state.policy, hash_json([config.glossary.version, sorted(config.glossary.load().items())])
+            )
+        app.state.run_service = RunService(config, models, datasets, policy)
+        try:
+            yield
+        finally:
+            await app.state.run_service.close()
+
+    app = FastAPI(lifespan=lifespan)
+    app.state.policy = None
+    app.include_router(router, prefix="/api/v1")
+    return app, body, calls, entered, release
+
+
+def wait_for_run(client):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        summary = client.get(URL + "/pilot").json()
+        if summary["status"] != "running":
+            return summary
+        time.sleep(0.01)
+    pytest.fail("Run did not finish")
+
+
+@pytest.mark.parametrize("size", [1, 3])
+def test_resume_after_restart(pipeline, tmp_path, size):
+    app, body, calls, _, _ = pipeline
+    (tmp_path / "fail").touch()
+    with TestClient(app) as client:
+        assert client.post(URL, json=dict(body, processing_size=size)).json()["status"] == "running"
+        failed = wait_for_run(client)
+        assert failed["status"] == "failed"
+        assert failed["processing_size"] == size
+        assert len(failed["dataset_id"]) == 64
+        assert failed["validated"] == (1 if size == 1 else 0)
+    with TestClient(app) as client:
+        assert client.post(URL + "/pilot/resume").status_code == 200
+        result = wait_for_run(client)
+        assert result["status"] == "completed", result
+        assert result["counts_by_status"] == {"pass": 3}
+        assert result["translated"] == result["validated"] == 3
+        assert client.get(URL).json() == [result]
+        assert [pair["pair_id"] for pair in client.get(URL + "/pilot/pairs").json()] == ["a", "b", "c"]
+        assert calls == ["What a", "What b", "What b", "What c"]
+        assert not (tmp_path / "runs").exists()
+
+
+def test_list_newest_run_first(pipeline):
+    app, body, *_ = pipeline
+    with TestClient(app) as client:
+        first = client.post(URL, json=body).json()
+        wait_for_run(client)
+        client.post(URL, json=dict(body, run_id="a-later-run"))
+        assert [run["run_id"] for run in client.get(URL).json()] == ["a-later-run", "pilot"]
+        checkpoints = app.state.run_service.checkpoints
+        # A checkpoint from an older version has no start time.
+        older = checkpoints.load("pilot")
+        older.summary.started_at = None
+        checkpoints.save(older)
+        restored = datetime.fromisoformat(client.get(URL + "/pilot").json()["started_at"])
+        assert abs(restored - datetime.fromisoformat(first["started_at"])) < timedelta(seconds=5)
+
+
+def test_policy_and_ids(pipeline):
+    app, body, calls, _, _ = pipeline
+    body["mode"] = "production"
+    with TestClient(app) as client:
+        assert client.post(URL, json=body).status_code == 409
+        assert client.post(URL, json=dict(body, run_id="../bad")).status_code == 422
+        assert client.post(URL, json=dict(body, processing_size=0)).status_code == 422
+        assert client.get(URL + "/missing").status_code == 404
+        assert client.get(URL).json() == calls == []
+    app.state.policy = "v1"
+    with TestClient(app) as client:
+        assert client.post(URL, json=body).json()["policy_version"] == "v1"
+        assert wait_for_run(client)["status"] == "completed"
+
+
+def test_cancel_at_chunk_boundary(pipeline, tmp_path):
+    app, body, calls, entered, release = pipeline
+    (tmp_path / "pause").touch()
+    with TestClient(app) as client:
+        assert client.post(URL, json=body).status_code == 200
+        assert entered.wait(5)
+        assert client.post(URL, json=body).status_code == 409
+        assert client.post(URL + "/pilot/resume").status_code == 409
+        Timer(0.1, release.set).start()
+        cancelled = client.post(URL + "/pilot/cancel").json()
+        assert cancelled["status"] == "cancelled"
+        assert cancelled["validated"] == 1
+        assert client.post(URL + "/pilot/resume").status_code == 200
+        assert wait_for_run(client)["status"] == "completed"
+        assert calls == ["What a", "What b", "What c"]
+
+
+def test_cancel_after_worker_crash(pipeline):
+    app, body, _, _, _ = pipeline
+    with TestClient(app) as client:
+        client.post(URL, json=body)
+        wait_for_run(client)
+        checkpoints = app.state.run_service.checkpoints
+        checkpoint = checkpoints.load("pilot")
+        checkpoint.summary.status = "running"
+        checkpoints.save(checkpoint)
+        cancelled = client.post(URL + "/pilot/cancel")
+        assert cancelled.status_code == 200
+        assert cancelled.json() == client.get(URL + "/pilot").json()
+        assert cancelled.json()["status"] == "failed"
+
+
+def test_reject_glossary_change_after_activation(pipeline, tmp_path):
+    app, body, calls, _, _ = pipeline
+    app.state.policy = "v1"
+    with TestClient(app) as client:
+        (tmp_path / "terms.csv").write_text("source,target\ntea,trà\n")
+        assert client.post(URL, json=dict(body, mode="production")).status_code == 200
+        result = wait_for_run(client)
+        assert result["status"] == "failed"
+        assert "glossary" in result["error"]
+        assert not calls
+
+
+@pytest.mark.parametrize("suffix", ["json", "parquet"])
+def test_reject_changed_inputs_on_resume(pipeline, tmp_path, suffix):
+    app, body, calls, _, _ = pipeline
+    (tmp_path / "fail").touch()
+    with TestClient(app) as client:
+        assert client.post(URL, json=body).status_code == 200
+        assert wait_for_run(client)["status"] == "failed"
+        source = next((tmp_path / "datasets").glob(f"*.{suffix}"))
+        source.write_bytes(source.read_bytes() + b" ")
+        assert client.post(URL + "/pilot/resume").status_code == 409
+        assert len(calls) == 2
+
+
+def test_reject_form_resume(pipeline):
+    app, *_ = pipeline
+    with TestClient(app) as client:
+        assert client.post(URL + "/pilot/resume", headers={"Origin": "https://example.org"}).status_code == 415

@@ -2,7 +2,7 @@
 
 Builds an English–Vietnamese visual question answering (VQA) dataset for plant diseases.
 
-Phase 1 builds the curated English VQA pairs (Bronze → Silver → Curated English); Phase 2 translates them into Vietnamese, validates every pair, gates each batch, and releases the Vietnamese dataset (Gold). The repository currently holds the FastAPI scaffold and architecture docs for the local-first pipeline; see the [pipeline overview](docs/architecture/pipeline-overview.md).
+Phase 1 builds the curated English VQA pairs (Bronze → Silver → Curated English); Phase 2 translates them into Vietnamese, validates every pair, gates each batch, and releases the Vietnamese dataset (Gold). The [pipeline overview](docs/architecture/pipeline-overview.md) tracks the implementation of each stage.
 
 ## High-level design
 
@@ -21,7 +21,7 @@ The diagram shows the target design. Phase 1 uses [one source](docs/architecture
 | `backend/data/` | Local datasets and pipeline outputs |
 | `backend/tests/` | Automated tests |
 | `backend/notebooks/` | Data exploration |
-| `frontend/` | Review console; its lists stay empty until the API has endpoints |
+| `frontend/` | [Review console](docs/development/local-development.md#frontend) for Parquet sampling, calibration, translation and validation |
 | `docs/` | Project documentation |
 
 ## Development

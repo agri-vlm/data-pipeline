@@ -149,10 +149,10 @@ function schemaStep(d) {
   const mapped = RECORD_FIELDS.map((f) => {
     const raw = m.cell(row, f.key), value = result[f.key] ? result[f.key]() : raw;
     return `<tr><td>${f.key}${f.required ? ' <span class="req">*</span>' : ''}</td><td><select class="input" data-change="as_field" data-key="${f.key}" aria-label="Column for ${f.key}">${opt('', d.fields[f.key], 'No column')}${columnsOf(d).map((c) => opt(c, d.fields[f.key])).join('')}</select></td>
-      <td>${esc(raw) || '<span class="muted">–</span>'}</td><td>${value ? `<b>${esc(value)}</b>` : '<span class="muted">–</span>'}</td></tr>`;
+      <td>${esc(raw) || '<span class="muted">None</span>'}</td><td>${value ? `<b>${esc(value)}</b>` : '<span class="muted">None</span>'}</td></tr>`;
   }).join('');
   const set = [['license', d.license], ['group_method', d.fields.group_key ? 'metadata' : 'none'], ['content_hash', row.hash]]
-    .map(([k, v]) => `<tr><td>${k}</td><td class="muted">Set by the pipeline</td><td><span class="muted">–</span></td><td><b>${esc(v)}</b></td></tr>`).join('');
+    .map(([k, v]) => `<tr><td>${k}</td><td class="muted">Set by the pipeline</td><td><span class="muted">None</span></td><td><b>${esc(v)}</b></td></tr>`).join('');
   const valueTable = (title, kind, values, options) => card(title, table(['In the file', ['Images', 'num'], 'In the schema', 'State'], values.map((v) => `<tr><td>${esc(v.raw)}</td><td class="num"><b>${fmt(v.n)}</b></td>
     <td><select class="input" data-change="as_value" data-kind="${kind}" data-key="${esc(v.raw)}" aria-label="Schema value for ${esc(v.raw)}">${opt('', v.value, 'Select a value')}${options.map((o) => opt(o, v.value)).join('')}</select></td>
     <td>${status(!v.value ? 'NEEDS REVIEW' : v.value.endsWith('unknown') ? 'UNKNOWN' : 'OK')}</td></tr>`).join(''), { cls: 'fixed map', empty: 'No column selected' }), `<b>${values.filter((v) => v.value).length} / ${values.length}</b>`, false);
@@ -163,7 +163,7 @@ function schemaStep(d) {
 function ingestStep(d) {
   const m = mapFile(d), held = d.license === 'Not clear', known = m.unique.length - m.unknown;
   const state = d.queued ? 'QUEUED' : !m.ready ? 'NEEDS REVIEW' : held ? 'HELD' : 'READY';
-  const now = new Map(classStats('').map((c) => [`${c.crop}.${c.disease}`, c.n]));
+  const now = new Map(classStats(sourceSamples(), []).map((c) => [`${c.crop}.${c.disease}`, c.n]));
   const added = countBy(m.unique.filter((r) => m.classOf(r)), m.classOf).map(([key, n]) => ({ crop: key.split('.')[0], disease: key.split('.')[1], n, before: now.get(key) || 0 })), max = Math.max(...added.map((a) => a.before + a.n));
   const parts = held ? [['held', m.unique.length, '--s-pending']] : [['with a known class', known, '--s-pass'], ['with an unknown class', m.unknown, '--s-pending']];
   const all = m.classes.length + m.captures.length, required = RECORD_FIELDS.filter((f) => f.required).length;

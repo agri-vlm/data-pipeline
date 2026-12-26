@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from src.calibration.grading_sheet import BlindSheet, Grade
+from src.inference.model_factory import RoleModelConfig
 from src.validation.schema import ValidationSettings
 
 JUDGE_ROLES = ("judge_a", "judge_b", "judge_c")
@@ -141,6 +143,13 @@ class CalibrationSettings(BaseModel):
         candidates = (combination.translator, *combination.judges)
         return len({candidate.model for candidate in candidates}) != len(candidates)
 
+    def build_roles(self) -> dict[str, RoleModelConfig]:
+        """Use candidate names as roles, separate from the production roles."""
+        return {
+            candidate.name: RoleModelConfig(model=candidate.model, settings=candidate.settings)
+            for candidate in self.list_candidates()
+        }
+
     def list_candidates(self) -> list[CandidateModel]:
         """Every candidate of every section, once for each name."""
         return list({candidate.name: candidate for candidate in self._collect_candidates()}.values())
@@ -154,3 +163,24 @@ class CalibrationSettings(BaseModel):
             self.refinement_models.translator,
             *self.refinement_models.judges,
         ]
+
+
+CalibrationStep = Literal["refine", "grid", "final"]
+
+
+class GradeSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    revision: str
+    grades: list[Grade] = Field(min_length=1)
+
+
+class CalibrationRun(BaseModel):
+    run_id: str
+    selection_id: str | None = None
+    step: CalibrationStep
+    status: Literal["new", "ready", "waiting_for_grades", "failed", "locked"]
+    sheet: BlindSheet | None = None
+    report: str | None = None
+    candidate: str | None = None
+    policy_version: str | None = None

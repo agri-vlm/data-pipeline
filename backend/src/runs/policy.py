@@ -2,10 +2,17 @@
 
 import hashlib
 import json
+from dataclasses import dataclass
 
 from pydantic_ai.models import Model
 
 from src.validation.rules import TranslationRuleSettings
+
+
+@dataclass(frozen=True)
+class ActivePolicy:
+    version: str
+    glossary_sha256: str
 
 
 def hash_json(value: object) -> str:

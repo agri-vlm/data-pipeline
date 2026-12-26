@@ -130,10 +130,92 @@ Rerunning the same revision returns the stored manifest. Changed inputs need a n
 
 ## Frontend
 
-`frontend/` is the review console in plain HTML, CSS and JavaScript, with no build step. It holds no sample data: the lists stay empty, and buttons that need a missing endpoint are disabled. The only call it makes is `GET /health` on `http://127.0.0.1:8000`, to show whether the API answers; the other endpoints it shows are proposals. The command below serves it at `http://localhost:5173` with Python, so there is nothing to install. From the repository root:
+The review console uses plain HTML, CSS and JavaScript. Start it from the repository root.
 
 ```bash
 npm --prefix frontend run dev
+```
+
+The console calls the local API on port 8000. The API allows requests from `http://127.0.0.1:5173` and `http://localhost:5173`.
+Keep both services on the local machine. The API has no login. Trial runs, calibration and production can all incur model charges.
+
+To run calibration from the console, complete steps 1 to 3 of [Run calibration](#run-calibration).
+Start the API from `backend/` with the same configuration you would use for the CLI.
+
+```bash
+PIPELINE_CONFIG_PATH=configs/pilot.yaml uv run uvicorn src.main:app
+```
+
+### Import and select a sample
+
+1. Open [Sources](http://127.0.0.1:5173/#/sources). Select the **Import Parquet** card and choose one joined Curated English file. The import starts immediately. The file needs the columns in `translation.columns`.
+2. Select the card of a source. Each card shows some questions, the number of samples and the splits.
+3. Filter by split, crop or question type. An empty filter includes all values.
+4. Choose the random, stratified or all method. Stratified sampling rotates between split and crop combinations.
+5. Set the sample size and seed. The same seed gives the same sample. Select **Shuffle** to preview a sample with a new seed. The all method has no sample size.
+6. Select **Preview sample** and check the actual count before **Confirm selection**. The preview shows up to ten rows.
+
+The **Statistics** pane follows the filters. It shows the splits, crops, diseases and question types of the matching samples. The API never selects `held` rows, so the pane excludes them.
+
+The API keeps the matching pairs of each group together. The last group can exceed the sample size.
+A sample size above the eligible count selects all eligible pairs.
+
+The console names a source after its file, without the `.parquet` extension. To rename a source, import the same content from a file with the new name.
+The API stores the snapshot, name, criteria, column mapping and ordered pair IDs under `<app.data_dir>/datasets/`.
+
+### Run translation and validation
+
+1. Configure `models.translation`, the roles in `validation.judge_roles`, and the glossary. Restart the API.
+2. Choose **Trial run** to try translation and validation before calibration. Use **New batch** for production after activation.
+3. Import and confirm a sample in **Sources**, or confirm one on the page of the run mode.
+4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. Use at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
+5. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
+6. Start the run. The run page shows the progress, the verdict of each pair and the vote of each judge.
+7. Open **Dashboard** to compare batches, validated samples and verdicts across sources.
+
+The run history shows the name, type, start time, status, source and result of each run. The newest run is first.
+An automatic ID shows as a number. Point to the title of the run page to see the full ID. **Run 1** is the oldest run. Named runs also take a number in this count, but show their name.
+Pair numbers on the run page follow the order of the verdicts. Point to a pair number to see its full ID.
+
+**Cancel** waits for the current chunk. Use **Resume** after a cancellation or failure. If the API process crashes during a run, the run shows as failed.
+A resume checks the original selection and source. The API refuses a resume after the active policy changes. Keep one API worker and the same data directory.
+Trial runs and production store separate results under `<app.data_dir>/api-runs/`.
+
+| Route under `/api/v1` | Purpose |
+|---|---|
+| `GET /pipeline/config` | Check the API version, active policy and available workflows. |
+| `POST /datasets/import?name=` | Upload Parquet bytes as `application/octet-stream`. The optional `name` has 1 to 120 characters. A new import of the same content with a `name` renames the source. |
+| `GET /datasets` | List the sources with their names and sample counts. |
+| `POST /selections/preview`, `POST /selections` | Preview or confirm the same selection request. |
+| `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. |
+| `GET /runs/{run_id}`, `GET /runs/{run_id}/pairs` | Read progress or verdicts. |
+| `POST /runs/{run_id}/cancel`, `POST /runs/{run_id}/resume` | Send `{}` as JSON to stop or resume. |
+
+[Calibration](../architecture/calibration.md#commands) lists the calibration routes.
+
+### Calibrate from the console
+
+Choose **Open Calibration** on a confirmed sample. Opening Calibration directly uses the configured source for a new run.
+
+1. Open [Calibration](http://127.0.0.1:5173/#/calibration). Enter a new or existing run ID and select **Open run**. A calibration run ID has at most 64 characters.
+2. Select **Run Refine**. Each step can take several minutes.
+3. Grade each translation. Select **Yes** if it contains an error, or **No** if it does not. The tab keeps your draft until you submit the sheet.
+4. Select **Save grades**, then run the same step again. This completes the step using the saved model responses.
+5. Repeat for **Grid** and **Final**. Open **Calibration report** to inspect the results.
+
+If the prompts need changes, edit the configuration before Grid starts. Restart the API and reopen the run.
+After an interruption, reopen the same run ID. Use the console for runs with an imported sample.
+A successful Final writes `locked.yaml`. To activate it, restart the API with `PIPELINE_CONFIG_PATH` set to that file.
+
+### Test the console offline
+
+Run these commands from `backend/` with local ports 5173 and 8000 free.
+The test serves the frontend and FastAPI, uses temporary data and replaces model calls with local test doubles.
+Set `CHROMIUM_EXECUTABLE` to use an existing browser and skip the install command.
+
+```bash
+uv run --with playwright playwright install chromium
+uv run --with playwright python -m pytest -q tests/integration_tests/test_console_e2e.py
 ```
 
 ## Hooks

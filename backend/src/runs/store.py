@@ -10,7 +10,7 @@ from typing import Literal, TextIO
 
 from pydantic import ValidationError
 
-from src.runs.policy import hash_json
+from src.runs.policy import ActivePolicy, hash_json
 from src.translation.glossary import GlossarySettings
 from src.translation.schema import TranslatedPair
 from src.validation.schema import PairVerdict
@@ -25,9 +25,10 @@ class RunConflict(Exception):
 class RunStore:
     """Manage the files that translation and validation share."""
 
-    def __init__(self, root: Path, glossary: GlossarySettings) -> None:
+    def __init__(self, root: Path, glossary: GlossarySettings, policy: ActivePolicy | None = None) -> None:
         self._root = root
         self.glossary = glossary
+        self._policy = policy
 
     @contextmanager
     def open_artifact(self, run_id: str, stage: Stage) -> Iterator[TextIO]:
@@ -47,6 +48,10 @@ class RunStore:
         self, run_id: str, stage: Stage, policy: dict[str, object], glossary: Mapping[str, str], *, has_rows: bool
     ) -> None:
         """Write the policy once and reject changes before appending any rows."""
+        if self._policy and self._policy.glossary_sha256 != hash_json(
+            [self.glossary.version, sorted(glossary.items())]
+        ):
+            raise RunConflict("The glossary changed after calibration. Restore the verified glossary.")
         policy = {
             **policy,
             "glossary_version": self.glossary.version,

@@ -19,8 +19,19 @@ function table(heads, rows, { cls = '', id = '', empty = 'No items match this fi
 }
 // A bar with its figures below it. `parts` is a list of [label, count, colour].
 function ratio(parts) {
-  return `<span class="res"><span class="bar thin" aria-hidden="true">${parts.map(([, n, colour]) => (n ? `<span style="flex:${n};background:var(${colour})"></span>` : '')).join('')}</span>
-    <span class="figs">${parts.map(([label, n, colour]) => `<span><i class="sw" style="background:var(${colour})"></i><b>${fmt(n)}</b> ${label}</span>`).join('')}</span></span>`;
+  return `<span class="res"><span class="bar thin" aria-hidden="true">${parts.map(([label, n, colour]) => (n ? `<span title="${fmt(n)} ${esc(label)}" style="flex:${n};background:var(${colour})"></span>` : '')).join('')}</span>
+    <span class="figs">${parts.map(([label, n, colour]) => `<span><i class="sw" style="background:var(${colour})"></i><b>${fmt(n)}</b> ${esc(label)}</span>`).join('')}</span></span>`;
+}
+// A ring for the parts of one whole, with the total in the middle. `parts` is a list of [label, count, colour].
+function donut(parts, unit) {
+  const total = sum(parts.map((p) => p[1])), shown = parts.filter((p) => p[1]), gap = shown.length > 1 ? 1.5 : 0;
+  let start = 0;
+  const arcs = shown.map(([label, n, colour]) => {
+    const share = 100 * n / total, arc = `<circle cx="21" cy="21" r="16" pathLength="100" ${gap ? `stroke-dasharray="${Math.max(share - gap, .5)} 100" stroke-dashoffset="${-start}"` : ''} style="stroke:var(${colour})"><title>${esc(label)}: ${fmt(n)} (${pct(n, total)})</title></circle>`;
+    start += share;
+    return arc;
+  }).join('');
+  return `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="${esc(shown.map(([label, n]) => `${label} ${pct(n, total, 0)}`).join(', '))}">${arcs}</svg><span><b>${fmt(total)}</b>${unit}</span></div>`;
 }
 function progress(done, total, unit, colour) {
   return `<span class="res"><span class="bar thin" aria-hidden="true">${done ? `<span style="flex:${done};background:var(${colour})"></span>` : ''}${total > done ? `<span style="flex:${total - done};background:var(--line)"></span>` : ''}</span>
@@ -76,7 +87,7 @@ function openQueueItem(it) {
 // Moves a pending pair of the batch to accepted or rejected, or back again.
 function moveOutcome(id, verdict, by) {
   if (!QA[id]) return;
-  const [crop, disease] = QA[id].label.split(' · '), { batch } = CLASSES.find((c) => c.crop === crop && c.disease === disease);
+  const [crop, disease] = QA[id].label.split(', '), { batch } = CLASSES.find((c) => c.crop === crop && c.disease === disease);
   batch[2] -= by;
   batch[verdict === 'REJECTED' ? 3 : 1] += by;
 }

@@ -10,36 +10,35 @@ const S = {};         // per-screen UI state, kept across navigation
 
 // A count may be a function so the sidebar follows the data as it changes.
 const NAV = [
-  { items: [['dashboard', 'Dashboard', 'ph-squares-four', () => (RUNS.some((r) => r.state === 'RUNNING') ? 'run' : '')], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
-  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => SOURCES.length + addState().queued.length], ['dryrun', 'Dry run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
+  { items: [['dashboard', 'Dashboard', 'ph-squares-four'], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
+  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => QUEUE.length], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()]] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
 const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources', newbatch: 'report' };
 
 const STATE_TAG = {
-  PASS: 'ok', SUCCESS: 'ok', UP: 'ok', ACCEPTED: 'info', 'ACCEPTED · EDITED': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
+  COMPLETED: 'ok', PASS: 'ok', SUCCESS: 'ok', UP: 'ok', ACCEPTED: 'info', 'ACCEPTED WITH EDITS': 'info', RUNNING: 'info', 'IN PROGRESS': 'info', NEW: 'info',
   PENDING: 'warn', DEGRADED: 'warn', HELD: 'warn', 'NEEDS REVIEW': 'warn', ESCALATE: 'warn', CONFLICT: 'warn', UNKNOWN: 'warn',
   REJECTED: 'bad', FAILED: 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
   QUEUED: 'mute', CANCELLED: 'mute', 'NOT RUN': 'mute', LOCKED: 'mute', UNSURE: 'mute', TRAIN: 'mute', VAL: 'mute', TEST: 'info', INGESTED: 'ok',
   'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', READY: 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
 };
-const STATE_ICON = { ok: 'ph-check-circle', info: 'ph-info', warn: 'ph-warning', bad: 'ph-x-circle', gold: 'ph-wrench', mute: 'ph-circle' };
 const KIND_ICON = { link_pair: 'ph-link', quarantine: 'ph-lock-simple', qa_validation: 'ph-translate', label_conflict: 'ph-tag', leakage_audit: 'ph-eye-slash', relabel: 'ph-pencil-simple-line', unknown: 'ph-question', human_flag: 'ph-flag' };
 
 // ---------- helpers used by every screen ----------
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function tag(state, icon = true) {
+function tag(state) {
   const intent = STATE_TAG[state] || 'mute';
-  return `<span class="tag t-${intent}">${icon ? `<i class="ph-fill ${STATE_ICON[intent]}"></i>` : ''}${esc(state)}</span>`;
+  return `<span class="tag t-${intent}">${esc(state)}</span>`;
 }
-// A state in a table or a header: a large word, with colour on the icon.
+// A state in a table or a header. The stylesheet sets the word in capitals inside a coloured border.
 function status(state) {
   const intent = STATE_TAG[state] || 'mute', word = state === 'OK' ? 'OK' : state === 'EMPTY Q/A' ? 'Empty Q/A' : state.charAt(0) + state.slice(1).toLowerCase();
-  return `<span class="state t-${intent}">${state === 'RUNNING' ? stIcon('run') : `<i class="ph-fill ${STATE_ICON[intent]}"></i>`}${esc(word)}</span>`;
+  return `<span class="state t-${intent}" ${state === 'RUNNING' ? 'data-live' : ''}>${esc(word)}</span>`;
 }
 const kindName = (k) => (REVIEW_LABEL[k] ? REVIEW_LABEL[k].replace(/s$/, '') : k.replaceAll('_', ' '));
 function kind(k) { return `<span class="kind"><i class="ph ${KIND_ICON[k] || 'ph-dot'}"></i>${esc(kindName(k))}</span>`; }
@@ -134,7 +133,7 @@ function render() {
   };
   if (first) draw(); else redraw(page, draw);
   if (!first) paneScrolls().forEach(([label, el]) => { el.scrollTop = scrolled.get(label) || 0; });
-  if (first) { document.title = screen.title + ' · review console'; }
+  if (first) { document.title = screen.title + ' - Review console'; }
 }
 
 // ---------- events ----------
@@ -195,7 +194,7 @@ document.getElementById('find').addEventListener('keydown', (e) => {
   const q = e.target.value.trim().toLowerCase();
   const hitQ = QUEUE.find((x) => x.id.toLowerCase().includes(q));
   const hitR = RELABEL.find((x) => x.id === q);
-  if (q.startsWith('run')) { if (RUNS.some((r) => r.id === q)) runsState().sel = q; go('dashboard'); }
+  if (q.startsWith('run')) go('dashboard?run=' + encodeURIComponent(q));
   else if (q.startsWith('grp')) { SCREENS.group.close(); if (groupById(q)) S.group = q; go('group'); }
   else if (hitR) { relabelState().sel = hitR.id; go('relabel'); }
   else if (hitQ) go(hitQ.kind);

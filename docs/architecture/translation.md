@@ -36,16 +36,18 @@ There are two types of batch. They have different purposes:
 4. If the pilot batch passes, translate all the other pairs.
 5. If the pilot batch shows that a prompt or a model must change, do the [calibration](calibration.md) again. Then translate the pilot batch again with the new `policy_version`.
 
+The code does not divide pairs into gate batches yet. An [API run](pipeline-overview.md#api-runs) uses its `selection_id` as the `batch_id` of all its pairs. Its chunks are the small batches, in the sequence of the selection.
+
 There are few gate batches because each one needs its own blind audit sample. The necessary sample size changes only a little with the size of the batch, so many batches need much more work from people.
 
 ## Full artifact
 
-The artifact is in the run folder, `data/runs/<run_id>/`. One run uses one `policy_version`.
+The artifact is `translations.jsonl` in the [run folder](pipeline-overview.md#run-folders). One run uses one `policy_version`.
 
-1. Save each small batch immediately after its translation. Do not wait for the end of the run.
-2. If a run stops, start the same `run_id` again. The run ignores each `pair_id` and `attempt` that the artifact contains.
+1. Save each pair immediately after its translation. Do not wait for the end of the small batch.
+2. If a run stops, continue with the same `run_id`. The run ignores each `pair_id` and `attempt` that the artifact contains.
 3. Do not overwrite a translation. A repaired pair is a new row with `attempt` `2`.
-4. Validation of a gate batch starts when the artifact contains all pairs of that batch. If validation stops, it reads the artifact again and does not translate again.
+4. Validation of a small batch starts when the artifact contains all pairs of that small batch. If validation stops, it reads the artifact again and does not translate again.
 
 ## Glossary
 
@@ -99,13 +101,13 @@ Attempt 2 also records `repair_feedback` so an identical retry can reuse the rep
 
 Set `models.translation`, `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes. The provider receives the English QA. Each field gets only its matched glossary entries. Unmentioned labels stay local. Repair adds the previous Vietnamese text and feedback.
 
-Send a JSON request to `POST /api/v1/translation`. The caller selects the batch and its members. Use actual QA IDs from the configured file.
+An [API run](pipeline-overview.md#api-runs) translates a confirmed selection from its dataset snapshot. To translate pairs of the configured source without validation, send a JSON request to `POST /api/v1/translation`. The caller selects the batch and its members. Use actual QA IDs from the configured file.
 
 ```json
 {"run_id":"run1","batch_id":"pilot","pair_ids":["P01","P02"]}
 ```
 
-The response follows request order. The service maps `val` to `validation`, preserves category and severity strings, and translates from English even if a draft Vietnamese column exists. It pins the model, settings digest, prompt, source path, policy version and glossary digest in `data/runs/<run_id>/translation-policy.json`. Keep the source file immutable during the run. If saved translations exist and the policy file is missing, resume and repair return HTTP 409 without calling the model or changing the saved rows. Start a new run with a new ID.
+The response follows request order. The service maps `val` to `validation`, preserves category and severity strings, and translates from English even if a draft Vietnamese column exists. It pins the model, settings digest, prompt, source path, policy version and glossary digest in `translation-policy.json` in the [run folder](pipeline-overview.md#run-folders). Keep the source file immutable during the run. If saved translations exist and the policy file is missing, resume and repair return HTTP 409 without calling the model or changing the saved rows. Start a new run with a new ID.
 
 Each completed call appends a row to `translations.jsonl` in that folder. Retry the same selection after a model failure. The service skips saved attempts. A group must stay in one split and batch across requests. Only one writer can use a run at a time.
 
@@ -115,7 +117,7 @@ For a repair, submit one previously translated ID in its original batch with fee
 {"run_id":"run1","batch_id":"pilot","pair_ids":["P02"],"repair_feedback":"Correct the disease name."}
 ```
 
-A different second repair returns HTTP 409. Validation, pilot approval and batch scheduling remain separate stages.
+A different second repair returns HTTP 409. This endpoint does not validate the pairs. The code has no pilot approval or batch scheduling.
 
 ## Testing with the OpenAI Batch API
 

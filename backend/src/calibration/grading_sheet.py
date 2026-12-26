@@ -2,13 +2,14 @@
 
 import csv
 import hashlib
+import io
 import json
 import random
 import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from src.translation.schema import TranslatedPair
 
@@ -35,7 +36,7 @@ class Grade(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     item_id: str
-    has_error: bool
+    has_error: StrictBool
     note: str | None
 
 
@@ -121,3 +122,63 @@ def _read_text(cell: str) -> str:
     if cell.startswith("'") and _FORMULA.match(cell):
         cell = cell[1:]
     return cell.replace("\r\n", "\n")
+
+
+class BlindItem(GradingItem):
+    item_id: str
+    has_error: bool | None
+    note: str | None
+
+
+class BlindSheet(BaseModel):
+    path: Path = Field(exclude=True)
+    revision: str
+    items: list[BlindItem]
+
+    @classmethod
+    def read(cls, path: Path) -> "BlindSheet":
+        """Read only the columns that a grader can see."""
+        content = path.read_bytes()
+        rows = csv.DictReader(io.StringIO(content.decode("utf-8-sig"), newline=""))
+        if tuple(rows.fieldnames or ()) != _COLUMNS:
+            raise ValueError("Check the grading sheet columns.")
+        items = []
+        for row in rows:
+            if None in row or None in row.values():
+                raise ValueError("Check the grading sheet row length.")
+            answer = row["has_error"].strip().casefold()
+            if answer and answer not in _GRADES:
+                raise ValueError("Use yes or no in the grading sheet.")
+            item = BlindItem(
+                **{name: _read_text(row[name]) for name in GradingItem.model_fields},
+                item_id=row["item_id"],
+                has_error=_GRADES[answer] if answer else None,
+                note=_read_text(row["note"]) or None,
+            )
+            if build_item_id(item) != item.item_id:
+                raise ValueError("The grading sheet has changed text.")
+            items.append(item)
+        revision = hashlib.sha256(path.name.encode() + content).hexdigest()
+        if not items or len({item.item_id for item in items}) != len(items):
+            raise ValueError("The grading sheet is empty or contains duplicate items.")
+        return cls(path=path, revision=revision, items=items)
+
+    def save(self, grades: list[Grade]) -> None:
+        """Keep the original order and text. Replace the sheet only after every item has a grade."""
+        by_id = {grade.item_id: grade for grade in grades}
+        if len(grades) != len(by_id) or by_id.keys() != {item.item_id for item in self.items}:
+            raise ValueError("Give each translation exactly one grade.")
+        temporary = self.path.with_suffix(".tmp")
+        try:
+            with temporary.open("w", encoding="utf-8-sig", newline="") as file:
+                writer = csv.writer(file)
+                writer.writerow(_COLUMNS)
+                for item in self.items:
+                    grade = by_id[item.item_id]
+                    texts = [_neutralize(getattr(item, name)) for name in GradingItem.model_fields]
+                    writer.writerow(
+                        (item.item_id, *texts, "yes" if grade.has_error else "no", _neutralize(grade.note or ""))
+                    )
+            temporary.replace(self.path)
+        finally:
+            temporary.unlink(missing_ok=True)

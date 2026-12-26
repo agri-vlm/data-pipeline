@@ -103,7 +103,7 @@ function decideQa(verdict) {
   const x = qaItem(); if (!x) return;
   const st = qaState();
   st.edit = false;
-  if (verdict !== 'ACCEPTED · EDITED' || !x.d) { settle(x.it, verdict); return; }
+  if (verdict !== 'ACCEPTED WITH EDITS' || !x.d) { settle(x.it, verdict); return; }
   const before = x.d.aVi;
   x.d.aVi = st.text[x.it.id];
   settle(x.it, verdict, { did: 'edited and accepted', from: before, to: x.d.aVi }, () => { x.d.aVi = before; });
@@ -119,7 +119,7 @@ SCREENS.qa_validation = {
     const x = qaItem();
     if (!x) return head('Translation') + emptyState('No translations to review');
     const { it } = x, st = qaState();
-    const d = x.d || { img: null, label: '—', judge: '—', qEn: '(empty)', aEn: '(empty)', qVi: '', aVi: '', before: null, reasons: [['source', it.why]] };
+    const d = x.d || { img: null, label: 'None', judge: 'None', qEn: '(empty)', aEn: '(empty)', qVi: '', aVi: '', before: null, reasons: [['source', it.why]] };
     const text = st.text[it.id] ?? d.aVi;
     const changed = text !== d.aVi;
     const term = GLOSSARY.find((g) => d.aVi.includes(g.vi) || d.aEn.toLowerCase().includes(g.en.toLowerCase()));
@@ -138,7 +138,7 @@ SCREENS.qa_validation = {
         </div>
       </div>
       <div class="decide"><span class="muted small">${st.edit ? (changed ? 'You have changes to save' : 'Change the Vietnamese answer') : ''}</span><span class="spacer"></span>
-        ${st.edit ? `<button class="btn" data-act="qa_edit">Cancel</button><button class="btn primary" data-act="qa" data-v="ACCEPTED · EDITED" ${changed && text.trim() ? '' : 'disabled'}><i class="ph ph-floppy-disk"></i>Save edit</button>`
+        ${st.edit ? `<button class="btn" data-act="qa_edit">Cancel</button><button class="btn primary" data-act="qa" data-v="ACCEPTED WITH EDITS" ${changed && text.trim() ? '' : 'disabled'}><i class="ph ph-floppy-disk"></i>Save edit</button>`
         : `<button class="btn primary" data-act="qa" data-v="ACCEPTED"><i class="ph ph-check"></i>Accept<span class="kbd">A</span></button>
         <button class="btn" data-act="qa_edit" ${x.d ? '' : 'disabled'}><i class="ph ph-pencil-simple"></i>Edit<span class="kbd">E</span></button>
         <button class="btn danger" data-act="qa" data-v="REJECTED"><i class="ph ph-x"></i>Reject<span class="kbd">R</span></button>`}</div>`;
@@ -228,7 +228,7 @@ SCREENS.relabel = {
       const was = item.current[f.key] || '', val = draft[f.key] || '', options = fieldOptions(f, draft);
       const list = f.required ? (val ? options : ['', ...options]) : options;
       return `<label class="field"><span>${esc(f.label)}${f.required ? ' <span class="req">*</span>' : ''}</span>
-        <select class="input ${was !== val ? 'changed' : ''}" data-change="rl_field" data-key="${f.key}" ${done ? 'disabled' : ''} aria-invalid="${!!errs[f.key]}">${list.map((o) => opt(o, val, o || (f.required ? 'Select…' : '(empty)'))).join('')}</select>
+        <select class="input ${was !== val ? 'changed' : ''}" data-change="rl_field" data-key="${f.key}" ${done ? 'disabled' : ''} aria-invalid="${!!errs[f.key]}">${list.map((o) => opt(o, val, o || (f.required ? 'Select a value' : '(empty)'))).join('')}</select>
         ${errs[f.key] ? `<span class="small" style="color:var(--bad)"><i class="ph ph-warning-circle"></i> ${esc(errs[f.key])}</span>` : was !== val ? `<span class="small" style="color:var(--warn)">was: ${esc(was || '(empty)')}</span>` : `<span class="hint">${esc(f.help || '')}</span>`}</label>`;
     };
     return `
@@ -236,7 +236,7 @@ SCREENS.relabel = {
       <div class="cols">
         <div class="narrow">
           ${card(`${relabelPending()} pending`, `<div class="steps">${RELABEL.map((r) => `<button class="step" data-act="rl_sel" data-id="${esc(r.id)}" aria-expanded="${r.id === item.id}"><i class="ph ph-image" style="color:var(--faint)"></i><span style="flex:1"><b style="font-weight:500">${esc(r.id)}</b><div class="small muted">${esc(r.why.replaceAll('_', ' '))}</div></span>${tag(st.status[r.id] || 'PENDING', false)}</button>`).join('')}</div>`, '', false)}
-          ${card('Schema', table(['Field', 'Type', ['Values', 'num']], LABEL_SCHEMA.fields.map((f) => `<tr><td>${f.key}${f.required ? ' <span class="req">*</span>' : ''}</td><td class="muted">${f.type}</td><td class="num">${f.type === 'readonly' ? '–' : `<b>${fieldOptions(f, draft).filter(Boolean).length}</b>`}</td></tr>`).join('')), `<span class="pill">${LABEL_SCHEMA.version}</span>`, false)}
+          ${card('Schema', table(['Field', 'Type', ['Values', 'num']], LABEL_SCHEMA.fields.map((f) => `<tr><td>${f.key}${f.required ? ' <span class="req">*</span>' : ''}</td><td class="muted">${f.type}</td><td class="num">${f.type === 'readonly' ? 'None' : `<b>${fieldOptions(f, draft).filter(Boolean).length}</b>`}</td></tr>`).join('')), `<span class="pill">${LABEL_SCHEMA.version}</span>`, false)}
         </div>
         <div class="wide">
           <div class="row">${ref(item.id)}${kind(item.why)}<span class="muted">${esc(item.from)}</span><span class="spacer"></span>${done ? tag(done) : ''}</div>
@@ -249,7 +249,7 @@ SCREENS.relabel = {
             <label class="field" style="margin-top:14px">Reason (required)<textarea class="input" rows="2" data-input="rl_reason" data-live placeholder="Example: ringed lesions" ${done ? 'disabled' : ''}>${esc(reason)}</textarea></label>`,
             `<span class="small muted">${changes.length} changed</span>`)}
           ${card('Changes', changes.length ? `<div style="display:flex;flex-direction:column;gap:6px">${changes.map(([k, a, b]) => `<div class="diff"><b style="width:130px">${k}</b><span class="del">${esc(a || '(empty)')}</span><i class="ph ph-arrow-right"></i><span class="add">${esc(b || '(empty)')}</span></div>`).join('')}</div>` : '<span class="muted">No changes</span>')}
-          ${card('History', trail.length ? `<div class="timeline">${trail.map((a) => `<div class="ev"><i class="ph ${a.rejected ? 'ph-trash' : 'ph-pencil-simple-line'}"></i><span>${a.t}, ${a.who}, schema ${a.schema}: ${a.rejected ? tag('REJECTED', false) : a.changes.map(([k, x, y]) => `${k}: ${esc(x || '∅')} → <b>${esc(y || '∅')}</b>`).join(', ')}<div class="small muted">${esc(a.reason)}</div></span></div>`).join('')}</div>` : '<span class="muted small">No changes</span>')}
+          ${card('History', trail.length ? `<div class="timeline">${trail.map((a) => `<div class="ev"><i class="ph ${a.rejected ? 'ph-trash' : 'ph-pencil-simple-line'}"></i><span>${a.t}, ${a.who}, schema ${a.schema}: ${a.rejected ? tag('REJECTED') : a.changes.map(([k, x, y]) => `${k}: from ${esc(x || '(empty)')} to <b>${esc(y || '(empty)')}</b>`).join(', ')}<div class="small muted">${esc(a.reason)}</div></span></div>`).join('')}</div>` : '<span class="muted small">No changes</span>')}
           <div class="decide"><span class="muted small">${status}</span><span class="spacer"></span>
             <button class="btn" data-act="rl_reset" ${done || (!changes.length && !reason) ? 'disabled' : ''}><i class="ph ph-arrow-counter-clockwise"></i>Reset</button>
             <button class="btn danger" data-act="rl_reject" ${done || !reason.trim() ? 'disabled' : ''} title="Reason required"><i class="ph ph-trash"></i>Drop image</button>
@@ -321,7 +321,7 @@ SCREENS.audit = {
     const [lo, hi] = wilson(missed, done);
     const progress = `<div class="row" style="flex-wrap:nowrap"><span class="meter" style="flex:1"><span style="width:${(done / AUDIT.length) * 100}%;background:var(--ink-2)"></span></span><span class="small">${done} / ${AUDIT.length}</span></div>`;
     const summary = card('Gate 7.8', `<dl class="kv" style="grid-template-columns:100px 1fr"><dt>Audited</dt><dd>${done}</dd><dt>Missed</dt><dd>${missed}</dd>
-      <dt>Miss rate</dt><dd>${done ? `<b>${pct(missed, done)}</b>, 95% interval ${pct(lo, 1)} to ${pct(hi, 1)}` : '–'}</dd></dl>`);
+      <dt>Miss rate</dt><dd>${done ? `<b>${pct(missed, done)}</b>, 95% interval ${pct(lo, 1)} to ${pct(hi, 1)}` : 'No data'}</dd></dl>`);
     if (!pair) return `${head('Blind audit done', `${AUDIT.length} sample pairs`, '<button class="btn" data-act="au_restart"><i class="ph ph-arrow-counter-clockwise"></i>Restart</button>')}${progress}${summary}`;
     return `
       ${head('Blind audit', 'Same leaf?', '<span class="pill"><i class="ph ph-eye-slash"></i>Model score hidden</span>')}

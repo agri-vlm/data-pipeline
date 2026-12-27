@@ -51,7 +51,7 @@ def test_confirm_whole_groups(client: TestClient, tmp_path: Path, method: str):
     assert client.get("datasets").json() == [dataset]
     assert dataset["splits"] == {"train": 2, "validation": 1, "held": 1}
     assert dataset["eligible_pairs"] == 3
-    assert dataset["sample_questions"] == ["question"]
+    assert dataset["sample_pairs"] == client.get(f"datasets/{dataset['dataset_id']}/pairs?limit=3").json()
     assert [list(count.values()) for count in dataset["distribution"]] == [
         ["corn", "leaf", "other", "validation", 1],
         ["corn", "leaf", "type", "held", 1],
@@ -92,23 +92,43 @@ def test_name_sources(client: TestClient, tmp_path: Path):
     assert upload(client, content).json()["name"] == "ngô"
 
 
+def test_read_pairs_by_page(client: TestClient, tmp_path: Path):
+    path = f"datasets/{upload(client, make_parquet(tmp_path)).json()['dataset_id']}/pairs"
+    pages = [client.get(path, params={"offset": offset, "limit": 3}).json() for offset in (0, 3, 6)]
+    assert [[pair["pair_id"] for pair in page] for page in pages] == [["a", "b", "c"], ["d"], []]
+    assert pages[1][0] == {
+        "pair_id": "d",
+        "question_english": "question",
+        "answer_english": "answer",
+        "split": "held",
+        "question_type": "type",
+        "crop": "corn",
+        "disease": "leaf",
+    }
+    assert client.get(path, params={"limit": 101}).status_code == 422
+    assert client.get(f"datasets/{'a' * 64}/pairs").status_code == 404
+
+
 @pytest.mark.parametrize(
-    "update",
+    ("update", "reason"),
     [
-        "UPDATE pairs SET qa_id='a' WHERE qa_id='b'",
-        "UPDATE pairs SET split='test' WHERE qa_id='b'",
-        "UPDATE pairs SET split_group_id='x' WHERE qa_id='b'",
-        "UPDATE pairs SET answer=NULL",
-        "ALTER TABLE pairs DROP COLUMN question",
+        ("UPDATE pairs SET qa_id='a' WHERE qa_id='b'", "duplicate pair IDs"),
+        ("UPDATE pairs SET split='test' WHERE qa_id='b'", "multiple splits"),
+        ("UPDATE pairs SET split_group_id='x' WHERE qa_id='b'", "Inconsistent group"),
+        ("UPDATE pairs SET answer=NULL WHERE qa_id='c'", "Invalid answer_english in pair c"),
+        ("DELETE FROM pairs", "no pairs"),
+        ("ALTER TABLE pairs DROP COLUMN question; ALTER TABLE pairs DROP COLUMN qa_id", "columns: qa_id, question"),
     ],
 )
-def test_reject_invalid_rows(client: TestClient, tmp_path: Path, update: str):
-    assert upload(client, make_parquet(tmp_path, update)).status_code == 422
+def test_reject_invalid_rows(client: TestClient, tmp_path: Path, update: str, reason: str):
+    response = upload(client, make_parquet(tmp_path, update))
+    assert response.status_code == 422
+    assert reason in response.json()["detail"]
     assert client.get("datasets").json() == []
 
 
 def test_reject_invalid_input(client: TestClient):
-    assert upload(client, b"invalid").status_code == 422
+    assert upload(client, b"invalid").json()["detail"] == "The file is not a readable Parquet file"
     for identifier in ("../source", "a" * 64):
         payload = dict(dataset_id=identifier, method="random", seed=0, sample_size=1)
         assert client.post("selections", json=payload).status_code == 422

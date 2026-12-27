@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
-from src.datasets.schema import DatasetSummary, SelectionRequest, SelectionSummary
+from src.datasets.schema import DatasetPair, DatasetSummary, SelectionRequest, SelectionSummary
 
 router = APIRouter()
 
@@ -29,6 +29,19 @@ def list_datasets(request: Request):
         return request.app.state.datasets.list_datasets()
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
+
+
+@router.get("/datasets/{dataset_id}/pairs", response_model=list[DatasetPair])
+def list_pairs(
+    request: Request,
+    dataset_id: str,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+):
+    try:
+        return request.app.state.datasets.list_pairs(dataset_id, offset, limit)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
 
 
 @router.post("/selections/preview", response_model=SelectionSummary)

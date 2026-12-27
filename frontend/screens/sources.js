@@ -129,15 +129,15 @@ class Pipeline {
 
 const pipeline = new Pipeline();
 
-// One card per imported file, with some of its questions. The selected card supplies the filters and the statistics. The last card adds a file.
+// One card per imported file, with its first questions. The selected card supplies the filters and the statistics. The last card adds a file.
 function renderSourceCards() {
   const cards = pipeline.datasets.map(d => {
     const split = SPLITS.filter(([key]) => d.splits[key]).map(([key, label, colour]) =>
       `<span title="${fmt(d.splits[key])} ${label}" style="flex:${d.splits[key]};background:var(${colour})"></span>`).join('');
-    return square(`<i class="ph ph-file"></i> ${esc(sourceName(d.dataset_id))}`,
-      d.sample_questions.map(question => `<span class="ln" title="${esc(question)}"><span>${esc(question)}</span></span>`).join(''),
+    return square(`<span title="${esc(d.dataset_id)}"><i class="ph ph-file"></i> ${esc(sourceName(d.dataset_id))}</span>`,
+      d.sample_pairs.map((pair, i) => `<span class="sq-q"><b>${i + 1}</b><span>${esc(pair.question_english)}<small>${esc(sentence(`${pair.crop}, ${pair.disease}`))}</small></span></span>`).join(''),
       `${fmt(d.total_pairs)} samples<span class="bar thin" aria-hidden="true">${split}</span>`,
-      `type="button" data-act="sample_source" data-id="${esc(d.dataset_id)}" title="${esc(d.dataset_id)}" aria-pressed="${d.dataset_id === pipeline.options?.dataset_id}"`);
+      `type="button" data-act="sample_source" data-id="${esc(d.dataset_id)}" aria-pressed="${d.dataset_id === pipeline.options?.dataset_id}"`);
   }).join('');
   return `<div class="sqs">${cards}<label class="sq add"><i class="ph ph-plus"></i>Import Parquet<input class="sr" type="file" accept=".parquet" data-change="sample_upload" ${pipeline.pending ? 'disabled' : ''}></label></div>`;
 }
@@ -197,7 +197,64 @@ function renderSample() {
       `<button class="btn primary" data-act="sample_confirm" ${p.selected_pairs ? '' : 'disabled'}>Confirm selection</button>`}`);
 }
 
-ACTIONS.sample_source = el => pipeline.choose(pipeline.datasets.find(d => d.dataset_id === el.dataset.id));
+// The viewer stays outside the page, so a new render of the page does not close it.
+class SourceViewer {
+  size = 10;
+  dialog = document.createElement('dialog');
+
+  constructor() {
+    this.dialog.className = 'viewer';
+    this.dialog.setAttribute('aria-labelledby', 'viewer-title');
+    this.dialog.addEventListener('click', e => { if (e.target === this.dialog) this.dialog.close(); });
+    // The page replaced the card after the click, so the browser cannot return the focus to it.
+    this.dialog.addEventListener('close', () => document.querySelector('.sq[aria-pressed="true"]')?.focus());
+    document.body.append(this.dialog);
+  }
+
+  open(dataset) {
+    this.dataset = dataset;
+    this.pages = Math.ceil(dataset.total_pairs / this.size);
+    this.dialog.innerHTML = `<div class="viewer-w">
+      <header><h2 id="viewer-title">${esc(sourceName(dataset.dataset_id))}</h2><button class="ib" data-act="viewer_close" aria-label="Close"><i class="ph ph-x"></i></button></header>
+      <div class="viewer-b" tabindex="0"></div>
+      <footer><span>${fmt(dataset.total_pairs)} samples</span><button class="ib" data-act="viewer_turn" data-step="-1" aria-label="Previous page"><i class="ph ph-caret-left"></i></button>
+        <span role="status"></span><button class="ib" data-act="viewer_turn" data-step="1" aria-label="Next page"><i class="ph ph-caret-right"></i></button></footer></div>`;
+    this.dialog.showModal();
+    this.show(0);
+  }
+
+  async show(page) {
+    const { dataset, dialog } = this;
+    this.page = page;
+    dialog.querySelector('[role="status"]').textContent = `Page ${fmt(page + 1)} of ${fmt(this.pages)}`;
+    const [previous, next] = dialog.querySelectorAll('[data-act="viewer_turn"]');
+    previous.disabled = page === 0;
+    next.disabled = page + 1 >= this.pages;
+    let content;
+    try {
+      const pairs = await pipeline.request(`/datasets/${dataset.dataset_id}/pairs?offset=${page * this.size}&limit=${this.size}`);
+      content = pairs.map((pair, i) => `<article><small><b>${fmt(page * this.size + i + 1)}</b><span>${esc(pair.pair_id)}</span></small><h3>${esc(pair.question_english)}</h3><p>${esc(pair.answer_english)}</p>
+        <small>${[`${pair.crop}, ${pair.disease}`, pair.question_type, pair.split].map(text => `<span>${esc(sentence(text))}</span>`).join('')}</small></article>`).join('');
+    } catch (error) {
+      content = `<p role="alert" class="msg">${esc(error.message)}</p>`;
+    }
+    // A slow answer must not replace a page that the user opened later.
+    if (this.dataset !== dataset || this.page !== page) return;
+    const body = dialog.querySelector('.viewer-b');
+    body.innerHTML = content;
+    body.scrollTop = 0;
+  }
+}
+const viewer = new SourceViewer();
+
+ACTIONS.sample_source = el => {
+  const dataset = pipeline.datasets.find(d => d.dataset_id === el.dataset.id);
+  // The selected source keeps its filters and its sample.
+  if (dataset.dataset_id !== pipeline.options?.dataset_id) pipeline.choose(dataset);
+  viewer.open(dataset);
+};
+ACTIONS.viewer_close = () => viewer.dialog.close();
+ACTIONS.viewer_turn = el => viewer.show(viewer.page + Number(el.dataset.step));
 ACTIONS.sample_filter = el => {
   const { key, id } = el.dataset;
   const values = pipeline.options[key];

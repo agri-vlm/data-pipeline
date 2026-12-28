@@ -1,4 +1,4 @@
-"""Endpoints that start stage 2 (validator) on a run; human review queue actions are deferred to Phase 2."""
+"""Validate a translated batch through the direct stage API."""
 
 import csv
 

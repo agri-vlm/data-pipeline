@@ -9,7 +9,7 @@ Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, 
 | Output | One `PairVerdict` for each `pair_id` and `attempt` |
 | Next stage | [Batch gate](batch-gate.md) |
 | Code | `backend/src/validation/`: `service.py`, `rules.py`, `judges.py`, `decision.py` |
-| Status | Pair checks, routes and one repair are implemented. [Human review](#human-review) is planned. See the [module status](pipeline-overview.md#module-layout). |
+| Status | Pair checks, routes and one repair are implemented. API runs support [human review](#human-review) with PostgreSQL. See the [module status](pipeline-overview.md#module-layout). |
 
 ## Steps
 
@@ -43,19 +43,39 @@ When given the English-to-Vietnamese term list, `check_translation` flags a Viet
 | 5 | All other results. | `HUMAN` | `pending` |
 
 - **`REPAIR`:** Save the reasons and the corrections from the judges, and keep the `pair_id`. Translate the pair again with this feedback, then return to step 5. Repair a pair one time only. If automatic repair is off, the pair keeps the `status` `repair`.
-- **`HUMAN`:** The pair stays `pending`. Planned: send the reason and the evidence to the [review queue](ingestion.md#held-images-and-review). A reviewer [examines the pair](#human-review).
+- **`HUMAN`:** The pair stays `pending`. API runs send the reason and the evidence to the [review queue](ingestion.md#held-images-and-review) when enabled. A reviewer [examines the pair](#human-review).
 
 ## Human review
 
-Status: planned. The code defines `accepted` and `rejected`, but no endpoint sets them.
+Trial and production runs queue one `qa_validation` item for each pending pair. Calibration and direct stage calls use separate workflows.
+The three judges check text. The reviewer can also inspect the image, the glossary terms and both attempts after a repair.
 
-The reviewer selects one result:
+The API saves the automated verdicts and the chunk checkpoint before it queues work.
+PostgreSQL identifies a translation review by its run, kind, target pair and attempt.
+Startup and resume recover missing items only from chunks with a saved checkpoint.
+An interrupted chunk can leave verdicts on disk. Those pairs enter the queue after the run saves the chunk checkpoint.
+If a queue insert fails, the run stops. The next queue read or read of a run with pending pairs retries recovery.
+Recovery preserves existing decisions and makes no model calls.
 
-| Result | Next step |
-|---|---|
-| Accept | The `status` becomes `accepted`. The pair goes to the batch gate. |
-| Edit | The edited text goes back to step `5.1`. |
-| Reject | The `status` becomes `rejected`. The batch gate counts the pair, but the release does not contain it. |
+| Action | Requirement | Result |
+|---|---|---|
+| Accept | The current translation passes the mandatory rules. | `accepted` |
+| Edit | Change the Vietnamese question or answer. Both fields must have text. | `accepted` if the rules pass |
+| Reject | Give a reason. | `rejected` |
+
+Accept and Edit run the deterministic rules with the original policy and glossary.
+A blocking flag leaves the pair pending. A warning permits acceptance.
+A policy mismatch prevents acceptance until the operator restores the original settings.
+Human review never calls a model or starts another translation attempt.
+
+The first decision closes the item. The database saves the reviewer ID, note, time and decision in one transaction.
+For an edit, the same transaction saves the revised text and new rule flags.
+The original translation, judge votes and verdict stay in the run folder.
+
+The run summary and pair list apply the saved decisions on read. Resume and cancel return the same adjusted counts.
+The checkpoint keeps the automated counts. A completed run can still contain pending pairs.
+The [batch gate](batch-gate.md) counts rejections and excludes them from release. Accepted pairs belong to audit group 2.
+See [local development](../development/local-development.md#review-translations) for the queue and API.
 
 ## Output record
 
@@ -65,9 +85,6 @@ A `PairVerdict` keeps all the fields of the `TranslatedPair` and adds these fiel
 
 `validation_feedback` contains the reasons and corrections for a repair. The service saves each verdict in `validations.jsonl` in the [run folder](pipeline-overview.md#run-folders).
 
-## Open decisions
+## Open decision
 
-1. Do the judges see the image, or does only the reviewer see it?
-2. After a reviewer edits a pair and the rules pass, do the judges vote again? If they do, the pair must not go to `REPAIR`, because a new translation replaces the edited text.
-3. Where does the pipeline store the text that a reviewer edits?
-4. Does the language rule fail on one English word or only on a full sentence? `rules.py` flags one word.
+Does the language rule fail on one English word or only on a full sentence? The current rule flags one word.

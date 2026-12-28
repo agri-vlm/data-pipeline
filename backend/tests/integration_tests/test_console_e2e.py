@@ -20,11 +20,14 @@ from src.main import app
 
 
 @contextmanager
-def serve(application, port):
-    """Bind before launching the browser so a test can never use a running developer API."""
+def serve(application, page, port):
+    """Keep the console origins while routing Chromium to isolated test servers."""
     with socket.socket() as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("127.0.0.1", port))
+        listener.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{port}"
+        target = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        page.route(origin + "/**", lambda route: route.continue_(url=route.request.url.replace(origin, target, 1)))
         server = uvicorn.Server(uvicorn.Config(application, log_level="warning", ws="none"))
         thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
@@ -111,7 +114,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
     monkeypatch.setattr("src.main.build_models", build_fakes)
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     frontend = Path(__file__).resolve().parents[3] / "frontend"
-    with playwright.sync_playwright() as driver, serve(StaticFiles(directory=frontend, html=True), 5173):
+    with playwright.sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
         page = browser.new_page()
         page.set_default_timeout(15000)
@@ -119,7 +122,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
-            with serve(app, 8000):
+            with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
                 page.goto("http://127.0.0.1:5173/#/sources")
                 page.locator('input[type="file"]:enabled').set_input_files(tmp_path / "curated.parquet")
                 page.locator(".p-side").get_by_text("Samples by split").wait_for()
@@ -152,7 +155,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 assert app.state.active_policy_version is None
             locked = tmp_path / "calibration" / "pilot" / "locked.yaml"
             monkeypatch.setattr(app_config.pipeline, "config_path", locked)
-            with serve(app, 8000):
+            with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
                 assert app.state.active_policy_version
                 page.goto("http://127.0.0.1:5173/#/newbatch")
                 page.reload()
@@ -160,7 +163,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 run_batch(page, "production")
                 assert not errors
             locked.write_text(locked.read_text() + "\n# modified after Final\n")
-            with serve(app, 8000):
+            with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
                 assert app.state.active_policy_version is None
         except Exception:
             print(errors, page.locator("body").inner_text()[:1200])

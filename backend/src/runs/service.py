@@ -11,6 +11,7 @@ from pydantic_ai.models import Model
 from src.app_config import PipelineConfig
 from src.datasets.service import DatasetService
 from src.inference.metered_model import MeteredModel, ModelPrice
+from src.reviews.service import ReviewService
 from src.runs.checkpoints import Checkpoints
 from src.runs.policy import ActivePolicy
 from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
@@ -29,16 +30,19 @@ class RunService:
         models: dict[str, Model],
         datasets: DatasetService,
         policy: ActivePolicy | None,
+        checkpoints: Checkpoints,
+        reviews: ReviewService | None = None,
     ):
         self._config = config
         self._models = models
         self._datasets = datasets
         self._policy = policy
-        self.checkpoints = Checkpoints(config.app.data_dir / "api-runs")
+        self.checkpoints = checkpoints
+        self.reviews = reviews
         self._tasks: dict[str, asyncio.Task] = {}
         self._cancelled: set[str] = set()
 
-    def start(self, run_id: str, request: RunRequest | None = None) -> RunSummary:
+    async def start(self, run_id: str, request: RunRequest | None = None) -> RunSummary:
         lock = self.checkpoints.acquire(run_id)
         try:
             version = self._policy.version if self._policy else None
@@ -82,9 +86,13 @@ class RunService:
                 checkpoint.source = selection.source
             checkpoint.summary.status = "running"
             checkpoint.summary.error = None
+            # Keep the checkpoint's automated counts independent of human decisions.
+            response = checkpoint.summary.model_copy(deep=True)
+            if self.reviews and response.counts_by_status.get("pending"):
+                await asyncio.to_thread(self.apply_counts, [response])
             self.checkpoints.save(checkpoint)
             self._tasks[run_id] = asyncio.create_task(self._execute(checkpoint, lock))
-            return checkpoint.summary
+            return response
         except BaseException:
             lock.close()
             raise
@@ -120,6 +128,8 @@ class RunService:
         validation = ValidationService.build(config.validation, config.translation_rules, models, runs, translation)
         if validation is None:
             raise RunConflict("Missing judge models")
+        if self.reviews and summary.counts_by_status.get("pending"):
+            await asyncio.to_thread(self.reviews.enqueue, summary, self.checkpoints.read_checkpointed_verdicts(summary))
         while summary.validated < summary.total_pairs:
             if request.run_id in self._cancelled:
                 summary.status = "cancelled"
@@ -137,7 +147,23 @@ class RunService:
             counts.update(result.counts_by_status)
             summary.counts_by_status = dict(counts)
             self.checkpoints.save(checkpoint)
+            if self.reviews and result.counts_by_status.get("pending"):
+                await asyncio.to_thread(self.reviews.enqueue, summary, result.verdicts)
         summary.status = "completed"
+
+    def apply_counts(self, summaries: list[RunSummary]) -> None:
+        if not self.reviews:
+            return
+        pending = {summary.run_id: summary for summary in summaries if summary.counts_by_status.get("pending")}
+        if not pending:
+            return
+        self.reviews.ensure_ready()
+        for run_id, label, count in self.reviews.repository.count_decisions(list(pending)):
+            counts = pending[run_id].counts_by_status
+            counts[label] = count
+            counts["pending"] -= count
+            if not counts["pending"]:
+                del counts["pending"]
 
     def _meter_models(self, summary: RunSummary) -> dict[str, Model]:
         if summary.usage is None:
@@ -162,6 +188,8 @@ class RunService:
             raise KeyError(run_id)
         if summary.status == "running":
             raise RunConflict("Run belongs to another worker")
+        if self.reviews and summary.counts_by_status.get("pending"):
+            await asyncio.to_thread(self.apply_counts, [summary])
         return summary
 
     async def close(self) -> None:

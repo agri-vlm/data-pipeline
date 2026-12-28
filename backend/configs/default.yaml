@@ -6,6 +6,12 @@ app:
   # Keep existing runs under PIPELINE_DATA_DIR unless you choose a new directory.
   # data_dir: ../data
 
+# Set REVIEW_DATABASE_URL to enable the shared queue. P0 comes first.
+review_priorities:
+  blocking: P0
+  failed_repair: P1
+  judge: P2
+
 # One shared client per provider. `settings` apply to every role that uses the provider; a role can override them.
 # Setting names are those of Pydantic AI, in OpenAIResponsesModelSettings for openai.
 providers:

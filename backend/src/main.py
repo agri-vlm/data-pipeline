@@ -1,10 +1,13 @@
 """Composition root: builds long-lived collaborators in the lifespan and mounts every feature router."""
 
+import asyncio
 import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 
+import psycopg
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from psycopg_pool import ConnectionPool
 
 from src.app_config import app_config, load_pipeline_config
 from src.calibration.router import router as calibration_router
@@ -15,6 +18,11 @@ from src.inference.model_catalog import ModelCatalog
 from src.inference.model_factory import build_models, build_providers
 from src.ingestion.curated_pair import CuratedColumns
 from src.pipeline.router import router as pipeline_router
+from src.reviews.router import database_unavailable
+from src.reviews.router import router as reviews_router
+from src.reviews.service import ReviewService
+from src.reviews.store import ReviewRepository
+from src.runs.checkpoints import Checkpoints
 from src.runs.router import router as runs_router
 from src.runs.service import RunService
 from src.runs.store import RunStore
@@ -49,7 +57,25 @@ async def lifespan(app: FastAPI):
         app.state.datasets = DatasetService(config.app.data_dir / "datasets", columns)
         policy = RunDirectory.active_policy(config, app_config.pipeline.config_path)
         app.state.active_policy_version = policy.version if policy else None
-        app.state.run_service = RunService(config, app.state.models, app.state.datasets, policy)
+        checkpoints = Checkpoints(config.app.data_dir / "api-runs")
+        app.state.reviews = None
+        if app_config.review_database_url:
+            pool = ConnectionPool(
+                app_config.review_database_url.get_secret_value(),
+                open=False,
+                min_size=1,
+                timeout=5,
+                # End backoff before checkout times out so the next request can reconnect.
+                reconnect_timeout=4,
+                check=ConnectionPool.check_connection,
+            )
+            stack.callback(pool.close)
+            pool.open()
+            app.state.reviews = ReviewService(config, ReviewRepository(pool), checkpoints)
+            await asyncio.to_thread(app.state.reviews.start)
+        app.state.run_service = RunService(
+            config, app.state.models, app.state.datasets, policy, checkpoints, app.state.reviews
+        )
         stack.push_async_callback(app.state.run_service.close)
         app.state.translation = None
         app.state.validation = None
@@ -73,12 +99,14 @@ api_v1.include_router(calibration_router)
 api_v1.include_router(runs_router)
 api_v1.include_router(translation_router)
 api_v1.include_router(validation_router)
+api_v1.include_router(reviews_router)
 
 app = FastAPI(title=app_config.app_title, version="0.1.0", lifespan=lifespan)
+app.add_exception_handler(psycopg.Error, database_unavailable)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "PATCH"],
 )
 app.include_router(api_v1)
 

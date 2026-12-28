@@ -136,7 +136,8 @@ The review console uses plain HTML, CSS and JavaScript. Start it from the reposi
 npm --prefix frontend run dev
 ```
 
-The console calls the local API on port 8000. The API allows requests from `http://127.0.0.1:5173` and `http://localhost:5173`.
+On port 5173, the console calls the local API on port 8000. The API allows requests from `http://127.0.0.1:5173` and `http://localhost:5173`.
+On other ports, the console uses its own origin. Configure the reverse proxy to forward `/health` and `/api/` to the API.
 Keep both services on the local machine. The API has no login. Trial runs, calibration and production can all incur model charges.
 
 To run calibration from the console, complete steps 1 to 3 of [Run calibration](#run-calibration).
@@ -209,6 +210,45 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 
 [Calibration](../architecture/calibration.md#commands) lists the calibration routes.
 
+### Review translations
+
+Use one PostgreSQL database per API data directory. Keep the database and run folders together when you move or back up a project.
+Set `REVIEW_DATABASE_URL` in `backend/.env` to a PostgreSQL connection string. The database user needs permission to create tables and indexes.
+For example, create a local database with `createdb pipeline_reviews` and set `REVIEW_DATABASE_URL=postgresql:///pipeline_reviews`.
+
+Restart the API. It loads missing review items from previous trial and production runs.
+Without this setting, runs keep their automated verdicts and review requests return HTTP 503.
+Set `validation.images_root` to the directory of source images to display them and check their headers.
+
+If PostgreSQL goes offline, the API can still answer health checks. Review requests can return HTTP 503.
+After PostgreSQL recovers, select **Retry**. The API reconnects and restores missing items from saved checkpoints.
+If a run failed during a queue write, select **Resume** to finish it.
+
+1. Select **Review queue** on a run to see its pending pairs. Select **Queue** in the sidebar to clear filters and see all runs.
+2. Filter by run, type or priority. Select a pair or press **N**.
+3. Compare the image and both languages. Check flags, votes, glossary terms and any previous translation.
+4. Enter your reviewer ID. The browser remembers this ID. The API has no login.
+5. Choose **Accept** (**A**), **Edit** (**E**) or **Reject** (**R**). A rejection needs a note.
+6. For an edit, change the Vietnamese question or answer. Select **Save edit** or cancel with **Esc**.
+7. Correct any blocking errors. The console opens the next matching item after a successful decision.
+
+The first decision is final. A review makes no model calls.
+After each decision, the sidebar shows the remaining count across all runs.
+Open the run on **Dashboard** to filter pairs by verdict. The **Accepted** count includes edited pairs.
+By default, blocking rules have priority P0, failed repairs P1 and judge issues P2.
+Change `review_priorities` in the pipeline YAML to adjust the order. The oldest item comes first within a priority.
+
+| Route under `/api/v1/validation/reviews` | Purpose |
+|---|---|
+| `GET` on the collection | Filter by `run_id`, `kind`, `priority` and `status`. Use `limit` and `offset` for pages. |
+| `GET /{review_id}` | Read evidence, the original translation and any saved decision. |
+| `GET /{review_id}/image` | Read the local JPEG, PNG or WebP image. |
+| `PATCH /{review_id}` | Send `action`, `reviewer` and an optional `note`. Use `accept`, `edit` or `reject`. |
+
+An edit requires both `question_vietnamese` and `answer_vietnamese`. A rejection requires `note`.
+The default status is `pending`. Use `resolved`, `accepted` or `rejected` for past decisions.
+A stale decision returns 409. An invalid edit returns 422 and leaves the review open.
+
 ### Calibrate from the console
 
 Choose **Open Calibration** on a confirmed sample. Opening Calibration directly uses the configured source for a new run.
@@ -225,13 +265,15 @@ A successful Final writes `locked.yaml`. To activate it, restart the API with `P
 
 ### Test the console offline
 
-Run these commands from `backend/` with local ports 5173 and 8000 free.
+Run these commands from `backend/`. Chromium uses isolated test servers on temporary ports.
 The test serves the frontend and FastAPI, uses temporary data and replaces model calls with local test doubles.
 Set `CHROMIUM_EXECUTABLE` to use an existing browser and skip the install command.
 
 ```bash
 uv run --with playwright playwright install chromium
 uv run --with playwright python -m pytest -q tests/integration_tests/test_console_e2e.py
+# Use a separate PostgreSQL database. Each test creates and drops its own schema.
+TEST_REVIEW_DATABASE_URL=postgresql:///pipeline_reviews_test uv run --with playwright python -m pytest -q tests/integration_tests/test_reviews.py
 ```
 
 ## Hooks

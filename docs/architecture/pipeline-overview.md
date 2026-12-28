@@ -62,6 +62,7 @@ The app validates the file at startup. The app does not start if a section is un
 | `translation` | Joined English Parquet path, column overrides, policy version and model instructions |
 | `translation_rules` | English words, the minimum word count and diagnosis question types |
 | `validation` | Judge roles, judge prompt, pass rule and policy version |
+| `review_priorities` | Queue priority for blocking flags, failed repairs and judge issues |
 | `calibration` | Candidate models and prices, baseline, sample plan and thresholds |
 
 To add a section, add a model to the module that uses it and a field to `PipelineConfig`.
@@ -76,7 +77,7 @@ Status: proposed. The app runs locally with Uvicorn or in one Docker container. 
 | Image models for [linking](ingestion.md#linking) | Local CPU on small samples | Cloud GPU, such as a Kaggle GPU with the internet off | Attach the weights to an offline GPU job as datasets or models. Log `metrics.json` back locally. |
 | LLM calls (generation, translation, judges) | Local machine that calls the provider APIs | VPS | See the model cache and MLflow rules above. |
 | Data steps without a model | Local CPU | — | DuckDB queries the Parquet [data layers](ingestion.md#data-layers-and-storage). |
-| Split ledger and review queue | Local PostgreSQL | Neon | All runs share this [state](ingestion.md#data-layers-and-storage). |
+| Review queue and planned split ledger | Local PostgreSQL | Neon | API runs share the [queue](validation.md#human-review). |
 | Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Change `MLFLOW_TRACKING_URI` to switch. The code does not change. |
 
 Databricks Free is only a view of the data. Prompts stay in git. `metrics.json` and the linker metrics stay in the [run folder](#run-folders) and in the release manifest.
@@ -166,6 +167,7 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `validation/service.py` | Checks translations, gathers judge votes, and runs optional repair. | Pair validation |
 | `validation/rules.py` | Checks one translated pair (`5.1`). `check_pair()` returns a list of flags, each with the rule, its details, severity and field. | Done |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Done |
+| `reviews/` | Saves decisions and revised text in PostgreSQL. Checks translations before acceptance. | Trial and production runs |
 | `validation/gate.py` | Does the batch checks (`7`). | Planned |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the text-only check and the reference gap |
 | `inference/metered_model.py` | Adds up the tokens and the estimated cost of each model in one API run. | Used by API runs |
@@ -179,11 +181,10 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 
 These parts have no module yet:
 
-1. Linker, split ledger, and review queue
+1. Linker, split ledger and image reviews
 2. Phase 1 curation jobs
 3. Generation of [more QA pairs](ingestion.md#more-qa-pairs)
 4. Blind audit, text-only check, and monitoring in the batch gate
 5. Release (step `8`)
-6. Endpoints for [human review](validation.md#human-review). The review screen of the console does not call the API.
 
 `backend/notebooks/` will import from `backend/src/` for data exploration and prompt trials.

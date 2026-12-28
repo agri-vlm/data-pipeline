@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 from duckdb import ColumnExpression, ConstantExpression, DuckDBPyConnection, DuckDBPyRelation
 
+from src.ingestion.archive import iter_zip_entries
 from src.ingestion.bronze_store import RECORD_FIELDS, Snapshot
 from src.ingestion.source_definition import RecordTable, SourceDefinition, dump_source_definition
 
@@ -31,13 +32,16 @@ class SourceReader:
         """Identifies the revision by its definition and by the content of its files.
 
         Raises:
-            ValueError: An image pattern matches no file.
+            ValueError: A table or image path escapes root, or an image pattern matches no file.
         """
-        root = self._definition.root
+        root_resolved = self._definition.root.resolve()
         files = {}
-        for path in [root / table.path for table in self._definition.tables] + self._image_files():
+        table_paths = [self._resolve_within_root(table.path) for table in self._definition.tables]
+        for path in table_paths + self._image_files():
             with path.open("rb") as file:
-                files[path.relative_to(root).as_posix()] = hashlib.file_digest(file, "sha256").hexdigest()
+                files[path.resolve().relative_to(root_resolved).as_posix()] = hashlib.file_digest(
+                    file, "sha256"
+                ).hexdigest()
         return Snapshot(self._definition.key, dump_source_definition(self._definition), files)
 
     def read_records(self, connection: DuckDBPyConnection) -> DuckDBPyRelation:
@@ -69,19 +73,15 @@ class SourceReader:
         """
         for path in self._image_files():
             if path.suffix.lower() == ".zip":
-                yield from self._iter_zip(path)
+                with ZipFile(path) as archive:
+                    for name, entry in iter_zip_entries(archive, path):
+                        yield SourceImage(name, archive.read(entry))
             else:
                 yield SourceImage(path.name, path.read_bytes())
 
     def _read_table(self, table: RecordTable, connection: DuckDBPyConnection) -> DuckDBPyRelation:
-        path = self._definition.root / table.path
-        if path.suffix.lower() == ".parquet":
-            rows = connection.read_parquet(str(path))
-        else:
-            # The dialect is fixed because DuckDB guesses it from the first rows and misses quotes that appear later.
-            rows = connection.read_csv(
-                str(path), header=True, all_varchar=True, delimiter=",", quotechar='"', escapechar='"'
-            )
+        path = self._resolve_within_root(table.path)
+        rows = self.open_table(path, connection)
         columns = self._definition.columns
         if missing := sorted(set(columns.values()) - set(rows.columns)):
             raise ValueError(f"missing columns {', '.join(missing)} in {table.path}")
@@ -92,20 +92,52 @@ class SourceReader:
             values["source_split"] = ConstantExpression(table.source_split)
         return rows.select(*(value.cast("VARCHAR").alias(name) for name, value in values.items()))
 
+    @staticmethod
+    def open_table(path: Path, connection: DuckDBPyConnection) -> DuckDBPyRelation:
+        """Read CSV values as text in both profiling and publication."""
+        if path.suffix.lower() == ".parquet":
+            return connection.read_parquet(str(path))
+        # A fixed dialect preserves quotes that first appear after the sample rows.
+        return connection.read_csv(
+            str(path), header=True, all_varchar=True, delimiter=",", quotechar='"', escapechar='"'
+        )
+
+    def _resolve_within_root(self, path: Path) -> Path:
+        root_resolved = self._definition.root.resolve()
+        if path.is_absolute():
+            raise ValueError(f"path {path} must stay within {self._definition.root}")
+        resolved = (root_resolved / path).resolve()
+        if not resolved.is_relative_to(root_resolved):
+            raise ValueError(f"path {path} escapes root {self._definition.root}")
+        return resolved
+
     def _image_files(self) -> list[Path]:
         root = self._definition.root
-        files = []
+        root_resolved = root.resolve()
+        files: list[Path] = []
         for pattern in self._definition.images:
-            matched = sorted(path for path in root.glob(pattern) if path.is_file() and not path.name.startswith("."))
+            if Path(pattern).is_absolute() or ".." in PurePosixPath(pattern).parts or ".." in Path(pattern).parts:
+                raise ValueError(f"image pattern {pattern} must stay within {root}")
+            matched: list[Path] = []
+            for path in sorted(root.glob(pattern)):
+                if not path.is_file() or path.name.startswith("."):
+                    continue
+                if not path.resolve().is_relative_to(root_resolved):
+                    raise ValueError(f"image path {path} escapes root {root}")
+                matched.append(path)
             if not matched:
                 raise ValueError(f"image pattern {pattern} matches no file under {root}")
             files += matched
         return files
 
     @staticmethod
-    def _iter_zip(path: Path) -> Iterator[SourceImage]:
-        with ZipFile(path) as archive:
-            for entry in archive.infolist():
-                name = PurePosixPath(entry.filename).name
-                if not entry.is_dir() and not name.startswith("."):
-                    yield SourceImage(name, archive.read(entry))
+    def list_image_ids(paths: list[Path]) -> list[str]:
+        """Inspect archive names without decompressing images during profiling."""
+        names = []
+        for path in paths:
+            if path.suffix.lower() == ".zip":
+                with ZipFile(path) as archive:
+                    names.extend(name for name, _ in iter_zip_entries(archive, path))
+            else:
+                names.append(path.name)
+        return names

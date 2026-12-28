@@ -35,6 +35,8 @@ class IngestionService:
 
         with duckdb.connect() as connection:
             records = reader.read_records(connection)
+            if definition.qa_only:
+                return self._bronze.write_snapshot(snapshot, records, {}, connection)
             rows = records.filter("trim(image_id) <> ''").select("image_id").distinct().fetchall()
             referenced_ids = {image_id for (image_id,) in rows}
             if definition.image_source:

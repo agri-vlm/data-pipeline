@@ -88,7 +88,10 @@ uv run python -m src.calibration final --run-id pilot-1
 
 ## Ingest a source
 
-A YAML file declares each [source](../architecture/ingestion.md#sources). Keep it in the git-ignored `data/sources/`. This one, `data/sources/field_photos.yaml`, reads a CSV file of field photos and its image folder:
+Declare a [source](../architecture/ingestion.md#sources) in YAML.
+For QA without images, set `qa_only: true` and map `question_text` and `answer`. Omit `images` and `image_source`.
+
+Keep YAML files in the git-ignored `data/sources/`. This one, `data/sources/field_photos.yaml`, reads a CSV file of field photos and its image folder:
 
 ```yaml
 name: field_photos

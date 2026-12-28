@@ -80,10 +80,13 @@ class Pipeline {
     this.perform(label, async () => {
       const run = await (action ? this.request(path + '/' + action, {}) : this.request(path));
       // The API publishes the validated count after the whole chunk has finished.
-      const changed = run.validated !== this.run?.validated || run.status !== this.run?.status;
+      const changed = run.validated !== this.run?.validated || run.status !== this.run?.status ||
+        run.counts_by_status.pending !== this.run?.counts_by_status.pending;
       const pairs = changed || !this.verdicts || label ? await this.request(path + '/pairs') : this.verdicts;
       // The number of a run is its place in the list of all runs.
-      const runs = this.runs.some(item => item.run_id === id) ? this.runs : await this.request('/runs');
+      const runs = this.runs.some(item => item.run_id === id)
+        ? this.runs.map(item => item.run_id === id ? run : item)
+        : await this.request('/runs');
       return { run, pairs, runs };
     }, ({ run, pairs, runs }) => {
       this.runs = runs;

@@ -141,15 +141,15 @@ def _check_input(pair: TranslatedPair, images_root: Path | None) -> tuple[str, .
     details = [f"empty {name}" for name, value in text_fields if not value.strip()]
     if images_root is None:
         return tuple(details)
-    candidate = _resolve_image_path(images_root, pair.image_reference, pair.image_id)
+    candidate = resolve_image_path(images_root, pair.image_reference, pair.image_id)
     if candidate is None:
         details.append(f"missing image {pair.image_reference}")
-    elif not _has_valid_image_header(candidate):
+    elif image_media_type(candidate) is None:
         details.append(f"unreadable image {pair.image_reference}")
     return tuple(details)
 
 
-def _resolve_image_path(images_root: Path, image_reference: str, image_id: str) -> Path | None:
+def resolve_image_path(images_root: Path, image_reference: str, image_id: str) -> Path | None:
     root = images_root.resolve()
     for relative_name in (image_reference, image_id):
         candidate = (root / relative_name).resolve()
@@ -158,17 +158,19 @@ def _resolve_image_path(images_root: Path, image_reference: str, image_id: str) 
     return None
 
 
-def _has_valid_image_header(path: Path) -> bool:
+def image_media_type(path: Path) -> str | None:
     try:
         with path.open("rb") as image:
             header = image.read(12)
     except OSError:
-        return False
-    return (
-        header.startswith(b"\xff\xd8\xff")
-        or header.startswith(b"\x89PNG\r\n\x1a\n")
-        or (header.startswith(b"RIFF") and header[8:12] == b"WEBP")
-    )
+        return None
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 def _missing_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -> tuple[str, ...]:

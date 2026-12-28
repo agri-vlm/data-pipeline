@@ -1,6 +1,8 @@
 """Keep API run checkpoints separate from CLI stage artifacts."""
 
 import fcntl
+import json
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
@@ -70,15 +72,42 @@ class Checkpoints:
         oldest = datetime.min.replace(tzinfo=UTC)
         return sorted(summaries, key=lambda summary: summary.started_at or oldest, reverse=True)
 
-    def read_pairs(self, summary: RunSummary) -> list[PairVerdict]:
+    def read_policy(self, summary: RunSummary) -> dict:
+        path = self.root / summary.mode / summary.run_id / "validation-policy.json"
+        try:
+            policy = json.loads(path.read_bytes())
+        except (FileNotFoundError, ValueError) as error:
+            raise RunConflict("Missing or invalid validation policy.") from error
+        if not isinstance(policy, dict):
+            raise RunConflict("Invalid validation policy.")
+        return policy
+
+    def read_verdicts(self, summary: RunSummary) -> Iterator[PairVerdict]:
         path = self.root / summary.mode / summary.run_id / "validations.jsonl"
         if not path.exists():
-            return []
-        latest = {}
+            return
         with path.open(encoding="utf-8") as rows:
             for line in rows:
                 if not line.endswith("\n"):
                     break
                 verdict = PairVerdict.model_validate_json(line)
-                latest[verdict.pair_id] = verdict
+                if verdict.run_id != summary.run_id or verdict.batch_id != summary.selection_id:
+                    raise RunConflict("Verdict belongs to another run or batch.")
+                yield verdict
+
+    def read_pairs(self, summary: RunSummary) -> list[PairVerdict]:
+        latest = {pair.pair_id: pair for pair in self.read_verdicts(summary)}
         return list(latest.values())
+
+    def read_checkpointed_verdicts(self, summary: RunSummary) -> Iterator[PairVerdict]:
+        """A failed chunk can leave complete rows beyond the last saved boundary."""
+        if summary.validated == summary.total_pairs:
+            yield from self.read_verdicts(summary)
+            return
+        checkpoint = self.load(summary.run_id)
+        if not checkpoint:
+            raise RunConflict("Missing checkpoint for review recovery.")
+        completed = set(checkpoint.pair_ids[: summary.validated])
+        for verdict in self.read_verdicts(summary):
+            if verdict.pair_id in completed:
+                yield verdict

@@ -6,6 +6,7 @@
 |---|---|
 | [Pipeline overview](architecture/pipeline-overview.md) | Changing any stage, the rules stages share, or the datasets and runs of the API |
 | [Ingestion](architecture/ingestion.md) | Adding a data source, or changing the image record, new QA pairs, linking, splits or review |
+| [Raw data ingestion](architecture/raw-data-ingestion.md) | Preserving originals in Bronze, mapping tables in Silver, reviewing quarantine and publishing curated datasets |
 | [Calibration](architecture/calibration.md) | Changing how models, prompts and thresholds are selected and locked |
 | [Translation](architecture/translation.md) | Changing how Curated English is loaded, divided into batches or translated |
 | [Validation](architecture/validation.md) | Changing the pair rules, the judges, the routes or the human review |

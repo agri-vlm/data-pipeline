@@ -578,5 +578,11 @@ details.card > summary { cursor: pointer; }
 .judge-branch::before { content: ''; position: absolute; left: 0; top: -6px; width: 16px; height: 24px; border: solid var(--tone); border-width: 0 0 1.5px 1.5px; }
 .judge-branch:not(:last-child)::after { content: ''; position: absolute; left: 0; top: 18px; bottom: 0; width: 1.5px; background: var(--line-2); }
 .judge-branch .state { margin-left: auto; height: 22px; font-size: 11px; }
+.review-img { max-width: 100%; max-height: 280px; object-fit: contain; display: block; }
+.review-errors { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--bad); background: var(--surface-2); color: var(--bad); font-size: 13px; }
+.review-errors ul { margin: 0; padding-left: 18px; }
+.review-paging { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-top: 12px; }
+.review-terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.review-term { padding: 6px 8px; border: 1px solid var(--line); background: var(--surface-2); font-size: 13px; }
 @media (max-width: 900px) { .run-track { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 @media (prefers-reduced-motion: reduce) { .run-meter, .state::before { animation: none !important; } }

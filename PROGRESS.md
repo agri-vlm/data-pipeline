@@ -1,5 +1,14 @@
 # Progress
 
+### 2026-12-28 19:47 UTC+07:00 — Human review of pending translations (#37)
+
+| Commit | Change |
+|---|---|
+| `fc6dd86` feat(validation): persist translation reviews and recover pending pairs | PostgreSQL saves the first decision and any edit. Recovery uses saved checkpoints and preserves the original verdicts. |
+| `e0b7a3d` feat(console): review translations and keep run counts in sync | Reviewers can accept, edit or reject a translation. The queue and dashboard show the updated counts. |
+| `88ed629` test(validation): verify review decisions, recovery and console flows | Tests cover concurrent decisions, rollback, restart, resume and the browser workflow. |
+| `4965c21` docs(validation): document review setup and queue recovery | The guide explains database setup, review actions and recovery after an outage. |
+
 ### 2026-12-26 21:54 UTC+07:00 — Source window and import errors in the console
 
 | Commit | Change |
@@ -123,14 +132,3 @@ Check: 234 backend tests and all 7 pre-commit hooks passed. On 100 random `phase
 | `599596f` docs(architecture): redraw hld diagram and align stage docs | Redrew the HLD diagram, removed Jev, renamed Gold EN/VI to Curated English/Gold, and aligned stage docs |
 
 Check: 171 backend tests and all pre-commit hooks passed.
-
-### 2026-12-25 10:58 UTC+07:00 — Translation and repair
-
-| Commit | Change |
-|---|---|
-| `d5c7482` feat(generation): translate selected pairs and resume saved attempts | Check glossary coverage before inference and retain the first translation when validation requests a repair |
-| `cad3e73` fix(translation): limit glossary hints and flag added labels | Supply only source terms and check each translated field for new labels |
-
-Check: 162 backend tests and all pre-commit hooks passed. On the same 50 training pairs, the live rerun removed all 15 previously observed crop additions. One new question revealed the diagnosis and was repaired. Three other label warnings were false positives.
-
-Follow-up: The text glossary and configurable column mapping passed 169 backend tests. The same 100 training pairs returned valid records in both direct and offline batch tests. See the [translation smoke test](docs/architecture/translation.md#smoke-test-on-100-training-pairs).

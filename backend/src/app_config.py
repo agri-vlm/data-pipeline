@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.calibration.schema import CalibrationSettings
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
+from src.reviews.schema import ReviewPriorities
 from src.translation.glossary import GlossarySettings
 from src.translation.question_table import QuestionTableSettings
 from src.translation.schema import TranslationSettings
@@ -35,6 +36,7 @@ class AppConfig(BaseSettings):
     app_title: str = "data-pipeline"
     log: LogSettings = Field(default_factory=LogSettings)
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)
+    review_database_url: SecretStr | None = None
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
 
     model_config = SettingsConfigDict(
@@ -73,6 +75,7 @@ class PipelineConfig(BaseModel):
     translation: TranslationSettings | None = None
     translation_rules: TranslationRuleSettings | None = None
     validation: ValidationSettings | None = None
+    review_priorities: ReviewPriorities = Field(default_factory=ReviewPriorities)
     calibration: CalibrationSettings | None = None
 
     @field_validator("models", mode="before")

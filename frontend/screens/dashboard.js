@@ -212,7 +212,7 @@ function listPairs() {
 function renderPairActivity(run) {
   // A chunk that fails has verdicts that the run summary does not count.
   const counts = { ...VERDICTS };
-  for (const { status } of pipeline.verdicts) counts[status]++;
+  for (const { status } of pipeline.verdicts) counts[status] = (counts[status] || 0) + 1;
   const filter = (key, label, count) => `<button data-act="run_filter" class="chip" data-key="${esc(key)}"
     aria-pressed="${key === pipeline.filter}">${esc(label)} <b>${fmt(count)}</b></button>`;
   const filters = filter('', 'All', pipeline.verdicts.length) +
@@ -226,7 +226,8 @@ function renderPairActivity(run) {
         <small>${esc(sentence([pair.labels.crop, pair.labels.disease].filter(Boolean).join(', ')))}</small></span>
       ${status(pair.status.toUpperCase())}
     </button>`).join('');
-  const empty = run.status === 'running' ? 'The first verdict is not available yet.' : 'This run has no verdicts.';
+  const empty = pipeline.filter ? 'No pairs match this filter.' :
+    run.status === 'running' ? 'The first verdict is not available yet.' : 'This run has no verdicts.';
   return `<section class="run-activity" aria-label="Pair activity">
       <div class="row"><h2>Pair activity</h2><span class="run-meta">Latest first</span>
         ${pipeline.pairId && run.status === 'running' ? '<button class="linkbtn" data-act="follow_run">Follow latest</button>' : ''}</div>
@@ -242,7 +243,9 @@ function renderRun() {
     `<button class="btn primary" data-act="pipeline_control" data-id="${running ? 'cancel' : 'resume'}" ${pipeline.pending ? 'disabled' : ''}>${running ? 'Cancel' : 'Resume'}</button>` : '';
   const title = run ? runName(run) : 'Run';
   const policy = run?.policy_version ? ', policy ' + esc(run.policy_version) : '';
-  const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
+  const pendingCount = run?.counts_by_status?.pending || 0;
+  const reviewLink = `<a class="btn" href="#/queue?run=${encodeURIComponent(pipeline.runId)}&kind=qa_validation"><i class="ph ph-tray"></i>Review queue${pendingCount ? ` (${fmt(pendingCount)})` : ''}</a>`;
+  const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${reviewLink}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
   const list = `<div class="pipeline-run">
     ${head(`<span title="${esc(pipeline.runId)}">${esc(title)}</span>`, run ? describeRun(run) + policy : esc(pipeline.runId), actions)}
     ${pipeline.pending || pipeline.error ? pipeline.notice() : ''}

@@ -1,4 +1,10 @@
+import time
+from uuid import uuid4
+
+import psycopg
 from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
+from pydantic import SecretStr
 
 from src.app_config import app_config
 from src.main import app
@@ -32,3 +38,41 @@ def test_default_yaml_keeps_existing_run_directory(tmp_path, monkeypatch):
     monkeypatch.setattr(app_config.pipeline, "data_dir", tmp_path)
     with TestClient(app) as client:
         assert client.app.state.pipeline_config.app.data_dir == tmp_path
+
+
+def test_review_database_pool_reuses_connections_and_closes_on_shutdown(tmp_path, monkeypatch, review_database):
+    config_path = tmp_path / "pipeline.yaml"
+    config_path.write_text("app: {title: Review Pool Test}\n", encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", config_path)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", tmp_path / "data")
+    monkeypatch.setattr(app_config.openai, "api_key", None)
+
+    application_name = f"review-pool-test-{uuid4().hex}"
+    tagged_database_url = make_conninfo(review_database, application_name=application_name)
+    monkeypatch.setattr(app_config, "review_database_url", SecretStr(tagged_database_url))
+
+    with psycopg.connect(review_database, autocommit=True) as observer:
+
+        def read_sessions() -> set[int]:
+            rows = observer.execute(
+                "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = %s",
+                (application_name,),
+            )
+            return {pid for (pid,) in rows}
+
+        with TestClient(app) as client:
+            first_response = client.get("/api/v1/validation/reviews")
+            assert first_response.status_code == 200
+            initial_sessions = read_sessions()
+            assert initial_sessions
+
+            for _ in range(3):
+                response = client.get("/api/v1/validation/reviews")
+                assert response.status_code == 200
+
+            assert read_sessions() == initial_sessions
+
+        deadline = time.monotonic() + 2.0
+        while read_sessions() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not read_sessions()

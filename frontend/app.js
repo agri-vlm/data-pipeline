@@ -12,7 +12,7 @@ const S = {};         // per-screen UI state, kept across navigation
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four'], ['activity', 'Activity', 'ph-clock-counter-clockwise']] },
   { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
-  { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => QUEUE.length], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()]] }
+  { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => queueCount()], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()]] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
 const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources', newbatch: 'report' };
@@ -185,7 +185,7 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('find').focus(); return; }
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if ((typing && !(e.key === 'Escape' && route() === 'qa_validation')) || e.metaKey || e.ctrlKey || e.altKey) return;
   const h = KEYS[route()]?.[e.key.toLowerCase()];
   if (h) { e.preventDefault(); h(e); render(); }
 });

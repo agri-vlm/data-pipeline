@@ -17,6 +17,7 @@ from pydantic_ai.models.function import FunctionModel
 from src.app_config import PipelineConfig
 from src.datasets.schema import SelectionRequest
 from src.datasets.service import DatasetService
+from src.runs.checkpoints import Checkpoints
 from src.runs.policy import ActivePolicy, hash_json
 from src.runs.router import router
 from src.runs.service import RunService
@@ -80,7 +81,7 @@ def pipeline(tmp_path):
             policy = ActivePolicy(
                 app.state.policy, hash_json([config.glossary.version, sorted(config.glossary.load().items())])
             )
-        app.state.run_service = RunService(config, models, datasets, policy)
+        app.state.run_service = RunService(config, models, datasets, policy, Checkpoints(tmp_path / "api-runs"))
         try:
             yield
         finally:

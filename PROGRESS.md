@@ -1,5 +1,17 @@
 # Progress
 
+### 2026-12-29 09:59 UTC+07:00 — Raw source ingestion and versioned label joins (#48)
+
+| Commit | Change |
+|---|---|
+| `7fb64a9` feat(pipeline): preserve raw files in bronze | Bronze keeps the exact bytes of mixed files. Sources need no licence or mapping before ingestion. |
+| `452e727` feat(pipeline): transform silver rows and publish curated datasets | Mapping runs after ingestion. Invalid rows go to quarantine with a reason, and only rows with confirmed rights are published. |
+| `d1669c1` feat(pipeline): join independent source revisions in silver | New labels need no second upload of the questions. Each result records both revisions and both keys. |
+| `24b72c7` feat(console): add raw source ingestion and bronze explorer | People ingest, explore, map and publish from the console. A redraw no longer loses the files that a person selects. |
+| `227ea5c` fix(console): recover raw source navigation from stale scripts | A browser with an old cached script reloads the correct screen. |
+
+Check: `uv run pytest` passed with Chromium and PostgreSQL.
+
 ### 2026-12-28 19:47 UTC+07:00 — Human review of pending translations (#37)
 
 | Commit | Change |
@@ -124,11 +136,3 @@ Check: 362 backend tests and all 7 pre-commit hooks passed. A live smoke test on
 | `a7a3f6e` refactor(validation): tighten rules, judges and service and update prompts | Guard image path traversal and run ID mismatches, simplify adapters, and refine translation and judge prompts (`draft-4`, `val-draft-2`) |
 
 Check: 234 backend tests and all 7 pre-commit hooks passed. On 100 random `phase1-en-v3.2` pairs with `openai:gpt-6-luna` (`gen=low`, `val=medium`, updated prompts), attempt 1 had 0 blocking rule errors and 300/300 valid judge votes; 16 of 19 repaired pairs passed attempt 2 (final: 97 pass, 3 pending), and full-batch resume took 0.005 s with 0 model calls.
-
-### 2026-12-25 21:10 UTC+07:00 — HLD diagram and stage docs alignment
-
-| Commit | Change |
-|---|---|
-| `599596f` docs(architecture): redraw hld diagram and align stage docs | Redrew the HLD diagram, removed Jev, renamed Gold EN/VI to Curated English/Gold, and aligned stage docs |
-
-Check: 171 backend tests and all pre-commit hooks passed.

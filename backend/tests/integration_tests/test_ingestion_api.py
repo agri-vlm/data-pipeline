@@ -171,6 +171,119 @@ def test_only_eligible_joined_rows_reach_selection(client, tmp_path, train_only)
     assert client.post(SOURCE + "/curate", json=publish | {"license": "MIT"}).status_code == 409
 
 
+def test_legacy_silver_run_resolves_local_source_and_keys(client, tmp_path):
+    run_id = "26a04f4b-d858-4ca3-9497-a584271c1eed"
+    folder = tmp_path / "data/silver/qa/v1" / run_id
+    folder.mkdir(parents=True)
+    saved = {
+        "run_id": run_id,
+        "source": "qa/v1",
+        "created_at": "2026-12-01T00:00:00Z",
+        "table": "a.csv",
+        "columns": {"question_text": "question", "answer": "answer", "image_id": "image"},
+        "metadata_table": "b.csv",
+        "metadata_columns": {"image_id": "photo"},
+        "accepted_count": 1,
+        "quarantine_count": 0,
+        "sample": [],
+        "quarantine_sample": [],
+    }
+    path = folder / "result.json"
+    path.write_text(json.dumps(saved))
+    (result,) = client.get(SOURCE + "/silver").json()
+    assert (result["metadata_source"], result["qa_key"], result["metadata_key"]) == ("qa/v1", "image", "photo")
+    assert json.loads(path.read_bytes()) == saved
+
+
+def test_join_reuses_qa_and_pins_each_metadata_revision(client, tmp_path):
+    qa = (
+        b"qa_id,question,answer,question_category,image_id,ref,split\n"
+        b"q1,Crop?,Rice,Plant,image.png,001,test\n"
+        b"q2,Crop?,Rice,Plant,other.png,002,test\n"
+    )
+    ingest(client, {"data.csv": qa})
+    for revision, disease in [("v1", "Rust"), ("v2", "Blast")]:
+        labels = f"code,crop,disease,category,severity,split_group_id\n001,Rice,{disease},Fungal,Mild,group1\n"
+        ingest(client, {"data.csv": labels.encode()}, name="labels", revision=revision, train_only=revision == "v1")
+    data = tmp_path / "data"
+    (data / "staging").rename(data / "offline")
+    bronze = data / "bronze/sources"
+    originals = {path: path.read_bytes() for path in bronze.rglob("*") if path.is_file()}
+    request = {
+        "table": "data.csv",
+        "columns": client.get(SOURCE + "/profile").json()["tables"][0]["suggestions"],
+        "metadata_table": "data.csv",
+        "metadata_source": "labels/v1",
+        "metadata_columns": {field: field for field in ["crop", "disease", "category", "severity", "split_group_id"]},
+        "qa_key": "ref",
+        "metadata_key": "code",
+    }
+    endpoint = SOURCE + "/silver"
+    first = client.post(endpoint, json=request)
+    assert first.status_code == 200, first.text
+    first = first.json()
+    assert first["source"] == "qa/v1" and first["metadata_source"] == "labels/v1"
+    assert (first["qa_key"], first["metadata_key"]) == ("ref", "code")
+    assert first["accepted_count"] == first["quarantine_count"] == 1
+    assert first["sample"][0]["image_id"] == "image.png"
+    assert first["sample"][0]["disease"] == "Rust"
+    assert first["quarantine_sample"][0]["reason"] == "missing metadata match"
+    second = client.post(endpoint, json=request | {"metadata_source": "labels/v2"}).json()
+    assert first["run_id"] != second["run_id"]
+    assert second["sample"][0]["disease"] == "Blast"
+    assert client.get(endpoint).json() == [second, first]
+    assert client.get("/api/v1/ingestion/sources/labels/v1/silver").json() == []
+    publish = {"license": "CC BY 4.0", "rights_confirmed": True}
+    denied = client.post(SOURCE + "/curate", json=publish | {"run_id": first["run_id"]})
+    assert denied.status_code == 409 and "training-only" in denied.text
+    assert client.get("/api/v1/datasets").json() == []
+    success = client.post(SOURCE + "/curate", json=publish | {"run_id": second["run_id"]})
+    assert success.status_code == 200 and success.json()["total_pairs"] == 1
+    assert {path: path.read_bytes() for path in bronze.rglob("*") if path.is_file()} == originals
+
+
+def test_cross_source_join_rejects_unsafe_or_unavailable_inputs(client, tmp_path):
+    ingest(client, {"a.csv": b"question,answer,image_id\nCrop?,Rice,a\n"})
+    table = stage(client, "labels.csv", b"photo,crop\na,Rice\n")
+    client.put("/api/v1/ingestion/sources/labels/v1", json={"upload_ids": [table["upload_id"]]})
+    request = {
+        "table": "a.csv",
+        "columns": {"question_text": "question", "answer": "answer", "image_id": "image_id"},
+        "metadata_source": "labels/v1",
+        "metadata_table": "labels.csv",
+        "metadata_columns": {"image_id": "photo", "crop": "crop"},
+    }
+    endpoint = SOURCE + "/silver"
+    assert client.post(endpoint, json=request).status_code == 409
+    assert client.post(endpoint, json=request | {"metadata_source": "labels/missing"}).status_code == 404
+    client.post(RUNS, json={"name": "labels", "revision": "v1"})
+    for invalid in [
+        {"metadata_source": "../v1"},
+        {"metadata_source": "labels/v1/other"},
+        {"metadata_table": None},
+        {"metadata_source": "qa/v1", "metadata_table": "a.csv"},
+        {"metadata_table": "a.csv"},
+        {"qa_key": "image_id"},
+        {"metadata_key": "photo"},
+        {"qa_key": "missing", "metadata_key": "photo"},
+        {
+            "metadata_source": None,
+            "metadata_table": None,
+            "metadata_columns": {},
+            "qa_key": "image_id",
+            "metadata_key": "photo",
+        },
+    ]:
+        assert client.post(endpoint, json=request | invalid).status_code == 422, invalid
+    assert client.get(endpoint).json() == []
+    run = client.post(endpoint, json=request).json()
+    assert (run["qa_key"], run["metadata_key"]) == ("image_id", "photo")
+    assert run["sample"][0]["crop"] == "Rice"
+    (tmp_path / "data/bronze/sources/labels/v1/raw/labels.csv").write_bytes(b"tampered")
+    assert client.post(endpoint, json=request).status_code == 422
+    assert client.get(endpoint).json() == [run]
+
+
 def test_curated_import_still_rejects_a_group_across_splits(client):
     rows = (
         b"qa_id,question,answer,question_category,image_id,crop,disease,category,severity,split_group_id,split\n"

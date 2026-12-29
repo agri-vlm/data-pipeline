@@ -91,8 +91,8 @@ Open questions from the [Databricks Free Edition limitations](https://docs.datab
 ## Datasets and selections
 
 The console separates [raw sources](raw-data-ingestion.md) from curated datasets.
-Bronze stores original files before profiling. Silver can join two tables from a single revision.
-Each run records the input revision and join columns, applies mappings and separates rejected rows.
+Bronze stores original files before profiling. Silver can join independently versioned QA and metadata tables.
+Each run records the input revisions and join columns, applies mappings and separates rejected rows.
 The operator can publish accepted rows with a licence and confirmed rights.
 The curated importer validates both Silver exports and direct Parquet imports. Only curated datasets enter selection.
 

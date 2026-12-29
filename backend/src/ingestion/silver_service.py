@@ -37,7 +37,11 @@ class SilverService:
             qa = self._read_table(files, request.table, connection)
             metadata = None
             if request.metadata_table is not None:
-                if request.metadata_table == request.table:
+                metadata_source = request.metadata_source or key
+                if metadata_source != key:
+                    self._get_published(metadata_source)
+                    files = self._bronze.raw_files(metadata_source)
+                elif request.metadata_table == request.table:
                     raise ValueError("Choose a separate metadata table.")
                 metadata = self._read_table(files, request.metadata_table, connection)
             accepted, rejected = self._transformer.transform(
@@ -77,7 +81,11 @@ class SilverService:
                 raise ValueError("Supply the licence that permits this use.")
             if result.license and result.license != request.license:
                 raise SourceConflict("This result was published under a different licence.")
-            data = self._silver.export_curated(result, self._datasets.store.columns, source.train_only)
+            train_only = source.train_only
+            if result.metadata_source and result.metadata_source != source.key:
+                metadata = self._get_published(result.metadata_source)
+                train_only = train_only or metadata.train_only
+            data = self._silver.export_curated(result, self._datasets.store.columns, train_only)
             dataset = self._datasets.import_dataset(data, source.key)
             self._silver.record_publication(result, dataset.dataset_id, request.license)
             return dataset

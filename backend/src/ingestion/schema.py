@@ -70,6 +70,7 @@ class SilverRequest(BaseModel):
 
     table: str
     columns: dict[str, str]
+    metadata_source: SourceKey | None = None
     metadata_table: str | None = Field(default=None, min_length=1)
     metadata_columns: dict[str, str] = Field(default_factory=dict)
     qa_key: str | None = Field(default=None, min_length=1)
@@ -80,7 +81,7 @@ class SilverRequest(BaseModel):
         if (self.qa_key is None) != (self.metadata_key is None):
             raise ValueError("Choose both join columns.")
         if self.metadata_table is None:
-            if self.metadata_columns or self.qa_key:
+            if self.metadata_source or self.metadata_columns or self.qa_key:
                 raise ValueError("Choose a metadata table for this join.")
         elif self.qa_key is None:
             # Older requests and saved results joined on the mapped image IDs.
@@ -101,6 +102,12 @@ class SilverResult(SilverRequest):
     sample: list[dict]
     dataset_id: str | None = None
     license: str | None = None
+
+    @model_validator(mode="after")
+    def pin_metadata_source(self) -> Self:
+        if self.metadata_table and not self.metadata_source:
+            self.metadata_source = self.source
+        return self
 
 
 class CurationRequest(BaseModel):

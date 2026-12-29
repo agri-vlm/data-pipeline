@@ -425,12 +425,24 @@ ACTIONS.raw_manifest = el => manifestViewer.open(el.dataset.name, el.dataset.rev
 ACTIONS.raw_run = el => pipeline.runRawSource(el.dataset.name, el.dataset.rev);
 ACTIONS.raw_poll = el => pipeline.refreshRawRun(el.dataset.id);
 ACTIONS.raw_verify = el => pipeline.verifyRawSource(el.dataset.name, el.dataset.rev);
+// An older cached console can load the Sources list without the matching ingestion screens.
+function reloadRawScreen(route) {
+  const url = new URL(location.href);
+  url.searchParams.set('v', Date.now());
+  url.hash = '/' + route;
+  location.assign(url);
+}
+
 ACTIONS.raw_new = () => {
+  if (typeof newRawDraft !== 'function') return reloadRawScreen('addsource');
   S.add = newRawDraft();
   go('addsource');
 };
 ACTIONS.raw_explore = el => {
   const { name, rev } = el.dataset;
+  if (typeof openExplorer !== 'function') {
+    return reloadRawScreen(`explore?name=${encodeURIComponent(name)}&revision=${encodeURIComponent(rev)}`);
+  }
   openExplorer(name, rev);
 };
 

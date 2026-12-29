@@ -281,6 +281,27 @@ def test_raw_form_keeps_files_picked_during_a_background_render(tmp_path, raw_co
     assert page.locator(".raw-files li").count() == 1
 
 
+def test_raw_navigation_recovers_from_a_cached_ingestion_script(tmp_path, raw_console):
+    page = raw_console
+
+    # The previous console registered a different form and had no Bronze explorer.
+    def serve_legacy_script(route):
+        route.fulfill(content_type="application/javascript", body="SCREENS.addsource = {title: 'Add source'};")
+
+    sources = "http://127.0.0.1:5173/#/sources"
+    table = tmp_path / "labels.csv"
+    table.write_text("photo,crop\n001,Rice\n", encoding="utf-8")
+    page.route("**/screens/add-source.js*", serve_legacy_script, times=1)
+    page.goto(sources)
+    add_table_source(page, "labels", "v1", table)
+
+    page.route("**/screens/add-source.js*", serve_legacy_script, times=1)
+    page.goto(sources)
+    page.locator('tr[data-raw-source="labels/v1"]').get_by_role("button", name="Explore").click()
+    page.locator("#table-profiles", has_text="labels.csv").wait_for()
+    assert page.locator('[name="qa_source"]').input_value() == "labels/v1"
+
+
 def test_raw_console_remaps_independent_metadata_revisions(tmp_path, raw_console):
     page = raw_console
     page.goto("http://127.0.0.1:5173/#/sources")

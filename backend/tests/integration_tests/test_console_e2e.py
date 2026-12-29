@@ -166,7 +166,188 @@ def test_console_with_local_api(tmp_path, monkeypatch):
             with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
                 assert app.state.active_policy_version is None
         except Exception:
-            print(errors, page.locator("body").inner_text()[:1200])
+            print(errors, page.locator("body").inner_text()[-1600:])
             raise
         finally:
             browser.close()
+
+
+@pytest.fixture
+def raw_console(tmp_path, monkeypatch):
+    playwright = pytest.importorskip("playwright.sync_api")
+    path = tmp_path / "raw.yaml"
+    path.write_text("app: {data_dir: data}\n", encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", path)
+
+    frontend = Path(__file__).resolve().parents[3] / "frontend"
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+        page = browser.new_page()
+        page.set_default_timeout(15000)
+        page.route("https://**/*", lambda route: route.abort())
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
+                yield page
+                assert not errors
+        except Exception:
+            print(errors, page.locator("body").inner_text()[-1600:])
+            raise
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("with_images", [False, True], ids=["qa_only", "published"])
+def test_raw_ingestion_console(tmp_path, raw_console, with_images):
+    page = raw_console
+    csv_path = tmp_path / "qa_custom.csv"
+    csv_path.write_text(
+        "qa_id,question,answer,image_id,split,question_category,original_note\n"
+        "q1,Which crop?,Tomato,leaf.png,train,Plant,keep me\n"
+        "q2,Which disease?,,leaf.png,train,Disease,blank answer\n",
+        encoding="utf-8",
+    )
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text(
+        '[{"image_id":"leaf.png","crop":"Tomato","disease":"Blight",'
+        '"category":"Fungal","severity":"Mild","split_group_id":"leaf-1"}]',
+        encoding="utf-8",
+    )
+    uploads = [metadata, csv_path]
+    if with_images:
+        image_path = tmp_path / "leaf.png"
+        image_path.write_bytes(b"invalid image")
+        uploads.append(image_path)
+
+    page.goto("http://127.0.0.1:5173/#/sources")
+    page.get_by_role("button", name="Add raw source").click()
+    page.locator('input[name="name"]').fill("qa_e2e")
+    page.locator('input[name="revision"]').fill("v1")
+    page.locator('input[name="provenance"]').fill("Field survey")
+    page.locator('input[type="file"]').set_input_files(uploads)
+    page.get_by_role("button", name="Ingest to Bronze").click()
+    page.locator("#table-profiles", has_text="original_note").wait_for()
+    assert page.locator('[name="qa_table"]').input_value() == "qa_custom.csv"
+    page.locator('[name="metadata_table"]').select_option("metadata.json")
+    page.get_by_role("button", name="Build Silver").click()
+    page.locator("#silver-results", has_text="missing answer").wait_for()
+    page.locator('[name="curate_license"]').fill("CC BY 4.0")
+    publish = page.get_by_role("button", name="Publish curated dataset")
+    assert publish.is_disabled()
+    page.locator('[name="rights_confirmed"]').check()
+    publish.click()
+    page.get_by_role("button", name="Open in Sources").click()
+    page.wait_for_url("**/#/sources")
+    page.reload()
+    row = page.locator('tr[data-raw-source="qa_e2e/v1"]')
+    row.get_by_text("Ingested", exact=True).wait_for()
+    row.get_by_text("Not requested", exact=True).wait_for()
+    if with_images:
+        row.get_by_role("button", name="Verify", exact=True).click()
+        row.get_by_text("Failed", exact=True).wait_for()
+        row.get_by_text("unsupported image header", exact=False).wait_for()
+    else:
+        assert row.get_by_role("button", name="Verify", exact=True).count() == 0
+    row.get_by_role("button", name="Explore").click()
+    page.locator("#silver-results", has_text="Published").wait_for()
+    page.get_by_role("button", name="Back to Sources").click()
+    row.get_by_role("button", name="Manifest").click()
+    page.locator(".manifest-viewer .raw-manifest", has_text='"qa_e2e"').wait_for()
+
+
+def add_table_source(page, name, revision, table):
+    page.get_by_role("button", name="Add raw source").click()
+    page.locator('input[name="name"]').fill(name)
+    page.locator('input[name="revision"]').fill(revision)
+    page.locator('input[type="file"]').set_input_files(table)
+    page.locator(".raw-files", has_text=table.name).wait_for()
+    page.get_by_role("button", name="Ingest to Bronze").click()
+    page.locator("#table-profiles", has_text=table.name).wait_for()
+    page.get_by_role("button", name="Back to Sources").click()
+
+
+def test_raw_form_keeps_files_picked_during_a_background_render(tmp_path, raw_console):
+    page = raw_console
+    page.goto("http://127.0.0.1:5173/#/addsource")
+    table = tmp_path / "labels.csv"
+    table.write_text("photo,crop\n001,Rice\n", encoding="utf-8")
+    with page.expect_file_chooser() as chooser:
+        page.locator("label.drop").click()
+    # A late API response redraws the page while the file dialog is open.
+    page.evaluate("render()")
+    chooser.value.set_files(table)
+    page.locator(".raw-files", has_text="labels.csv").wait_for()
+    assert page.locator(".raw-files li").count() == 1
+
+
+def test_raw_console_remaps_independent_metadata_revisions(tmp_path, raw_console):
+    page = raw_console
+    page.goto("http://127.0.0.1:5173/#/sources")
+    table = tmp_path / "data.csv"
+    for name, revision, rows in [
+        ("qa", "v1", "image_id,ref,question,answer\nleaf.png,001,Crop?,Rice\n"),
+        ("labels", "v1", "code,disease\n001,Rust\n"),
+        ("labels", "v2", "code,disease\n001,Blast\n"),
+    ]:
+        table.write_text(rows, encoding="utf-8")
+        add_table_source(page, name, revision, table)
+
+    page.locator('tr[data-raw-source="qa/v1"]').get_by_role("button", name="Explore").click()
+    source = page.locator('[name="metadata_source"]')
+    metadata = page.locator('[name="metadata_table"]')
+    qa_key = page.locator('[name="qa_key"]')
+    metadata_key = page.locator('[name="metadata_key"]')
+    results = page.locator("#silver-results")
+    for revision, disease in [("v1", "Rust"), ("v2", "Blast")]:
+        source.select_option(f"labels/{revision}")
+        metadata.select_option("data.csv")
+        qa_key.select_option("ref")
+        metadata_key.select_option("code")
+        page.get_by_role("button", name="Build Silver").click()
+        results.get_by_text(disease, exact=True).wait_for()
+        rights = results.locator("label.check").inner_text()
+        assert "qa/v1" in rights and f"labels/{revision}" in rights
+    page.reload()
+    first = results.locator("tr[data-silver-run]", has_text="labels/v1")
+    first.get_by_role("button", name="Remap", exact=True).click()
+    page.wait_for_function("""() => document.querySelector('[name="metadata_key"]')?.value === "code" """)
+    assert source.input_value() == "labels/v1"
+    assert metadata.input_value() == "data.csv"
+    assert qa_key.input_value() == "ref"
+    page.get_by_role("button", name="Build Silver").click()
+    results.get_by_text("Rust", exact=True).wait_for()
+    assert results.locator("tr[data-silver-run]").count() == 3
+
+
+def test_raw_console_blocks_a_failed_metadata_load_and_switches_qa(tmp_path, raw_console):
+    page = raw_console
+    page.goto("http://127.0.0.1:5173/#/sources")
+    table = tmp_path / "pairs.csv"
+    table.write_text("question,answer,image_id\nCrop?,Rice,image.png\n")
+    for name in ("qa", "other"):
+        add_table_source(page, name, "v1", table)
+    page.locator('tr[data-raw-source="qa/v1"]').get_by_role("button", name="Explore").click()
+    metadata = page.locator('[name="metadata_source"]')
+    build = page.get_by_role("button", name="Build Silver")
+    page.route("**/sources/other/v1/profile", lambda route: route.abort(), times=1)
+    metadata.select_option("other/v1")
+    page.locator("#silver-builder [role=alert]").wait_for()
+    assert build.is_disabled()
+    metadata.select_option("qa/v1")
+    assert build.is_enabled()
+    # A response for the previous revision must not overwrite the selection.
+    pending = []
+    page.route("**/sources/other/v1/profile", pending.append, times=1)
+    with page.expect_request("**/sources/other/v1/profile"):
+        metadata.select_option("other/v1")
+    assert build.is_disabled()
+    metadata.select_option("qa/v1")
+    with page.expect_response("**/sources/other/v1/profile"):
+        pending[0].fulfill(json={"tables": [{"filename": "stale.csv", "columns": []}]})
+    assert build.is_enabled()
+    assert page.locator('[name="metadata_table"] option[value="stale.csv"]').count() == 0
+    page.locator('[name="qa_source"]').select_option("other/v1")
+    page.wait_for_url("**/#/explore?name=other&revision=v1")
+    page.locator("#table-profiles", has_text="pairs.csv").wait_for()
+    assert metadata.input_value() == "other/v1"

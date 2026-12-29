@@ -88,7 +88,7 @@ uv run python -m src.calibration final --run-id pilot-1
 
 ## Ingest a source
 
-Declare a [source](../architecture/ingestion.md#sources) in YAML.
+Use the [console](#upload-a-raw-source) or declare a [source](../architecture/ingestion.md#sources) in YAML.
 For QA without images, set `qa_only: true` and map `question_text` and `answer`. Omit `images` and `image_source`.
 
 Keep YAML files in the git-ignored `data/sources/`. This one, `data/sources/field_photos.yaml`, reads a CSV file of field photos and its image folder:
@@ -149,6 +149,35 @@ Start the API from `backend/` with the same configuration you would use for the 
 ```bash
 PIPELINE_CONFIG_PATH=configs/pilot.yaml uv run uvicorn src.main:app
 ```
+
+### Upload a raw source
+
+1. Open [Sources](http://127.0.0.1:5173/#/sources) and select **Add raw source**.
+2. Select one or more CSV, Parquet, JSON, JSONL, JPEG, PNG, WebP or image ZIP files.
+3. Check the name and revision. Add provenance, a licence or a training restriction if applicable.
+4. Select **Ingest to Bronze**. The explorer shows each table separately, including any unreadable files.
+5. For QA data, select the QA table. Map at least `question_text` and `answer`.
+6. Optionally choose a metadata source and table. Select one join column per table.
+7. Select **Build Silver**. Inspect the accepted rows and quarantine reasons.
+8. Use **Remap** to change the mapping and build another result from the same files.
+9. Supply a licence and confirm usage rights. Select **Publish curated dataset** and then **Open in Sources**.
+
+If metadata arrives later, ingest it as a separate source, such as `plantdoc_metadata/v1`.
+Return to **Sources** and select **Explore** on the original QA revision, such as `plantdoc_qa/v1`.
+Choose `plantdoc_metadata/v1` as the metadata source. Select its table and map the label columns.
+For example, join `image_id` in the QA table to `filename` in the metadata table when the values match.
+Each key must identify at most one metadata row. Several questions can refer to the same image.
+To try newer labels, select `plantdoc_metadata/v2` and build Silver again. The earlier result still refers to `v1`.
+
+Publication requires QA and image IDs, question categories, labels, split groups and splits.
+Map `split_group_id` to an existing split group. A leaf identifier alone does not establish a split group.
+For photos alone, stop after step 4. You can select **Verify** in **Sources** to check image headers and hashes.
+A failed check leaves Bronze intact. Use **Manifest** to inspect a revision or **Explore** to reopen its tables and results.
+
+The [raw ingestion API](../architecture/raw-data-ingestion.md#workflow-and-api) stores files under `<app.data_dir>`.
+Keep uploads in `staging/` until Bronze commits the revision. The registry lives in `sources/registry/`.
+The explorer reads published originals from `bronze/sources/<name>/<revision>/raw/`.
+Each `silver/<name>/<revision>/<run_id>/` contains `records.parquet`, `quarantine.parquet` and `result.json`.
 
 ### Import and select a sample
 

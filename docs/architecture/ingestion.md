@@ -4,7 +4,8 @@ This page specifies how images enter the pipeline, how they are deduplicated and
 
 ## Sources
 
-Bronze preserves original files before mapping.
+Use [Add raw source](raw-data-ingestion.md) in the console for original files, including mixed schemas and photos alone.
+The console applies mappings in Silver. A parsing error affects only the profile of its table.
 
 The offline YAML importer applies a declared mapping during ingestion. It accepts these source kinds.
 
@@ -43,6 +44,12 @@ data/bronze/sources/<name>/<revision>/records.parquet  # YAML
 The console stores the exact bytes of each uploaded file. YAML snapshots store mapped values as text.
 Both paths use a shared image store and commit the manifest last.
 An unreadable ZIP stops ingestion. Changed inputs require a new revision.
+
+The console joins a QA table to one metadata table from the same revision or another published revision.
+Select one key column per table. The default uses the two mapped image IDs.
+Each Silver run records both source revisions, tables, keys and mappings alongside the accepted and quarantined rows.
+A training restriction on either source applies to the joined result.
+Publication uses the supplied labels, splits and split groups. The sections below describe the broader curation design.
 
 A QA-only snapshot has an empty image table. Its image IDs remain source values until a later stage links them.
 Optional file verification leaves the snapshot unchanged. Curation still enforces grouping and split requirements.

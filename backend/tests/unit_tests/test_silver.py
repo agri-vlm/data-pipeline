@@ -297,3 +297,58 @@ def test_join_keys_do_not_silently_replace_conflicting_image_ids(connection):
     )
     assert accepted.fetchall() == []
     assert rejected.select("image_id, reason").fetchall() == [("first", "conflicting image_id")]
+
+
+def test_quarantines_unsupported_answer_type_from_qa_and_metadata(connection):
+    qa = connection.sql(
+        """
+        SELECT * FROM (VALUES
+            ('Q1', 'img1', 'Crop?', 'Rice', ' open '),
+            ('Q2', 'img2', 'Healthy?', 'Yes', 'Closed'),
+            ('Q3', 'img3', 'Blank?', 'Ok', '   '),
+            ('Q4', 'img4', 'Null?', 'Ok', NULL),
+            ('Q5', 'img5', 'Free?', 'Details', 'free_form'),
+            ('Q6', 'img6', 'Meta bad?', 'Details', NULL),
+            ('Q7', 'img7', 'Meta ok?', 'Yes', NULL),
+            ('Q8', 'img8', 'Line break?', 'Yes', E'open\\n'),
+            ('Q9', 'img9', 'Tab only?', 'Yes', E'\\t')
+        ) AS t(qid, img, q, a, atype)
+        """
+    )
+    metadata = connection.sql(
+        """
+        SELECT * FROM (VALUES
+            ('img1', NULL),
+            ('img2', NULL),
+            ('img3', NULL),
+            ('img4', NULL),
+            ('img5', NULL),
+            ('img6', 'free_form'),
+            ('img7', ' OPEN '),
+            ('img8', NULL),
+            ('img9', NULL)
+        ) AS m(img, atype)
+        """
+    )
+    usable, quarantine = SilverTransformer().transform(
+        qa,
+        {"qa_id": "qid", "image_id": "img", "question_text": "q", "answer": "a", "answer_type": "atype"},
+        metadata,
+        {"image_id": "img", "answer_type": "atype"},
+    )
+
+    usable_rows = rows_as_dicts(usable)
+    assert [(row["qa_id"], row["answer_type"]) for row in usable_rows] == [
+        ("Q1", "open"),
+        ("Q2", "Closed"),
+        ("Q3", None),
+        ("Q4", None),
+        ("Q7", "OPEN"),
+        ("Q8", "open\n"),
+        ("Q9", "\t"),
+    ]
+    quarantine_rows = rows_as_dicts(quarantine)
+    assert [(row["qa_id"], row["answer_type"], row["reason"]) for row in quarantine_rows] == [
+        ("Q5", "free_form", "unsupported answer_type"),
+        ("Q6", "free_form", "unsupported answer_type"),
+    ]

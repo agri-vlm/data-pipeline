@@ -52,7 +52,7 @@ Map the two tables separately. Choose one join column per table. Default to the 
 Match trimmed text by exact equality. Preserve leading zeros. Blank keys never match.
 Join keys do not overwrite canonical image IDs. Several QA rows can share one metadata row.
 Multiple matches must never multiply QA rows.
-Quarantine missing questions or answers, duplicate QA identifiers and missing or ambiguous metadata matches.
+Quarantine missing questions or answers, unsupported `answer_type` values, duplicate QA identifiers and missing or ambiguous metadata matches.
 Quarantine conflicts between mapped QA and metadata values.
 Keep the source row and reason for each rejection. Row numbers start at one and exclude the header. A bad row does not block other rows.
 Store results under the QA revision. Record both revisions, tables, mappings and join columns.

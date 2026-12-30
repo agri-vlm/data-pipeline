@@ -407,3 +407,22 @@ def test_reject_invalid_upload_references_and_unreadable_tables(client):
     assert client.post(endpoint, json={"upload_ids": ["../outside"]}).status_code == 422
     unknown = "a94a8fe4-f2c1-484b-a3fb-283059012c4c"
     assert client.post(endpoint, json={"upload_ids": [unknown]}).status_code == 404
+
+
+def test_unsupported_answer_type_quarantined_without_blocking_curation(client):
+    rows = (
+        b"qa_id,question,answer,answer_type,question_category,image_id,crop,disease,category,severity,split_group_id,split\n"
+        b"F1,Crop?,Rice,Open,Plant,a.png,Rice,Blast,Fungal,Mild,g1,train\n"
+        b"F2,Describe?,Details,free_form,Plant,b.png,Rice,Blast,Fungal,Mild,g2,train\n"
+    )
+    ingest(client, {"pairs.csv": rows})
+    columns = client.get(SOURCE + "/profile").json()["tables"][0]["suggestions"]
+    run = client.post(SOURCE + "/silver", json={"table": "pairs.csv", "columns": columns}).json()
+    assert run["accepted_count"] == 1
+    assert run["quarantine_count"] == 1
+    assert run["quarantine_sample"][0]["qa_id"] == "F2"
+    assert run["quarantine_sample"][0]["reason"] == "unsupported answer_type"
+    publish = {"run_id": run["run_id"], "license": "CC BY 4.0", "rights_confirmed": True}
+    response = client.post(SOURCE + "/curate", json=publish)
+    assert response.status_code == 200, response.text
+    assert response.json()["total_pairs"] == 1

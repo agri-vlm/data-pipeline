@@ -4,6 +4,7 @@ import duckdb
 from duckdb import ColumnExpression, ConstantExpression, DuckDBPyRelation, FunctionExpression
 
 from src.ingestion.bronze_store import RECORD_FIELDS
+from src.ingestion.curated_pair import ANSWER_TYPES
 
 SILVER_FIELDS = (*RECORD_FIELDS, "split_group_id")
 _REQUIRED_QA_FIELDS = ("question_text", "answer")
@@ -163,10 +164,14 @@ class SilverTransformer:
         reason_sql = f"concat_ws('; ', {', '.join(reason_parts)}) AS row_issue"
         select_sql = ", ".join((*select_fields, "source_row", reason_sql))
         merged = joined.query("joined", f"SELECT {select_sql} FROM joined")
-        # Check the final identifier because metadata can fill a missing QA identifier.
+        # Check the final values because metadata can fill a missing QA identifier or answer_type.
+        # The importer reads a whitespace-only answer_type as blank, so it stays usable here.
+        allowed_answer_types = ", ".join(f"'{value}'" for value in ("", *ANSWER_TYPES))
         return merged.query(
             "merged",
-            """SELECT *, concat_ws('; ', NULLIF(row_issue, ''),
+            f"""SELECT *, concat_ws('; ', NULLIF(row_issue, ''),
+                CASE WHEN lower(trim(answer_type, E' \\t\\r\\n')) NOT IN ({allowed_answer_types})
+                    THEN 'unsupported answer_type' END,
                 CASE WHEN qa_id IS NOT NULL AND count(*) OVER (PARTITION BY qa_id) > 1
                     THEN 'duplicate qa_id' END) AS reason FROM merged""",
         )

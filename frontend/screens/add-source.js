@@ -96,7 +96,7 @@ async function ingestToBronze() {
     pipeline.upsertRawSource(updated);
 
     if (updated.status === 'INGESTED') {
-      d.busy = '';
+      if (S.add === d) S.add = newRawDraft();
       openExplorer(updated.name, updated.revision);
     } else {
       d.error = updated.issues.join(' ') || 'Ingestion did not complete. Retry from Sources.';

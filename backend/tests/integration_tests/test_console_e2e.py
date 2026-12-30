@@ -372,3 +372,35 @@ def test_raw_console_blocks_a_failed_metadata_load_and_switches_qa(tmp_path, raw
     page.wait_for_url("**/#/explore?name=other&revision=v1")
     page.locator("#table-profiles", has_text="pairs.csv").wait_for()
     assert metadata.input_value() == "other/v1"
+
+
+def test_add_source_clears_draft_after_success_and_keeps_it_after_failure(tmp_path, raw_console):
+    page = raw_console
+    table = tmp_path / "pairs.csv"
+    table.write_text("question,answer\nCrop?,Rice\n", encoding="utf-8")
+
+    page.goto("http://127.0.0.1:5173/#/sources")
+    page.get_by_role("button", name="Add raw source").click()
+    page.locator('input[name="name"]').fill("draft_test")
+    page.locator('input[name="revision"]').fill("v1")
+    page.locator('input[name="license"]').fill("CC BY 4.0")
+    page.locator('input[name="provenance"]').fill("Field survey")
+    page.locator('input[type="file"]').set_input_files(table)
+    page.locator(".raw-files", has_text="pairs.csv").wait_for()
+
+    page.route("**/api/v1/ingestion/runs", lambda route: route.fulfill(status=500, json={"detail": "boom"}), times=1)
+    page.get_by_role("button", name="Ingest to Bronze").click()
+    page.locator('[role="alert"]', has_text="boom").wait_for()
+    assert page.locator('input[name="name"]').input_value() == "draft_test"
+    assert page.locator('input[name="provenance"]').input_value() == "Field survey"
+    assert page.locator(".raw-files li").count() == 1
+
+    page.get_by_role("button", name="Ingest to Bronze").click()
+    page.locator("#table-profiles", has_text="pairs.csv").wait_for()
+    page.go_back()
+    page.locator('input[name="name"]').wait_for()
+    assert page.locator('input[name="name"]').input_value() == ""
+    assert page.locator('input[name="revision"]').input_value() == "v1"
+    assert page.locator('input[name="license"]').input_value() == ""
+    assert page.locator('input[name="provenance"]').input_value() == ""
+    assert page.locator(".raw-files").count() == 0

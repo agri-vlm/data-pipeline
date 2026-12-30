@@ -90,7 +90,11 @@ Open questions from the [Databricks Free Edition limitations](https://docs.datab
 
 ## Datasets and selections
 
-The review console calls an imported dataset a source. It is not an [ingestion source](ingestion.md#sources), and the import does not write to Bronze.
+The console separates [raw sources](raw-data-ingestion.md) from curated datasets.
+Bronze stores original files before profiling. Silver can join independently versioned QA and metadata tables.
+Each run records the input revisions and join columns, applies mappings and separates rejected rows.
+The operator can publish accepted rows with a licence and confirmed rights.
+The curated importer validates both Silver exports and direct Parquet imports. Only curated datasets enter selection.
 
 The API stores these files in `<app.data_dir>/datasets/`:
 
@@ -161,7 +165,10 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
 | `ingestion/curated_pair.py` | Maps selected Curated English Parquet rows to curated pairs for translation. | Done |
-| `ingestion/service.py` | Ingests one declared source into Bronze. | Done, no endpoint |
+| `ingestion/service.py` | Ingests one declared source into Bronze. | Done |
+| `ingestion/source_service.py` | Registers staged files, publishes Bronze revisions and runs optional image checks. | Local API |
+| `ingestion/profiler.py` | Inspects one table and suggests mappings. | Local API |
+| `ingestion/silver_service.py` | Applies mappings, joins metadata, stores quarantine results and publishes eligible rows through the curated importer. | Local API |
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
 | `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt to the full artifact. | Batch and repair endpoint |
 | `validation/service.py` | Checks translations, gathers judge votes, and runs optional repair. | Pair validation |

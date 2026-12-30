@@ -1,6 +1,9 @@
 // Keep the exact preview request until confirmation. A filter change invalidates both.
 class Pipeline {
   datasets = [];
+  rawSources = [];
+  rawPending = '';
+  rawError = '';
   runs = [];
   processingSize = 1;
   autoRepair = false;
@@ -9,21 +12,33 @@ class Pipeline {
   error = '';
   revision = 0;
 
-  async request(path, body) {
-    const binary = body instanceof File;
-    const options = body === undefined ? {} : {
-      method: 'POST',
-      headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' },
-      body: binary ? body : JSON.stringify(body)
-    };
+  async request(path, body, method = body === undefined ? 'GET' : 'POST') {
+    const binary = body instanceof File || body instanceof Blob;
+    const options = { method };
+    if (body !== undefined) {
+      options.headers = { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' };
+      options.body = binary ? body : JSON.stringify(body);
+    }
     const response = await fetch(SERVER + API + path, options);
     const data = await response.json().catch(() => null);
     if (!response.ok || data === null) {
       const detail = data?.detail;
-      throw new Error(Array.isArray(detail) ? detail.map(x => x.msg).join(' ') :
+      if (response.status === 413 && binary) throw new Error(`${body.name || 'File'} exceeds the server upload limit.`);
+      if (Array.isArray(detail)) {
+        const messages = detail.map(issue => {
+          const field = issue.loc?.slice(1).join('.');
+          return field ? `${field}: ${issue.msg}` : issue.msg || String(issue);
+        });
+        throw new Error(messages.join(' · '));
+      }
+      throw new Error(
         typeof detail === 'string' ? detail : `Pipeline API returned ${response.status} for ${path}.`);
     }
     return data;
+  }
+
+  requestIngestion(path, { method = 'GET', body } = {}) {
+    return this.request('/ingestion' + path, body, method);
   }
 
   stop() {
@@ -97,13 +112,60 @@ class Pipeline {
   }
 
   loadSources() {
-    this.perform('Loading sources', () => Promise.all([this.request('/datasets'), this.request('/pipeline/config'), this.request('/runs')]),
-      ([datasets, config, runs]) => {
+    this.rawError = '';
+    this.perform('Loading sources', () => Promise.all([
+      this.request('/datasets'),
+      this.request('/pipeline/config'),
+      this.request('/runs'),
+      this.requestIngestion('/sources').catch(err => {
+        this.rawError = err instanceof TypeError ? `Cannot connect to the ingestion API at ${SERVER}.` : err.message;
+        return this.rawSources;
+      })
+    ]),
+      ([datasets, config, runs, rawSources]) => {
         this.runs = runs;
         this.datasets = datasets;
         this.config = config;
+        this.rawSources = Array.isArray(rawSources) ? rawSources : [];
         if (!datasets.some(d => d.dataset_id === this.options?.dataset_id)) this.choose(datasets[0]);
       });
+  }
+
+  upsertRawSource(source) {
+    if (!source) return;
+    const key = s => `${s.name}/${s.revision}`;
+    const idx = this.rawSources.findIndex(s => key(s) === key(source));
+    if (idx >= 0) this.rawSources[idx] = source;
+    else this.rawSources = [source, ...this.rawSources];
+  }
+
+  async runRawTask(label, task) {
+    this.rawError = '';
+    this.rawPending = label;
+    render();
+    try {
+      this.upsertRawSource(await task());
+    } catch (error) {
+      this.rawError = error instanceof TypeError ? `Cannot connect to the ingestion API at ${SERVER}.` : error.message;
+    } finally {
+      this.rawPending = '';
+      render();
+    }
+  }
+
+  runRawSource(name, revision) {
+    return this.runRawTask(`Ingesting ${name}/${revision}`, () =>
+      this.requestIngestion('/runs', { method: 'POST', body: { name, revision } }));
+  }
+
+  refreshRawRun(runId) {
+    return this.runRawTask('Checking ingestion run', () =>
+      this.requestIngestion('/runs/' + encodeURIComponent(runId)));
+  }
+
+  verifyRawSource(name, revision) {
+    return this.runRawTask(`Verifying ${name}/${revision}`, () =>
+      this.requestIngestion(`/sources/${encodeURIComponent(name)}/${encodeURIComponent(revision)}/verification`, { method: 'POST' }));
   }
 
   choose(dataset) {
@@ -250,6 +312,74 @@ class SourceViewer {
 }
 const viewer = new SourceViewer();
 
+function ingestionBadge(state) {
+  return status(state.replaceAll('_', ' '));
+}
+
+class ManifestViewer {
+  dialog = document.createElement('dialog');
+
+  constructor() {
+    this.dialog.className = 'manifest-viewer';
+    this.dialog.setAttribute('aria-labelledby', 'manifest-title');
+    this.dialog.addEventListener('click', e => { if (e.target === this.dialog) this.dialog.close(); });
+    document.body.append(this.dialog);
+  }
+
+  async open(name, revision) {
+    this.dialog.innerHTML = `<div class="viewer-w">
+      <header><h2 id="manifest-title">Manifest: ${esc(name)} / ${esc(revision)}</h2><button class="ib" data-act="manifest_close" aria-label="Close"><i class="ph ph-x"></i></button></header>
+      <div class="viewer-b" tabindex="0"><p class="muted">Loading manifest...</p></div>
+      <footer><span>${esc(name)}/${esc(revision)}</span></footer></div>`;
+    this.dialog.showModal();
+    const body = this.dialog.querySelector('.viewer-b');
+    try {
+      const data = await pipeline.requestIngestion(`/sources/${encodeURIComponent(name)}/${encodeURIComponent(revision)}/manifest`);
+      body.innerHTML = `<pre class="call raw-manifest">${esc(JSON.stringify(data, null, 2))}</pre>`;
+    } catch (error) {
+      body.innerHTML = `<p role="alert" class="msg">${esc(error.message)}</p>`;
+    }
+  }
+}
+const manifestViewer = new ManifestViewer();
+
+function renderRawSources() {
+  const rows = pipeline.rawSources.map(s => {
+    const id = `${s.name}/${s.revision}`;
+    const issues = Array.isArray(s.issues) && s.issues.length
+      ? `<ul class="raw-issues">${s.issues.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`
+      : '';
+    const verificationIssues = Array.isArray(s.verification_issues) && s.verification_issues.length
+      ? `<ul class="raw-issues">${s.verification_issues.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`
+      : '';
+    const canRun = s.status === 'READY' || s.status === 'FAILED';
+    const canVerify = s.status === 'INGESTED' && (s.image_count ?? 0) > 0;
+    const fileCount = s.file_count ?? s.uploads?.length ?? 0;
+    const busy = !!pipeline.rawPending;
+    const meta = [s.license, s.train_only ? 'Train only' : '', s.provenance].filter(Boolean).join(' · ');
+    return `<tr data-raw-source="${esc(id)}">
+      <td><b>${esc(s.name)}</b> <span class="pill">${esc(s.revision)}</span>${meta ? `<div class="small muted">${esc(meta)}</div>` : ''}</td>
+      <td class="num"><b>${fmt(fileCount)}</b> ${fileCount === 1 ? 'file' : 'files'}${s.image_count ? `<div class="small muted">${fmt(s.image_count)} images</div>` : ''}</td>
+      <td>${ingestionBadge(s.status)}${issues}</td>
+      <td>${ingestionBadge(s.verification_status || 'NOT_REQUESTED')}${verificationIssues}</td>
+      <td class="one-line"><div class="row tight">
+        ${s.status === 'INGESTED' ? `<button type="button" class="btn sm primary" data-act="raw_explore" data-name="${esc(s.name)}" data-rev="${esc(s.revision)}" ${busy ? 'disabled' : ''}>Explore</button>` : ''}
+        ${canRun ? `<button type="button" class="btn sm primary" data-act="raw_run" data-name="${esc(s.name)}" data-rev="${esc(s.revision)}" ${busy ? 'disabled' : ''}>${s.status === 'FAILED' ? 'Retry' : 'Ingest'}</button>` : ''}
+        ${s.status === 'INGESTING' && s.run_id ? `<button type="button" class="btn sm" data-act="raw_poll" data-id="${esc(s.run_id)}" ${busy ? 'disabled' : ''}>Refresh</button>` : ''}
+        ${canVerify ? `<button type="button" class="btn sm" data-act="raw_verify" data-name="${esc(s.name)}" data-rev="${esc(s.revision)}" ${busy ? 'disabled' : ''}>Verify</button>` : ''}
+        ${s.status === 'INGESTED' ? `<button type="button" class="btn sm" data-act="raw_manifest" data-name="${esc(s.name)}" data-rev="${esc(s.revision)}" ${busy ? 'disabled' : ''}>Manifest</button>` : ''}
+      </div></td>
+    </tr>`;
+  }).join('');
+  const notice = pipeline.rawError ? `<p role="alert" class="msg">${esc(pipeline.rawError)}</p>`
+    : pipeline.rawPending ? `<span role="status" class="small muted">${esc(pipeline.rawPending)}</span>` : '';
+  return `<section class="raw-sources-section" id="raw-sources">
+    <div class="head"><h2>Raw sources</h2><button type="button" class="btn primary sm" data-act="raw_new"><i class="ph ph-plus"></i>Add raw source</button></div>
+    ${notice}
+    ${table(['Source', ['Files', 'num'], 'Status', 'Verification', 'Actions'], rows, { cls: 'raw-table', id: 'raw-sources-body', empty: 'No raw sources yet. Add a raw source to start ingestion.' })}
+  </section>`;
+}
+
 ACTIONS.sample_source = el => {
   const dataset = pipeline.datasets.find(d => d.dataset_id === el.dataset.id);
   // The selected source keeps its filters and its sample.
@@ -290,6 +420,31 @@ ACTIONS.sample_calibrate = () => {
   } catch (error) { pipeline.error = error.message; }
 };
 ACTIONS.sample_reload = () => pipeline.loadSources();
+ACTIONS.manifest_close = () => manifestViewer.dialog.close();
+ACTIONS.raw_manifest = el => manifestViewer.open(el.dataset.name, el.dataset.rev);
+ACTIONS.raw_run = el => pipeline.runRawSource(el.dataset.name, el.dataset.rev);
+ACTIONS.raw_poll = el => pipeline.refreshRawRun(el.dataset.id);
+ACTIONS.raw_verify = el => pipeline.verifyRawSource(el.dataset.name, el.dataset.rev);
+// An older cached console can load the Sources list without the matching ingestion screens.
+function reloadRawScreen(route) {
+  const url = new URL(location.href);
+  url.searchParams.set('v', Date.now());
+  url.hash = '/' + route;
+  location.assign(url);
+}
+
+ACTIONS.raw_new = () => {
+  if (typeof newRawDraft !== 'function') return reloadRawScreen('addsource');
+  S.add = newRawDraft();
+  go('addsource');
+};
+ACTIONS.raw_explore = el => {
+  const { name, rev } = el.dataset;
+  if (typeof openExplorer !== 'function') {
+    return reloadRawScreen(`explore?name=${encodeURIComponent(name)}&revision=${encodeURIComponent(rev)}`);
+  }
+  openExplorer(name, rev);
+};
 
 function createSelectionScreen(title, mode) {
   return {
@@ -301,11 +456,15 @@ function createSelectionScreen(title, mode) {
       const dataset = pipeline.datasets.find(d => d.dataset_id === pipeline.options?.dataset_id);
       const list = `${head(title, '', refreshButton('sm', 'sample_reload', !!pipeline.pending))}
         ${pipeline.notice()}${renderModeNotice(mode)}
-        <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
-          ${renderSourceCards()}
-          ${dataset ? renderFilters(dataset) : ''}
-          <div id="sample-result">${renderSample()}${mode && pipeline.selection ? renderLaunch(mode) : ''}</div>
-        </fieldset>`;
+        ${!mode ? renderRawSources() : ''}
+        <section class="curated-sources-section" id="curated-sources">
+          ${!mode ? '<h2>Curated datasets</h2>' : ''}
+          <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
+            ${renderSourceCards()}
+            ${dataset ? renderFilters(dataset) : ''}
+            <div id="sample-result">${renderSample()}${mode && pipeline.selection ? renderLaunch(mode) : ''}</div>
+          </fieldset>
+        </section>`;
       return pane(title, list) + (dataset ? pane('Statistics', renderSourceStatistics(dataset), '', 'p-side') : '');
     }
   };

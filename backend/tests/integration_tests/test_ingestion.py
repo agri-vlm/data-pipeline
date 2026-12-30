@@ -202,3 +202,61 @@ def test_an_interrupted_run_can_be_rerun(tmp_path, service):
 
     assert service.ingest(definition) == manifest_path
     assert read_manifest(manifest_path)["record_count"] == 3
+
+
+def test_qa_only_source_ingests_without_images_and_keeps_raw_image_ids(tmp_path, bronze_root, service):
+    root = tmp_path / "qa_only"
+    write_csv(
+        root / "qa.csv",
+        ["image", "question", "answer"],
+        [
+            ["raw_ref_1.jpg", "What disease is this?", "blast"],
+            ["", "How to treat it?", "fungicide"],
+        ],
+    )
+    definition = SourceDefinition(
+        name="text_qa",
+        revision="1",
+        license="open",
+        root=root,
+        tables=(RecordTable(Path("qa.csv")),),
+        columns=COLUMNS,
+        qa_only=True,
+    )
+
+    manifest_path = service.ingest(definition)
+
+    manifest = read_manifest(manifest_path)
+    assert manifest["record_count"] == 2
+    assert manifest["image_count"] == 0
+    assert manifest["images_without_question_count"] == 0
+    assert manifest["definition"]["qa_only"] is True
+    assert read_rows(manifest_path, "images") == []
+    assert not (bronze_root / "images").exists()
+    with duckdb.connect() as connection:
+        image_ids = [
+            row[0]
+            for row in connection.read_parquet(str(manifest_path.parent / "records.parquet"))
+            .select("image_id")
+            .fetchall()
+        ]
+    assert image_ids == ["raw_ref_1.jpg", None]
+
+
+def test_qa_only_repeat_ingest_returns_same_manifest_and_writes_nothing(tmp_path, bronze_root, service):
+    root = tmp_path / "qa_only"
+    write_csv(root / "qa.csv", ["question", "answer"], [["What crop?", "rice"]])
+    definition = SourceDefinition(
+        name="text_qa",
+        revision="1",
+        license="open",
+        root=root,
+        tables=(RecordTable(Path("qa.csv")),),
+        columns={"question_text": "question", "answer": "answer"},
+        qa_only=True,
+    )
+    manifest_path = service.ingest(definition)
+    before = modification_times(bronze_root)
+
+    assert service.ingest(definition) == manifest_path
+    assert modification_times(bronze_root) == before

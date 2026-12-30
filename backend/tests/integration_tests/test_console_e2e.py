@@ -404,3 +404,57 @@ def test_add_source_clears_draft_after_success_and_keeps_it_after_failure(tmp_pa
     assert page.locator('input[name="license"]').input_value() == ""
     assert page.locator('input[name="provenance"]').input_value() == ""
     assert page.locator(".raw-files").count() == 0
+
+
+def test_live_input_preserves_ime_composition(raw_console):
+    page = raw_console
+    page.goto("http://127.0.0.1:5173/#/addsource")
+    field = page.locator('input[name="name"]')
+    field.click()
+    page.evaluate("""() => { window.__imeField = document.querySelector('input[name="name"]'); }""")
+
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.imeSetComposition", {"text": "a", "selectionStart": 1, "selectionEnd": 1})
+    assert page.evaluate("""() => document.querySelector('input[name="name"]') === window.__imeField""")
+    assert page.evaluate("() => S.add.name") == "a"
+
+    cdp.send("Input.imeSetComposition", {"text": "â", "selectionStart": 1, "selectionEnd": 1})
+    assert page.evaluate("""() => document.querySelector('input[name="name"]') === window.__imeField""")
+    assert field.input_value() == "â"
+
+    cdp.send("Input.insertText", {"text": "â"})
+    assert field.input_value() == "â"
+    assert page.evaluate("() => S.add.name") == "â"
+    page.locator("h1", has_text="â / v1").wait_for()
+
+    # Also verify the reverse event order (compositionend before final input).
+    page.evaluate("""() => {
+      const el = document.querySelector('input[name="provenance"]');
+      el.value = 'trồng';
+      el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'trồng' }));
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: false, data: 'trồng' }));
+    }""")
+    assert page.locator('input[name="provenance"]').input_value() == "trồng"
+    assert page.evaluate("() => S.add.provenance") == "trồng"
+
+
+def test_click_during_ime_composition_reaches_its_target(raw_console):
+    page = raw_console
+    page.goto("http://127.0.0.1:5173/#/addsource")
+    cdp = page.context.new_cdp_session(page)
+
+    def compose_then_press(field, target):
+        page.locator(field).click()
+        cdp.send("Input.imeSetComposition", {"text": "abc", "selectionStart": 3, "selectionEnd": 3})
+        box = page.locator(target).bounding_box()
+        page.mouse.move(box["x"] + 10, box["y"] + 10)
+        page.mouse.down()
+        page.wait_for_timeout(80)
+        page.mouse.up()
+
+    compose_then_press('input[name="name"]', 'input[name="provenance"]')
+    page.locator("h1", has_text="abc / v1").wait_for()
+    assert page.evaluate("() => document.activeElement.name") == "provenance"
+
+    compose_then_press('input[name="provenance"]', 'input[type="checkbox"]')
+    page.wait_for_function("() => S.add.train_only && S.add.provenance === 'abc'")

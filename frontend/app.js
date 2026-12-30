@@ -168,16 +168,34 @@ document.addEventListener('change', (e) => {
   const a = e.target.closest('[data-change]');
   if (a && ACTIONS[a.dataset.change]) { ACTIONS[a.dataset.change](a, e); render(); }
 });
-document.addEventListener('input', (e) => {
-  const a = e.target.closest('[data-input]');
-  if (!a || !ACTIONS[a.dataset.input]) return;
+function redrawLiveInput(a) {
   const pos = a.selectionStart;
-  ACTIONS[a.dataset.input](a, e);
-  if (a.dataset.live === undefined) return;
   render();
   // Re-rendering replaces the input; give focus and caret back.
   const again = document.querySelector(`[data-input="${a.dataset.input}"]${a.dataset.key ? `[data-key="${a.dataset.key}"]` : ''}`);
   if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {} }
+}
+document.addEventListener('input', (e) => {
+  const a = e.target.closest('[data-input]');
+  if (!a || !ACTIONS[a.dataset.input]) return;
+  ACTIONS[a.dataset.input](a, e);
+  if (a.dataset.live === undefined || e.isComposing) return;
+  redrawLiveInput(a);
+});
+let pressing = false;
+document.addEventListener('mousedown', () => { pressing = true; }, true);
+document.addEventListener('mouseup', () => { pressing = false; }, true);
+document.addEventListener('compositionend', (e) => {
+  const a = e.target.closest('[data-input]');
+  if (!a || !ACTIONS[a.dataset.input]) return;
+  ACTIONS[a.dataset.input](a, e);
+  if (a.dataset.live === undefined) return;
+  if (!pressing) { redrawLiveInput(a); return; }
+  // A press elsewhere ends the composition. Redraw after its click, because a redraw now removes the click target.
+  document.addEventListener('mouseup', () => setTimeout(() => {
+    const active = document.activeElement;
+    if (active.matches('[data-input]')) redrawLiveInput(active); else render();
+  }), { once: true });
 });
 document.addEventListener('submit', (e) => {
   const f = e.target.closest('[data-submit]');

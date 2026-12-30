@@ -1,6 +1,7 @@
 import csv
+import stat
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import duckdb
 import pytest
@@ -159,4 +160,66 @@ def test_image_pattern_without_a_match_names_the_pattern_and_the_root(source):
     definition = define(source, images=("missing/*",))
 
     with pytest.raises(ValueError, match=rf"missing/\* matches no file under {source}"):
+        list(SourceReader(definition).iter_images())
+
+
+@pytest.mark.parametrize("table_path", [Path("../outside.csv"), Path("/etc/passwd")])
+def test_table_path_escaping_root_is_rejected(source, table_path):
+    definition = define(source, tables=(RecordTable(table_path),))
+
+    with pytest.raises(ValueError, match="root|within"):
+        SourceReader(definition).snapshot()
+
+
+def test_table_symlink_escaping_root_is_rejected(tmp_path):
+    outside = tmp_path / "outside.csv"
+    write_csv(outside, [["file", "crop"], ["a.jpg", "rice"]])
+    root = tmp_path / "source"
+    write_file(root / "photos" / "a.jpg")
+    (root / "records.csv").symlink_to(outside)
+    definition = define(root)
+
+    with pytest.raises(ValueError, match="escapes root"):
+        SourceReader(definition).snapshot()
+
+
+@pytest.mark.parametrize("pattern", ["../outside/*", "/etc/*"])
+def test_image_pattern_escaping_root_is_rejected(source, pattern):
+    definition = define(source, images=(pattern,))
+
+    with pytest.raises(ValueError, match="must stay within"):
+        list(SourceReader(definition).iter_images())
+
+
+def test_image_symlink_escaping_root_is_rejected(tmp_path):
+    outside = tmp_path / "secret.jpg"
+    write_file(outside, b"secret")
+    root = tmp_path / "source"
+    write_csv(root / "records.csv", [["file", "crop"], ["a.jpg", "rice"]])
+    (root / "photos").mkdir(parents=True)
+    (root / "photos" / "escape.jpg").symlink_to(outside)
+    definition = define(root)
+
+    with pytest.raises(ValueError, match="escapes root"):
+        list(SourceReader(definition).iter_images())
+
+
+@pytest.mark.parametrize("entry_name", ["../evil.jpg", "/etc/passwd", r"a\..\..\evil.jpg"])
+def test_unsafe_zip_entry_path_is_rejected(tmp_path, entry_name):
+    with ZipFile(tmp_path / "bad.zip", "w") as archive:
+        archive.writestr(entry_name, b"payload")
+    definition = define(tmp_path, images=("bad.zip",))
+
+    with pytest.raises(ValueError, match="unsafe zip entry"):
+        list(SourceReader(definition).iter_images())
+
+
+def test_zip_symlink_entry_is_rejected(tmp_path):
+    with ZipFile(tmp_path / "symlink.zip", "w") as archive:
+        info = ZipInfo("photos/link.jpg")
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive.writestr(info, "/etc/passwd")
+    definition = define(tmp_path, images=("symlink.zip",))
+
+    with pytest.raises(ValueError, match="unsafe symlink entry"):
         list(SourceReader(definition).iter_images())

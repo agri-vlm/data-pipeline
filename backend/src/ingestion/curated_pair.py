@@ -1,12 +1,14 @@
 """Reads selected QA pairs from the joined Gold EN table."""
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 import duckdb
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+AnswerType = Literal["open", "closed"]
+ANSWER_TYPES: tuple[str, ...] = get_args(AnswerType)
 
 
 class CuratedColumns(BaseModel):
@@ -44,7 +46,7 @@ class CuratedPair(BaseModel):
     question_type: Text
     question_english: Text
     answer_english: Text
-    answer_type: Literal["open", "closed"] | None = None
+    answer_type: AnswerType | None = None
     labels: ImageLabels
 
 

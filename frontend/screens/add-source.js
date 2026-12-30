@@ -1,193 +1,692 @@
-// ================= Add source: source, data, schema, ingest =================
-// Follows docs/architecture/ingestion.md: the adapter maps each input row to one image record, labels go through the
-// glossary before ingestion, and an image with an unclear license is held. Every figure is counted from `rows` of the draft,
-// which the profile endpoint will fill; until then the steps after Source stay closed.
-const RECORD_FIELDS = [
-  { key: 'source_ref', required: true, names: ['file', 'filename', 'image'] },
-  { key: 'crop', required: true, names: ['crop', 'plant'] },
-  { key: 'disease', required: true, names: ['disease', 'condition', 'label'] },
-  { key: 'question', required: true, names: ['question'] },
-  { key: 'answer', required: true, names: ['answer'] },
-  { key: 'capture_setting', names: ['capture_setting', 'place'] },
-  { key: 'group_key', names: ['leaf_id', 'leaf_no'] },
-  { key: 'acquisition', names: ['acquisition'] }
-];
-const ADD_STEPS = ['Source', 'Data', 'Schema', 'Ingest'];
-const LICENSES = ['CC BY 4.0', 'CC BY-SA 4.0', 'CC BY-NC 4.0', 'Not clear'];
-const columnsOf = (d) => Object.keys(d.rows[0] || {}).filter((c) => c !== 'hash');   // the pipeline computes `hash` from the image bytes
-const SCHEMA_CLASSES = Object.entries(LABEL_SCHEMA.fields.find((f) => f.key === 'disease').optionsBy).flatMap(([crop, list]) => list.map((d) => `${crop}.${d}`));
-const CAPTURES = LABEL_SCHEMA.fields.find((f) => f.key === 'capture_setting').options;
+// ================= Raw Data Ingestion: Bronze ingest & Explorer =================
+const LICENSE_SUGGESTIONS = ['CC BY 4.0', 'CC BY-SA 4.0', 'CC BY-NC 4.0', 'MIT', 'Apache-2.0', 'Proprietary'];
+const ALLOWED_RAW_EXT = /\.(csv|json|jsonl|parquet|jpe?g|png|webp|zip)$/i;
+const VALID_RAW_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/;
 
-const newDraft = () => ({ step: 0, name: '', from: 'upload', files: [], url: '', license: '', rows: [], read: false, queued: false, column: '',
-  fields: {}, classes: {}, captures: {} });
-function addState() { return (S.add ||= { draft: newDraft(), queued: [] }); }
-const draft = () => addState().draft;
-
-// ---------- where the data comes from ----------
-// A person gives files or a link; where the server keeps the data is not their concern.
-const ORIGINS = [['upload', 'Upload', 'upload-simple'], ['url', 'URL', 'link']];
-const TABLE_FILE = /\.(csv|jsonl|parquet|zip)$/i;
-// The dataset of a Hugging Face page, or null for any other link.
-const hfDataset = (url) => url.match(/^https:\/\/huggingface\.co\/datasets\/([\w.-]+\/[\w.-]+)\/?$/)?.[1];
-function urlError(url) {
-  if (!URL.canParse(url) || new URL(url).protocol !== 'https:') return 'Use a link that starts with https://';
-  return hfDataset(url) || TABLE_FILE.test(new URL(url).pathname) ? '' : 'Use a Hugging Face dataset page, or a link to a CSV, JSONL, Parquet or ZIP file.';
-}
-const filesError = (files) => (files.some((f) => TABLE_FILE.test(f.name)) ? '' : 'Add a CSV, JSONL, Parquet or ZIP file.');
-const originError = (d) => (d.from === 'url' ? urlError(d.url.trim()) : filesError(d.files));
-const originText = (d) => (d.from === 'url' ? d.url.trim() : d.files.map((f) => f.name).join(', '));
-const fileSize = (bytes) => (bytes < 1e6 ? `${fmt(Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
-
-// ---------- counting ----------
-const norm = (text) => text.trim().toLowerCase().replace(/\W+/g, '_');
-const nameError = (d) => (!/^\w+$/.test(d.name) ? 'Use letters, numbers and underscores.' : [...SOURCES, ...addState().queued].some((s) => s !== d && s.name === d.name) ? 'This name is in use.' : '');
-function countBy(items, key) {
-  const n = new Map();
-  items.forEach((x) => n.set(key(x), (n.get(key(x)) || 0) + 1));
-  return [...n].sort((a, b) => b[1] - a[1]);
-}
-// The schema class for a raw crop and disease, or '' when a reviewer must select it.
-function matchClass(crop, disease) {
-  const c = norm(crop), d = norm(disease) || 'unknown';
-  const term = GLOSSARY.find((g) => g.key.startsWith(`${c}.`) && [g.en, g.alias].some((t) => t && norm(t) === d));
-  return term?.key || (SCHEMA_CLASSES.includes(`${c}.${d}`) ? `${c}.${d}` : '');
-}
-const matchCapture = (raw) => (!raw ? 'unknown' : CAPTURES.includes(norm(raw)) ? norm(raw) : '');
-
-// Applies the mapping of a draft to the file.
-function mapFile(d) {
-  const cell = (row, key) => (d.fields[key] ? row[d.fields[key]] : '');
-  const images = [...new Map(d.rows.map((r) => [r.file, r])).values()], unique = [...new Map(images.map((r) => [r.hash, r])).values()];
-  const rawClass = (r) => [cell(r, 'crop'), cell(r, 'disease')].map((v) => v || '(empty)').join(', ');
-  const classOf = (r) => d.classes[rawClass(r)] ?? matchClass(cell(r, 'crop'), cell(r, 'disease'));
-  const captureOf = (r) => d.captures[cell(r, 'capture_setting')] ?? matchCapture(cell(r, 'capture_setting'));
-  // Values with no automatic match come first, and stay there after the reviewer selects one.
-  const values = (raw, value, auto) => countBy(images, raw).map(([text, n]) => { const r = images.find((x) => raw(x) === text); return { raw: text, n, value: value(r), auto: auto(r) }; }).sort((a, b) => !!a.auto - !!b.auto);
-  const classes = values(rawClass, classOf, (r) => matchClass(cell(r, 'crop'), cell(r, 'disease'))), captures = d.fields.capture_setting ? values((r) => cell(r, 'capture_setting'), captureOf, (r) => matchCapture(cell(r, 'capture_setting'))) : [];
-  const missing = RECORD_FIELDS.filter((f) => f.required && !d.fields[f.key]), open = [...classes, ...captures].filter((v) => !v.value);
-  const unknown = unique.filter((r) => classOf(r).endsWith('.unknown')).length;
-  return { cell, classOf, captureOf, images, unique, classes, captures, missing, open, unknown,
-    pairs: d.rows.filter((r) => cell(r, 'question') && cell(r, 'answer')).length, ready: !missing.length && !open.length };
-}
-
-// ---------- actions ----------
-ACTIONS.as_new = () => { if (draft().queued) addState().draft = newDraft(); go('addsource'); };
-ACTIONS.as_open = (el) => { addState().draft = addState().queued.find((d) => d.name === el.dataset.id); go('addsource'); };
-ACTIONS.as_text = (el) => { draft()[el.dataset.key] = el.value; };
-// New data must be read again before the next steps open.
-ACTIONS.as_from = (el) => { Object.assign(draft(), { from: el.dataset.id, read: false }); };
-ACTIONS.as_url = (el) => { Object.assign(draft(), { url: el.value, read: false }); };
-// Closing the file dialog with no selection keeps the files already there.
-ACTIONS.as_files = (el) => { if (el.files.length) Object.assign(draft(), { files: [...el.files], read: false }); };
-ACTIONS.as_step = (el) => { draft().step = +el.dataset.id; };
-ACTIONS.as_column = (el) => { draft().column = el.dataset.id; };
-// A new column brings new raw values, so the choices made for the old column do not apply.
-ACTIONS.as_field = (el) => {
-  const d = draft(), { key } = el.dataset;
-  d.fields[key] = el.value;
-  if (key === 'crop' || key === 'disease') d.classes = {};
-  if (key === 'capture_setting') d.captures = {};
-};
-ACTIONS.as_value = (el) => { draft()[el.dataset.kind][el.dataset.key] = el.value; };
-ACTIONS.as_start = () => {
-  const d = draft(), st = addState(), m = mapFile(d);
-  // A disease that the schema does not have goes to the glossary as a new term.
-  const terms = m.classes.filter((c) => c.value.endsWith('.unknown') && !c.raw.endsWith('(empty)')).map((c) => ({ term: c.raw.split(', ')[1].toLowerCase(), n: c.n, src: d.name }));
-  d.queued = true;
-  st.queued.push(d);
-  UNSEEN.push(...terms);
-  change({ did: 'added', on: d.name, from: '', to: 'Queued', why: `${fmt(m.unique.length)} images, ${fmt(m.pairs)} pairs` }, `${d.name} is in the queue`, () => {
-    d.queued = false;
-    st.queued.splice(st.queued.indexOf(d), 1);
-    st.draft = d;
-    terms.forEach((t) => { if (UNSEEN.includes(t)) UNSEEN.splice(UNSEEN.indexOf(t), 1); });
-  });
-  go('sources');
-};
-
-// ---------- steps ----------
-const statCell = (value, label) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`;
-// The file input covers the whole area, so the browser handles click, keyboard and drop.
-function uploadArea(d) {
-  const total = sum(d.files.map((f) => f.size)), shown = d.files.slice(0, 2).map((f) => f.name).join(', ');
-  return `<label class="drop"><input type="file" multiple accept=".csv,.jsonl,.parquet,.zip,image/*" data-change="as_files" aria-label="Files to upload">
-    <i class="ph ph-upload-simple"></i>${d.files.length ? `<span class="drop-name"><b>${esc(shown)}</b>${d.files.length > 2 ? ` and ${d.files.length - 2} more` : ''}</span><span class="hint">${fileSize(total)}. Select again to replace.</span>`
-    : '<b>Select files or drop them here</b><span class="hint">CSV, JSONL, Parquet or ZIP, with the images</span>'}</label>
-    <span class="msg" role="alert">${d.files.length ? filesError(d.files) : ''}</span>`;
-}
-function urlArea(d) {
-  const url = d.url.trim(), err = url && urlError(url), hf = hfDataset(url);
-  return `<input class="input" inputmode="url" data-input="as_url" data-live value="${esc(d.url)}" placeholder="https://huggingface.co/datasets/owner/name" aria-label="URL" aria-invalid="${!!err}">
-    ${err ? `<span class="msg" role="alert">${err}</span>` : `<span class="hint">${hf ? `Hugging Face dataset <b>${esc(hf)}</b>` : url ? 'Link to a file' : 'A Hugging Face dataset page, or a link to a file'}</span>`}`;
-}
-function fileStep(d) {
-  const err = d.name && nameError(d);
-  const field = (label, control, hint) => `<label class="field">${label}${control}${hint}</label>`;
-  return `<form class="add-form">
-    ${field('Name', `<input class="input" data-input="as_text" data-live data-key="name" value="${esc(d.name)}" placeholder="WildLeafVQA" aria-invalid="${!!err}">`, `<span class="msg" role="alert">${err || ''}</span>`)}
-    <div class="field origin" role="group" aria-label="Data">Data<div class="chips">${ORIGINS.map(([id, label, icon]) => `<button type="button" class="chip" data-act="as_from" data-id="${id}" aria-pressed="${d.from === id}"><i class="ph ph-${icon}"></i>${label}</button>`).join('')}</div>
-      ${d.from === 'url' ? urlArea(d) : uploadArea(d)}</div>
-    ${field('License', `<select class="input" data-change="as_text" data-key="license">${opt('', d.license, 'Select a license')}${LICENSES.map((l) => opt(l, d.license)).join('')}</select>`, '<span class="hint">If the license is not clear, all images are held.</span>')}
-    <div class="field"><div><button class="btn primary steady" disabled>Read data</button></div><span class="hint">${NO_API}</span></div></form>`;
-}
-function dataStep(d) {
-  const { rows } = d, m = mapFile(d), values = countBy(rows, (r) => r[d.column]);
-  const column = (c) => {
-    const filled = rows.filter((r) => r[c]).length;
-    return `<tr data-act="as_column" data-id="${c}" class="${c === d.column ? 'sel' : ''}"><td><button type="button" class="linkbtn" data-act="as_column" data-id="${c}" aria-pressed="${c === d.column}">${c}</button></td>
-      <td>${progress(filled, rows.length, 'filled', filled < rows.length ? '--s-pending' : '--s-pass')}</td><td class="num"><b>${fmt(new Set(rows.map((r) => r[c]).filter(Boolean)).size)}</b></td><td>${esc(rows.find((r) => r[c])[c])}</td></tr>`;
+function newRawDraft() {
+  return {
+    name: '',
+    revision: 'v1',
+    license: '',
+    provenance: '',
+    train_only: false,
+    pendingFiles: [],
+    uploads: [],
+    busy: '',
+    error: ''
   };
-  const top = values.slice(0, 12);
-  return `<div class="stats">${statCell(fmt(rows.length), 'rows')}${statCell(fmt(m.images.length), 'images')}${statCell(fmt(rows.length - m.pairs), 'rows with no question or answer')}${statCell(fmt(m.images.length - m.unique.length), 'duplicate images')}</div>
-    <div class="cols"><div class="wide">${card('Columns', table(['Column', 'Rows', ['Different values', 'num'], 'Example'], columnsOf(d).map(column).join(''), { cls: 'fixed' }), '', false)}</div>
-      <div class="narrow">${card(`Values in ${esc(d.column)}`, `<div class="vals">${top.map(([v, n]) => `<div><span class="ln"><span>${esc(v || '(empty)')}</span><b>${fmt(n)}</b></span><span class="dist-bar" style="width:${(n / top[0][1]) * 100}%"><i style="flex:1;background:var(${v ? '--blue' : '--s-pending'})"></i></span></div>`).join('')}</div>
-        <p class="sub small">${top.length} of ${fmt(values.length)} values</p>`)}</div></div>`;
 }
-function schemaStep(d) {
-  const m = mapFile(d), row = d.rows[0];
-  const result = { crop: () => m.classOf(row).split('.')[0], disease: () => m.classOf(row).split('.')[1], capture_setting: () => m.captureOf(row) };
-  const mapped = RECORD_FIELDS.map((f) => {
-    const raw = m.cell(row, f.key), value = result[f.key] ? result[f.key]() : raw;
-    return `<tr><td>${f.key}${f.required ? ' <span class="req">*</span>' : ''}</td><td><select class="input" data-change="as_field" data-key="${f.key}" aria-label="Column for ${f.key}">${opt('', d.fields[f.key], 'No column')}${columnsOf(d).map((c) => opt(c, d.fields[f.key])).join('')}</select></td>
-      <td>${esc(raw) || '<span class="muted">None</span>'}</td><td>${value ? `<b>${esc(value)}</b>` : '<span class="muted">None</span>'}</td></tr>`;
-  }).join('');
-  const set = [['license', d.license], ['group_method', d.fields.group_key ? 'metadata' : 'none'], ['content_hash', row.hash]]
-    .map(([k, v]) => `<tr><td>${k}</td><td class="muted">Set by the pipeline</td><td><span class="muted">None</span></td><td><b>${esc(v)}</b></td></tr>`).join('');
-  const valueTable = (title, kind, values, options) => card(title, table(['In the file', ['Images', 'num'], 'In the schema', 'State'], values.map((v) => `<tr><td>${esc(v.raw)}</td><td class="num"><b>${fmt(v.n)}</b></td>
-    <td><select class="input" data-change="as_value" data-kind="${kind}" data-key="${esc(v.raw)}" aria-label="Schema value for ${esc(v.raw)}">${opt('', v.value, 'Select a value')}${options.map((o) => opt(o, v.value)).join('')}</select></td>
-    <td>${status(!v.value ? 'NEEDS REVIEW' : v.value.endsWith('unknown') ? 'UNKNOWN' : 'OK')}</td></tr>`).join(''), { cls: 'fixed map', empty: 'No column selected' }), `<b>${values.filter((v) => v.value).length} / ${values.length}</b>`, false);
-  return `${card('Fields', table(['Record field', 'Column in the file', 'First row', 'In the record'], mapped + set, { cls: 'fixed' }), `<b>${RECORD_FIELDS.filter((f) => f.required && d.fields[f.key]).length} / ${RECORD_FIELDS.filter((f) => f.required).length}</b> required`, false)}
-    ${valueTable('Classes', 'classes', m.classes, SCHEMA_CLASSES)}
-    ${valueTable('Capture setting', 'captures', m.captures, CAPTURES)}`;
+
+const rawDraft = () => (S.add ||= newRawDraft());
+const fileSize = (bytes) => (!bytes ? '' : bytes < 1e6 ? `${fmt(Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+const statCell = (value, label) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`;
+
+function inferSourceName(filename) {
+  const stem = String(filename || '').replace(/\.[^.]+$/, '');
+  const cleaned = stem.replace(/[^a-zA-Z0-9_.-]+/g, '_').replace(/^[^a-zA-Z0-9]+/, '').slice(0, 120);
+  return cleaned || '';
 }
-function ingestStep(d) {
-  const m = mapFile(d), held = d.license === 'Not clear', known = m.unique.length - m.unknown;
-  const state = d.queued ? 'QUEUED' : !m.ready ? 'NEEDS REVIEW' : held ? 'HELD' : 'READY';
-  const now = new Map(classStats(sourceSamples(), []).map((c) => [`${c.crop}.${c.disease}`, c.n]));
-  const added = countBy(m.unique.filter((r) => m.classOf(r)), m.classOf).map(([key, n]) => ({ crop: key.split('.')[0], disease: key.split('.')[1], n, before: now.get(key) || 0 })), max = Math.max(...added.map((a) => a.before + a.n));
-  const parts = held ? [['held', m.unique.length, '--s-pending']] : [['with a known class', known, '--s-pass'], ['with an unknown class', m.unknown, '--s-pending']];
-  const all = m.classes.length + m.captures.length, required = RECORD_FIELDS.filter((f) => f.required).length;
-  const checks = [['Required fields', !m.missing.length, `${required - m.missing.length} / ${required} have a column`], ['Schema values', !m.open.length, `${all - m.open.length} / ${all} selected`], ['License', !held, esc(d.license)]];
-  const config = [`${d.name}:`, d.from === 'url' ? `  url: ${d.url.trim()}` : `  upload: [${originText(d)}]`, `  license: ${d.license}`, `  schema: ${LABEL_SCHEMA.version}`, `  glossary: ${LABEL_SCHEMA.glossary}`, '  fields:', ...RECORD_FIELDS.filter((f) => d.fields[f.key]).map((f) => `    ${f.key}: ${d.fields[f.key]}`),
-    '  classes:', ...m.classes.map((c) => `    "${c.raw}": ${c.value || '?'}`), ...(m.captures.length ? ['  capture_setting:', ...m.captures.map((c) => `    "${c.raw}": ${c.value || '?'}`)] : [])].join('\n');
-  return `${hero(status(state), m.missing.length || m.open.length ? progress(all - m.open.length, all, 'schema values selected', '--s-pending') : ratio(parts), held ? 'The images stay out of all splits until the license is clear.' : '')}
-    <div class="stats three">${statCell(fmt(m.pairs), 'pairs to add')}${statCell(fmt(d.rows.length - m.pairs), 'empty rows to remove')}${statCell(fmt(m.images.length - m.unique.length), 'duplicate images to merge')}</div>
-    <div class="cols"><div class="wide">${card('Images for each class', table([...CLASS_HEADS, BAR_HEAD, ['Now', 'num'], ['New', 'num'], ['Total', 'num']], classRows(added, (a) => a.n, (a) => `<td><span class="dist-bar" style="width:${((a.before + a.n) / max) * 100}%"><i style="flex:${a.before};background:var(--line-2)"></i><i style="flex:${a.n};min-width:3px;background:var(--blue)"></i></span></td>
-        <td class="num muted">${fmt(a.before)}</td><td class="num"><b>+${fmt(a.n)}</b></td><td class="num">${fmt(a.before + a.n)}</td>`, { figure: (n) => `+${fmt(n)}` }), { cls: 'dist', empty: 'No classes selected' }), '', false)}</div>
-      <div class="narrow">${card('Checks', table(['Check', 'State'], checks.map(([name, ok, text]) => `<tr><td>${name}<div class="small muted">${text}</div></td><td>${status(ok ? 'PASS' : 'NEEDS REVIEW')}</td></tr>`).join('')), '', false)}</div></div>
-    <details class="why"><summary>Adapter config</summary><pre class="call">${esc(config)}</pre></details>
-    ${endpointList([['POST', `${API}/ingestion/uploads`, 'Send files from the browser and get an upload_id'], ['POST', `${API}/ingestion/sources/profile`, 'Read an upload_id or a URL, save its revision, and count columns and values'], ['PUT', `${API}/ingestion/sources/{name}`, 'Save the adapter config'], ['POST', `${API}/ingestion/runs`, 'Start Image Verification for the sources in the queue']])}`;
+
+function rawFormError(d) {
+  if (!d.name.trim()) return 'Enter a source name.';
+  if (!d.revision.trim()) return 'Enter a revision.';
+  if (!VALID_RAW_ID.test(d.name.trim()) || !VALID_RAW_ID.test(d.revision.trim())) {
+    return 'Start each name and revision with a letter or digit. Use up to 120 letters, digits, dots, underscores or hyphens.';
+  }
+  if (!d.uploads.length && !d.pendingFiles.length) return 'Add at least one file to ingest.';
+  const names = [...d.pendingFiles.map((f) => f.name), ...d.uploads.map((u) => u.filename)];
+  if (new Set(names.map(name => name.toLowerCase())).size !== names.length) return 'Use a different name for each file.';
+  const invalid = names.find((n) => !ALLOWED_RAW_EXT.test(n));
+  if (invalid) return `Unsupported file format: ${invalid}. Use CSV, JSON, JSONL, Parquet, JPEG, PNG, WebP or ZIP.`;
+  return '';
+}
+
+function apiErrorMessage(error) {
+  return error instanceof TypeError ? `Cannot connect to the ingestion API at ${SERVER}.` : error.message;
+}
+
+async function ingestToBronze() {
+  const d = rawDraft();
+  const err = rawFormError(d);
+  if (err) {
+    d.error = err;
+    render();
+    return;
+  }
+  d.error = '';
+  d.busy = 'Uploading files';
+  render();
+  try {
+    const remaining = [...d.pendingFiles];
+    for (let i = 0; i < remaining.length; i++) {
+      const file = remaining[i];
+      d.busy = `Uploading ${file.name} (${i + 1}/${remaining.length})`;
+      render();
+      const uploaded = await pipeline.requestIngestion('/uploads?filename=' + encodeURIComponent(file.name), {
+        method: 'POST',
+        body: file
+      });
+      d.uploads = [...d.uploads, uploaded];
+      d.pendingFiles = remaining.slice(i + 1);
+    }
+
+    const name = d.name.trim();
+    const revision = d.revision.trim();
+    const payload = {
+      upload_ids: d.uploads.map((u) => u.upload_id),
+      license: d.license.trim(),
+      train_only: !!d.train_only
+    };
+    if (d.provenance.trim()) payload.provenance = d.provenance.trim();
+
+    d.busy = 'Registering source';
+    render();
+    const registered = await pipeline.requestIngestion(`/sources/${encodeURIComponent(name)}/${encodeURIComponent(revision)}`, {
+      method: 'PUT',
+      body: payload
+    });
+    pipeline.upsertRawSource(registered);
+
+    d.busy = 'Ingesting to Bronze';
+    render();
+    const updated = await pipeline.requestIngestion('/runs', {
+      method: 'POST',
+      body: { name, revision }
+    });
+    pipeline.upsertRawSource(updated);
+
+    if (updated.status === 'INGESTED') {
+      if (S.add === d) S.add = newRawDraft();
+      openExplorer(updated.name, updated.revision);
+    } else {
+      d.error = updated.issues.join(' ') || 'Ingestion did not complete. Retry from Sources.';
+    }
+  } catch (error) {
+    d.error = apiErrorMessage(error);
+  } finally {
+    d.busy = '';
+    render();
+  }
+}
+
+// ---------- Add raw source actions ----------
+ACTIONS.as_text = (el) => {
+  const d = rawDraft();
+  d[el.dataset.key] = el.value;
+};
+ACTIONS.as_check = (el) => {
+  const d = rawDraft();
+  d[el.dataset.key] = el.checked;
+};
+function addPickedFiles(el) {
+  if (!el.files.length) return;
+  const d = rawDraft();
+  const added = [...el.files];
+  d.pendingFiles = [...d.pendingFiles, ...added];
+  if (!d.name.trim() && added[0]) {
+    d.name = inferSourceName(added[0].name);
+  }
+  render();
+}
+ACTIONS.as_remove_pending = (el) => {
+  const d = rawDraft();
+  const idx = Number(el.dataset.id);
+  d.pendingFiles = d.pendingFiles.filter((_, i) => i !== idx);
+};
+ACTIONS.as_remove_upload = (el) => {
+  const d = rawDraft();
+  d.uploads = d.uploads.filter((u) => u.upload_id !== el.dataset.id);
+};
+ACTIONS.as_ingest_bronze = ingestToBronze;
+
+function renderFileList(d) {
+  const uploaded = d.uploads.map((u) => `<li><span><i class="ph ph-check-circle"></i> <b>${esc(u.filename)}</b>${u.size ? ` <span class="muted">${fileSize(u.size)}</span>` : ''}</span>
+    <button type="button" class="linkbtn" data-act="as_remove_upload" data-id="${esc(u.upload_id)}">Remove</button></li>`).join('');
+  const pending = d.pendingFiles.map((f, i) => `<li><span><i class="ph ph-file"></i> <b>${esc(f.name)}</b> <span class="muted">${fileSize(f.size)} (pending)</span></span>
+    <button type="button" class="linkbtn" data-act="as_remove_pending" data-id="${i}">Remove</button></li>`).join('');
+  if (!uploaded && !pending) return '';
+  return `<ul class="raw-files">${uploaded}${pending}</ul>`;
 }
 
 SCREENS.addsource = {
-  title: 'Add source',
+  title: 'Add raw source',
   parent: ['sources', 'Sources'],
+  // A redraw can replace the input while the file dialog is open. Its own listener still gets the files.
+  mount(page) {
+    page.querySelector('input[type="file"]').addEventListener('change', (e) => addPickedFiles(e.target));
+  },
   render() {
-    const d = draft(), last = ADD_STEPS.length - 1;
-    const next = d.step === last ? `<button class="btn primary steady" data-act="as_start" ${!d.queued && mapFile(d).ready ? '' : 'disabled'}>Add to queue</button>`
-      : `<button class="btn primary steady" data-act="as_step" data-id="${d.step + 1}" ${d.read ? '' : 'disabled'}>Next</button>`;
-    return `${head(d.read ? esc(d.name) : 'Add source', d.read ? esc(originText(d)) : '', `<div class="row"><button class="btn steady" data-act="as_step" data-id="${d.step - 1}" ${d.step ? '' : 'disabled'}>Back</button>${next}</div>`)}
-      <div class="chips" role="group" aria-label="Steps">${ADD_STEPS.map((s, i) => `<button class="chip" data-act="as_step" data-id="${i}" aria-pressed="${i === d.step}" ${i && !d.read ? 'disabled' : ''}><span class="n">${i + 1}</span>${s}</button>`).join('')}</div>
-      <fieldset class="add-step" ${d.queued && d.step !== 1 ? 'disabled' : ''}>${[fileStep, dataStep, schemaStep, ingestStep][d.step](d)}</fieldset>`;
+    const d = rawDraft();
+    const err = rawFormError(d);
+    const notice = d.error ? `<p role="alert" class="msg">${esc(d.error)}</p>`
+      : d.busy ? `<span role="status" class="small muted">${esc(d.busy)}</span>` : '';
+    const title = d.name.trim() ? `${esc(d.name.trim())} / ${esc(d.revision.trim() || 'v1')}` : 'Add raw source';
+
+    return `${head(title, 'Store original files in Bronze first. Profile tables and map columns after ingestion.', `<div class="row">
+        <button type="button" class="btn ghost" data-go="sources">Back to Sources</button>
+      </div>`)}
+      ${notice}
+      <fieldset class="add-step" ${d.busy ? 'disabled' : ''}>
+        <form class="add-form raw-form" data-submit="as_ingest_bronze">
+          <div class="grid g2">
+            <label class="field"><span>Name <span class="req">*</span></span>
+              <input class="input" name="name" data-input="as_text" data-live data-key="name" value="${esc(d.name)}" placeholder="plantdoc_qa" required>
+            </label>
+            <label class="field"><span>Revision <span class="req">*</span></span>
+              <input class="input" name="revision" data-input="as_text" data-live data-key="revision" value="${esc(d.revision)}" placeholder="v1" required>
+            </label>
+          </div>
+
+          <div class="grid g2">
+            <label class="field"><span>License (optional)</span>
+              <input class="input" name="license" list="raw-license-list" data-input="as_text" data-live data-key="license" value="${esc(d.license)}" placeholder="CC BY 4.0">
+              <datalist id="raw-license-list">${LICENSE_SUGGESTIONS.map((l) => `<option value="${esc(l)}"></option>`).join('')}</datalist>
+            </label>
+            <label class="field"><span>Provenance (optional)</span>
+              <input class="input" name="provenance" data-input="as_text" data-live data-key="provenance" value="${esc(d.provenance)}" placeholder="Field survey 2026 or URL">
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="check"><input type="checkbox" name="train_only" data-change="as_check" data-key="train_only" ${d.train_only ? 'checked' : ''}> Train only</label>
+          </div>
+
+          <div class="field"><span>Files (CSV, JSON, JSONL, Parquet, JPEG, PNG, WebP, ZIP) <span class="req">*</span></span>
+            <label class="drop">
+              <input type="file" multiple accept=".csv,.json,.jsonl,.parquet,.jpg,.jpeg,.png,.webp,.zip" aria-label="Files to upload">
+              <i class="ph ph-upload-simple"></i>
+              <b>Select files or drop them here</b>
+              <span class="hint">Mix tables, photos and image ZIPs in any combination.</span>
+            </label>
+            ${renderFileList(d)}
+            ${err ? `<span class="hint">${esc(err)}</span>` : ''}
+          </div>
+
+          <div class="row">
+            <button type="submit" class="btn primary steady" ${err || d.busy ? 'disabled' : ''}>Ingest to Bronze</button>
+          </div>
+        </form>
+      </fieldset>`;
+  }
+};
+
+// ================= Bronze Explorer: Profile, Silver, Curate =================
+function sourceKey(name, revision) {
+  return `${name}/${revision}`;
+}
+
+function sourceBase(name, revision) {
+  return `/sources/${encodeURIComponent(name)}/${encodeURIComponent(revision)}`;
+}
+
+function newExploreState(name = '', revision = '') {
+  return {
+    name,
+    revision,
+    profile: null,
+    metadataSource: sourceKey(name, revision),
+    metadataProfile: null,
+    metadataBusy: false,
+    metadataError: '',
+    sources: [],
+    silverRuns: [],
+    activeRunId: '',
+    qaTable: '',
+    qaColumns: {},
+    qaKey: '',
+    metaTable: '',
+    metaColumns: {},
+    metadataKey: '',
+    curateLicense: '',
+    rightsConfirmed: false,
+    busy: '',
+    error: '',
+    metadataRequest: 0
+  };
+}
+
+const exploreState = () => (S.explore ||= newExploreState());
+const currentSourceKey = (st) => sourceKey(st.name, st.revision);
+const profileTables = (profile) => (profile?.tables || []).filter((table) => !table.error);
+const findTable = (profile, filename) => (profile?.tables || []).find((table) => table.filename === filename);
+
+function chooseQaTable(st, filename) {
+  st.qaTable = filename;
+  st.qaColumns = { ...findTable(st.profile, filename)?.suggestions };
+  st.qaKey = st.qaColumns.image_id || '';
+  if (st.metadataSource === currentSourceKey(st) && st.metaTable === filename) chooseMetadataTable(st, '');
+}
+
+function chooseMetadataTable(st, filename) {
+  st.metaTable = filename;
+  st.metaColumns = { ...findTable(st.metadataProfile, filename)?.suggestions };
+  st.metadataKey = st.metaColumns.image_id || '';
+}
+
+async function selectMetadataSource(st, key, run) {
+  const request = ++st.metadataRequest;
+  st.metadataSource = key;
+  st.metadataError = '';
+  st.metadataProfile = null;
+  chooseMetadataTable(st, '');
+  st.metadataBusy = true;
+  try {
+    const source = st.sources.find(s => sourceKey(s.name, s.revision) === key);
+    if (!source) throw new Error(`Source ${key} is unavailable. Refresh the source list.`);
+    const profile = key === currentSourceKey(st) ? st.profile
+      : await pipeline.requestIngestion(sourceBase(source.name, source.revision) + '/profile');
+    if (request !== st.metadataRequest) return;
+    st.metadataProfile = profile;
+    if (run?.metadata_table) {
+      st.metaTable = run.metadata_table;
+      st.metaColumns = { ...run.metadata_columns };
+      st.metadataKey = run.metadata_key || st.metaColumns.image_id || '';
+    }
+  } catch (error) {
+    if (request === st.metadataRequest) st.metadataError = apiErrorMessage(error);
+  } finally {
+    if (request === st.metadataRequest) {
+      st.metadataBusy = false;
+      if (S.explore === st) render();
+    }
+  }
+}
+
+function canBuildSilver(st) {
+  if (st.busy || st.metadataBusy || st.metadataError || !st.qaTable) return false;
+  if (!st.metaTable) return st.metadataSource === currentSourceKey(st);
+  return !!(st.qaKey && st.metadataKey && findTable(st.metadataProfile, st.metaTable));
+}
+
+function openExplorer(name, revision) {
+  const source = (pipeline.rawSources || []).find((s) => s.name === name && s.revision === revision);
+  const st = newExploreState(name, revision);
+  st.curateLicense = source?.license || '';
+  S.explore = st;
+  location.hash = `#/explore?name=${encodeURIComponent(name)}&revision=${encodeURIComponent(revision)}`;
+}
+
+function parseExploreHash() {
+  const query = location.hash.split('?')[1] || '';
+  const params = new URLSearchParams(query);
+  return { name: params.get('name') || '', revision: params.get('revision') || '' };
+}
+
+async function loadExplorerData(name, revision) {
+  const st = exploreState();
+  st.error = '';
+  st.busy = 'Loading Bronze profile';
+  render();
+  try {
+    const base = sourceBase(name, revision);
+    const [profile, silverRuns, sources] = await Promise.all([
+      pipeline.requestIngestion(`${base}/profile`),
+      pipeline.requestIngestion(`${base}/silver`),
+      pipeline.requestIngestion('/sources')
+    ]);
+    if (st !== S.explore) return;
+    st.profile = profile;
+    st.silverRuns = silverRuns;
+    st.sources = sources.filter(s => s.status === 'INGESTED');
+    const source = st.sources.find(s => s.name === name && s.revision === revision);
+    if (!st.curateLicense) st.curateLicense = source?.license || '';
+    const tables = profileTables(profile);
+    if (!st.qaTable) {
+      const qa = tables.find(t => t.suggestions.question_text && t.suggestions.answer) || tables[0];
+      chooseQaTable(st, qa?.filename || '');
+    }
+    if (!st.metadataProfile) await selectMetadataSource(st, st.metadataSource);
+    if (!st.activeRunId && silverRuns.length) st.activeRunId = silverRuns[0].run_id;
+  } catch (error) {
+    st.error = apiErrorMessage(error);
+  } finally {
+    st.busy = '';
+    if (st === S.explore) render();
+  }
+}
+
+function cleanMapping(map) {
+  const out = {};
+  for (const [k, v] of Object.entries(map || {})) {
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
+async function runSilverTransform() {
+  const st = exploreState();
+  if (!canBuildSilver(st)) return;
+  st.error = '';
+  st.busy = 'Building Silver';
+  render();
+  try {
+    const base = sourceBase(st.name, st.revision);
+    const body = {
+      table: st.qaTable,
+      columns: cleanMapping(st.qaColumns)
+    };
+    if (st.metaTable) {
+      body.metadata_table = st.metaTable;
+      body.metadata_columns = cleanMapping(st.metaColumns);
+      if (st.metadataSource !== currentSourceKey(st)) body.metadata_source = st.metadataSource;
+      if (st.qaKey !== body.columns.image_id || st.metadataKey !== body.metadata_columns.image_id) {
+        body.qa_key = st.qaKey;
+        body.metadata_key = st.metadataKey;
+      }
+    }
+    const result = await pipeline.requestIngestion(`${base}/silver`, { method: 'POST', body });
+    st.silverRuns = [result, ...st.silverRuns.filter((r) => r.run_id !== result.run_id)];
+    st.activeRunId = result.run_id;
+    st.rightsConfirmed = false;
+  } catch (error) {
+    st.error = apiErrorMessage(error);
+  } finally {
+    st.busy = '';
+    render();
+    document.querySelector(st.error ? '#page [role=alert]' : '#silver-results')?.scrollIntoView();
+  }
+}
+
+async function curateSilverRun() {
+  const st = exploreState();
+  const run = st.silverRuns.find((r) => r.run_id === st.activeRunId);
+  if (!run) return;
+  if (!st.curateLicense.trim()) {
+    st.error = 'Enter a license before publishing Curated English.';
+    render();
+    return;
+  }
+  if (!st.rightsConfirmed) {
+    st.error = 'Confirm usage rights before publishing Curated English.';
+    render();
+    return;
+  }
+  st.error = '';
+  st.busy = 'Publishing curated dataset';
+  render();
+  try {
+    const base = sourceBase(st.name, st.revision);
+    const summary = await pipeline.requestIngestion(`${base}/curate`, {
+      method: 'POST',
+      body: {
+        run_id: run.run_id,
+        license: st.curateLicense.trim(),
+        rights_confirmed: true
+      }
+    });
+    st.silverRuns = st.silverRuns.map((r) => (r.run_id === run.run_id ? { ...r, dataset_id: summary.dataset_id, license: st.curateLicense.trim() } : r));
+    pipeline.datasets = [summary, ...pipeline.datasets.filter((d) => d.dataset_id !== summary.dataset_id)];
+    pipeline.choose(summary);
+  } catch (error) {
+    st.error = apiErrorMessage(error);
+  } finally {
+    st.busy = '';
+    render();
+    document.querySelector(st.error ? '#page [role=alert]' : '#silver-results .banner')?.scrollIntoView();
+  }
+}
+
+// ---------- Explorer actions ----------
+ACTIONS.ex_qa_source = el => {
+  const source = exploreState().sources.find(s => sourceKey(s.name, s.revision) === el.value);
+  if (source) location.hash = `#/explore?name=${encodeURIComponent(source.name)}&revision=${encodeURIComponent(source.revision)}`;
+};
+ACTIONS.ex_qa_table = el => chooseQaTable(exploreState(), el.value);
+ACTIONS.ex_meta_source = el => selectMetadataSource(exploreState(), el.value);
+ACTIONS.ex_meta_table = el => chooseMetadataTable(exploreState(), el.value);
+ACTIONS.ex_qa_key = el => { exploreState().qaKey = el.value; };
+ACTIONS.ex_meta_key = el => { exploreState().metadataKey = el.value; };
+ACTIONS.ex_qa_col = (el) => {
+  const st = exploreState();
+  st.qaColumns = { ...st.qaColumns, [el.dataset.key]: el.value };
+};
+ACTIONS.ex_meta_col = (el) => {
+  const st = exploreState();
+  st.metaColumns = { ...st.metaColumns, [el.dataset.key]: el.value };
+};
+ACTIONS.ex_build_silver = runSilverTransform;
+ACTIONS.ex_select_run = (el) => {
+  const st = exploreState();
+  st.activeRunId = el.dataset.id;
+  st.rightsConfirmed = false;
+};
+ACTIONS.ex_remap_run = (el) => {
+  const st = exploreState();
+  const run = st.silverRuns.find((r) => r.run_id === el.dataset.id);
+  if (!run) return;
+  st.qaTable = run.table || '';
+  st.qaColumns = { ...(run.columns || {}) };
+  st.qaKey = run.qa_key || st.qaColumns.image_id || '';
+  selectMetadataSource(st, run.metadata_source || currentSourceKey(st), run);
+  st.error = '';
+  requestAnimationFrame(() => document.getElementById('silver-builder')?.scrollIntoView());
+};
+ACTIONS.ex_open_dataset = el => {
+  const dataset = pipeline.datasets.find(d => d.dataset_id === el.dataset.id);
+  if (dataset) pipeline.choose(dataset);
+  else pipeline.choose({ dataset_id: el.dataset.id, eligible_pairs: Number(el.dataset.count) });
+  go('sources');
+};
+ACTIONS.ex_curate_license = (el) => {
+  exploreState().curateLicense = el.value;
+};
+ACTIONS.ex_rights = (el) => {
+  exploreState().rightsConfirmed = el.checked;
+};
+ACTIONS.ex_curate = curateSilverRun;
+ACTIONS.ex_reload = () => {
+  const st = exploreState();
+  if (st.name && st.revision) loadExplorerData(st.name, st.revision);
+};
+
+// ---------- Explorer render helpers ----------
+function renderTableProfile(tbl) {
+  const cols = tbl.columns;
+  const sample = tbl.sample || [];
+  const warnings = tbl.warnings || [];
+  const colRows = cols.map((c) => `<tr>
+    <td><b>${esc(c.name)}</b></td>
+    <td>${esc(c.type || '')}</td>
+    <td class="num">${fmt(c.null_count ?? 0)}</td>
+    <td class="num">${fmt(c.distinct_count ?? 0)}</td>
+  </tr>`).join('');
+  const sampleCols = cols.length ? cols.map((c) => c.name) : Object.keys(sample[0] || {});
+  const sampleRows = sample.map((row) => `<tr>${sampleCols.map((k) => {
+    const v = row[k];
+    return `<td>${v === null || v === undefined ? '<span class="muted">null</span>' : esc(v)}</td>`;
+  }).join('')}</tr>`).join('');
+
+  const meta = `${fmt(tbl.row_count ?? 0)} rows · ${fmt(cols.length)} columns${warnings.length ? ` · ${fmt(warnings.length)} warnings` : ''}`;
+  const body = tbl.error
+    ? `<div class="banner bad"><b>Profile error:</b> ${esc(tbl.error)}</div>`
+    : `${warnings.length ? `<div class="banner info"><b>Warnings</b><ul class="raw-warnings">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+      ${table(['Column', 'Type', ['Nulls', 'num'], ['Distinct', 'num']], colRows, { empty: 'No columns detected.' })}
+      ${sampleCols.length ? `<details class="explore-sample"><summary>Sample rows (${fmt(sample.length)})</summary>
+        ${table(sampleCols.map((c) => esc(c)), sampleRows, { empty: 'No sample rows.' })}
+      </details>` : ''}`;
+  return card(esc(tbl.filename), body, `<span class="small muted">${meta}</span>`, false);
+}
+
+function renderMappingTable(tbl, fields, mapping, actionName, ariaPrefix) {
+  const cols = tbl.columns.map(column => column.name);
+  const firstRow = tbl?.sample?.[0] || {};
+  const rows = fields.map((field) => {
+    const selected = mapping[field] || '';
+    const sampleVal = selected && firstRow[selected] !== undefined && firstRow[selected] !== null ? String(firstRow[selected]) : '';
+    return `<tr>
+      <td><b>${esc(field)}</b></td>
+      <td><select class="input" data-change="${actionName}" data-key="${esc(field)}" aria-label="${esc(ariaPrefix)} column for ${esc(field)}">
+        ${opt('', selected, 'Not mapped')}
+        ${cols.map((c) => opt(c, selected)).join('')}
+        ${selected && !cols.includes(selected) ? opt(selected, selected) : ''}
+      </select></td>
+      <td>${sampleVal ? esc(sampleVal) : '<span class="muted">None</span>'}</td>
+    </tr>`;
+  }).join('');
+  return table(['Canonical field', 'Source column', 'First sample value'], rows, { cls: 'fixed', empty: 'No fields to map.' });
+}
+
+function renderKeySelector(label, name, action, columns, selected) {
+  return `<label class="field"><span>${label}</span>
+    <select class="input" name="${name}" data-change="${action}">
+      ${opt('', selected, 'Choose a column')}
+      ${columns.map(c => opt(c.name, selected)).join('')}
+    </select>
+  </label>`;
+}
+
+function renderSilverSection(st) {
+  const tables = profileTables(st.profile);
+  const fields = st.profile.fields;
+  const qaTbl = tables.find(t => t.filename === st.qaTable);
+  const local = st.metadataSource === currentSourceKey(st);
+  const metadataTables = profileTables(st.metadataProfile).filter(t => !local || t.filename !== st.qaTable);
+  const metaTbl = metadataTables.find(t => t.filename === st.metaTable);
+  const sources = st.sources.map(s => sourceKey(s.name, s.revision));
+  const hint = st.metadataError || (!local && !st.metadataBusy && !metadataTables.length
+    ? 'This revision has no readable metadata tables.' : '');
+
+  return `<section class="explore-section" id="silver-builder">
+    <h2>Build Silver</h2>
+    <p class="muted">Map question_text and answer. To add labels, choose a metadata table and a matching column in each table.</p>
+    <form class="add-form raw-form" data-submit="ex_build_silver">
+      <div class="grid g2">
+        <label class="field"><span>QA source</span>
+          <select class="input" name="qa_source" data-change="ex_qa_source">
+            ${sources.map(key => opt(key, currentSourceKey(st))).join('')}
+          </select>
+        </label>
+        <label class="field"><span>QA table</span>
+          <select class="input" name="qa_table" data-change="ex_qa_table">
+            ${tables.map(t => opt(t.filename, st.qaTable)).join('')}
+          </select>
+        </label>
+        <label class="field"><span>Metadata source</span>
+          <select class="input" name="metadata_source" data-change="ex_meta_source">
+            ${sources.map(key => opt(key, st.metadataSource, key === currentSourceKey(st) ? key + ' (same source)' : key)).join('')}
+          </select>
+        </label>
+        <label class="field"><span>Metadata table${local ? ' (optional)' : ''}</span>
+          <select class="input" name="metadata_table" data-change="ex_meta_table" ${st.metadataBusy || hint ? 'disabled' : ''}>
+            ${opt('', st.metaTable, st.metadataBusy ? 'Loading tables…' : local ? 'None' : 'Select a table')}
+            ${metadataTables.map(t => opt(t.filename, st.metaTable)).join('')}
+          </select>
+        </label>
+        ${metaTbl && qaTbl ? renderKeySelector('QA join key', 'qa_key', 'ex_qa_key', qaTbl.columns, st.qaKey)
+          + renderKeySelector('Metadata join key', 'metadata_key', 'ex_meta_key', metaTbl.columns, st.metadataKey) : ''}
+      </div>
+      ${hint ? `<p class="msg" role="alert">${esc(hint)}</p>` : ''}
+      ${qaTbl ? card(`QA mapping: ${esc(qaTbl.filename)}`, renderMappingTable(qaTbl, fields, st.qaColumns, 'ex_qa_col', 'QA'), '', false) : ''}
+      ${metaTbl ? card(`Metadata mapping: ${esc(metaTbl.filename)}`, renderMappingTable(metaTbl, fields, st.metaColumns, 'ex_meta_col', 'Metadata'), '', false) : ''}
+      <div class="row">
+        <button type="submit" class="btn primary steady" ${canBuildSilver(st) ? '' : 'disabled'}>Build Silver</button>
+      </div>
+    </form>
+  </section>`;
+}
+
+function formatCell(val) {
+  if (val === null || val === undefined) return '<span class="muted">null</span>';
+  if (typeof val === 'object') return `<code>${esc(JSON.stringify(val))}</code>`;
+  return esc(val);
+}
+
+function renderSilverResults(st) {
+  if (!st.silverRuns.length) return '';
+  const active = st.silverRuns.find((r) => r.run_id === st.activeRunId) || st.silverRuns[0];
+  const runRows = st.silverRuns.map((r) => `<tr class="${r.run_id === active.run_id ? 'sel' : ''}" data-silver-run="${esc(r.run_id)}">
+    <td><button type="button" class="linkbtn" data-act="ex_select_run" data-id="${esc(r.run_id)}">${esc(r.run_id)}</button></td>
+    <td>${esc(r.source)} · ${esc(r.table)}${r.metadata_table ? `<br>${esc(r.metadata_source || r.source)} · ${esc(r.metadata_table)}
+      <div class="muted">${esc(r.qa_key)} = ${esc(r.metadata_key)}</div>` : ''}</td>
+    <td class="num">${fmt(r.accepted_count ?? 0)}</td>
+    <td class="num">${fmt(r.quarantine_count ?? 0)}</td>
+    <td>${r.dataset_id ? status('PUBLISHED') : status('READY')}</td>
+    <td class="one-line"><button type="button" class="btn sm" data-act="ex_remap_run" data-id="${esc(r.run_id)}">Remap</button></td>
+  </tr>`).join('');
+
+  const qSample = active.quarantine_sample || [];
+  const qRows = qSample.map((item) => `<tr>
+    <td>${formatCell(item.source_row)}</td>
+    <td>${esc(item.reason)}</td>
+  </tr>`).join('');
+
+  const accSample = active.sample || [];
+  const accCols = accSample.length ? Object.keys(accSample[0]) : [];
+  const accRows = accSample.map((row) => `<tr>${accCols.map((k) => `<td>${formatCell(row[k])}</td>`).join('')}</tr>`).join('');
+
+  const canCurate = !st.busy && !!st.curateLicense.trim() && st.rightsConfirmed && (active.accepted_count ?? 0) > 0;
+
+  return `<section class="explore-section" id="silver-results">
+    <h2>Silver results</h2>
+    ${table(['Run', 'Tables', ['Accepted', 'num'], ['Quarantine', 'num'], 'Status', 'Actions'], runRows, { cls: 'raw-table' })}
+
+    <div class="stats three">
+      ${statCell(fmt(active.accepted_count ?? 0), 'accepted rows')}
+      ${statCell(fmt(active.quarantine_count ?? 0), 'quarantined rows')}
+      ${statCell(active.dataset_id ? 'Published' : 'Not published', 'curated dataset')}
+    </div>
+
+    ${qSample.length ? card('Quarantine sample', table(['Source row', 'Reason'], qRows, { empty: 'No quarantined rows.' }), `<button type="button" class="btn sm" data-act="ex_remap_run" data-id="${esc(active.run_id)}">Remap &amp; retry</button>`, false) : ''}
+
+    ${accCols.length ? card('Accepted sample', table(accCols.map((c) => esc(c)), accRows, { empty: 'No accepted rows.' }), `<b>${fmt(accSample.length)}</b> shown`, false) : ''}
+
+    ${active.dataset_id ? `<div class="banner info">
+      <span>Published ${fmt(active.accepted_count)} pairs under <b>${esc(active.license)}</b>.</span>
+      <button type="button" class="btn" data-act="ex_open_dataset" data-id="${esc(active.dataset_id)}" data-count="${active.accepted_count}">Open in Sources</button>
+    </div>` : card('Publish Curated English', `<form class="add-form raw-form" data-submit="ex_curate">
+      <label class="field"><span>License <span class="req">*</span></span>
+        <input class="input" name="curate_license" list="curate-license-list" data-input="ex_curate_license" data-live value="${esc(st.curateLicense)}" placeholder="CC BY 4.0" required>
+        <datalist id="curate-license-list">${LICENSE_SUGGESTIONS.map((l) => `<option value="${esc(l)}"></option>`).join('')}</datalist>
+      </label>
+      <label class="check">
+        <input type="checkbox" name="rights_confirmed" data-change="ex_rights" ${st.rightsConfirmed ? 'checked' : ''}>
+        I confirm usage rights under this license for ${esc(active.source)}${active.metadata_source && active.metadata_source !== active.source ? ' and ' + esc(active.metadata_source) : ''}.
+      </label>
+      <div class="row">
+        <button type="submit" class="btn primary steady" ${canCurate ? '' : 'disabled'}>Publish curated dataset</button>
+      </div>
+    </form>`, `Run ${esc(active.run_id)}`, true)}
+  </section>`;
+}
+
+SCREENS.explore = {
+  title: 'Explore Bronze',
+  parent: ['sources', 'Sources'],
+  mount(page, first) {
+    const fromHash = parseExploreHash();
+    const st = exploreState();
+    const name = fromHash.name || st.name;
+    const revision = fromHash.revision || st.revision;
+    const changed = st.name !== name || st.revision !== revision;
+    if (changed) S.explore = newExploreState(name, revision);
+    if (name && revision && (first || changed)) {
+      loadExplorerData(name, revision);
+    }
+  },
+  render() {
+    const st = exploreState();
+    const notice = st.error ? `<p role="alert" class="msg">${esc(st.error)}</p>`
+      : st.busy ? `<span role="status" class="small muted">${esc(st.busy)}</span>` : '';
+    const title = st.name ? `${esc(st.name)} / ${esc(st.revision)}` : 'Explore Bronze';
+    const tables = st.profile?.tables || [];
+
+    return `${head(title, 'Inspect Bronze tables, map columns to Silver, review quarantine and publish Curated English.', `<div class="row">
+        <button type="button" class="btn sm" data-act="ex_reload" ${st.busy ? 'disabled' : ''}>Refresh</button>
+        <button type="button" class="btn ghost" data-go="sources">Back to Sources</button>
+      </div>`)}
+      ${notice}
+      ${st.profile ? `<div class="stats three">
+        ${statCell(fmt(tables.length), 'tables')}
+        ${statCell(fmt(st.profile.image_count ?? 0), 'images')}
+        ${statCell(fmt(st.silverRuns.length), 'silver results')}
+      </div>
+      <section class="explore-section" id="table-profiles">
+        <h2>Table profiles</h2>
+        ${tables.length ? tables.map(renderTableProfile).join('') : '<p class="muted">No tabular files found in this Bronze snapshot.</p>'}
+      </section>
+      <fieldset class="add-step" ${st.busy ? 'disabled' : ''}>
+        ${tables.some(t => !t.error) ? renderSilverSection(st) : ''}
+        ${renderSilverResults(st)}
+      </fieldset>` : (!st.busy ? '<p class="muted">Select an ingested raw source from Sources to explore.</p>' : '')}`;
   }
 };

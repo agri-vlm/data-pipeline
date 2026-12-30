@@ -38,6 +38,7 @@ class SourceDefinition:
         images: Patterns relative to `root` that match zip files or images.
         image_source: Key of the stored snapshot that holds the images, instead of `images`.
         train_only: Whether the records may only enter the train split.
+        qa_only: Whether the source contains only QA records without images or `image_source`.
     """
 
     name: str
@@ -50,13 +51,19 @@ class SourceDefinition:
     images: tuple[str, ...] = ()
     image_source: str | None = None
     train_only: bool = False
+    qa_only: bool = False
 
     def __post_init__(self) -> None:
         if invalid := [key for key in (self.key, self.image_source) if key and not _SNAPSHOT_KEY.fullmatch(key)]:
             raise ValueError(f"{invalid[0]!r} is not a valid <name>/<revision>")
         if not self.tables:
             raise ValueError("tables must not be empty")
-        if bool(self.images) == bool(self.image_source):
+        if self.qa_only:
+            if self.images or self.image_source:
+                raise ValueError("qa_only source must not set images or image_source")
+            if missing := [field for field in ("question_text", "answer") if field not in self.columns]:
+                raise ValueError(f"qa_only source must map question_text and answer; missing: {', '.join(missing)}")
+        elif bool(self.images) == bool(self.image_source):
             raise ValueError("give exactly one of images and image_source")
         if unknown := {*self.columns, *self.required_values} - set(RECORD_FIELDS):
             raise ValueError(f"unknown record fields: {sorted(unknown)}")
@@ -87,4 +94,7 @@ def load_source_definition(path: Path) -> SourceDefinition:
 
 def dump_source_definition(definition: SourceDefinition) -> dict[str, object]:
     """Converts a definition to JSON values, without `root` because moving the files changes nothing."""
-    return _ADAPTER.dump_python(definition, mode="json", exclude={"root"})
+    dumped = _ADAPTER.dump_python(definition, mode="json", exclude={"root"})
+    if not definition.qa_only:
+        dumped.pop("qa_only", None)
+    return dumped

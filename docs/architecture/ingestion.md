@@ -4,11 +4,15 @@ This page specifies how images enter the pipeline, how they are deduplicated and
 
 ## Sources
 
-Each source is one YAML file, read by the same code; there is no per-source adapter. A source is one of three kinds:
+Use [Add raw source](raw-data-ingestion.md) in the console for original files, including mixed schemas and photos alone.
+The console applies mappings in Silver. A parsing error affects only the profile of its table.
+
+The offline YAML importer applies a declared mapping during ingestion. It accepts these source kinds.
 
 | Kind | Input |
 |---|---|
-| Published dataset | One Parquet QA table for each split, and large image zips |
+| QA only | CSV or Parquet questions and answers, with optional image IDs and no image files |
+| Published dataset | QA tables and image files or ZIPs |
 | Field photos | A CSV file and an image folder; it may have no QA yet |
 | Extra QA | A QA table for images already in Bronze, and no images |
 
@@ -19,22 +23,36 @@ Each source is one YAML file, read by the same code; there is no per-source adap
 | `root` | Folder that holds the files |
 | `tables` | Comma-separated CSV (UTF-8) or Parquet files, each with a `path` under `root` and an optional `source_split` |
 | `images` | Patterns under `root` that match zip files or images |
-| `image_source` | `<name>/<revision>` of the snapshot that holds the images; give this or `images` |
+| `image_source` | `<name>/<revision>` of the snapshot that holds the images |
+| `qa_only` | Set to `true` for questions and answers without image files. Otherwise supply exactly one of `images` and `image_source`. |
 | `columns` | Record field to column name in the files |
 | `required_values` | Record fields that must not be blank |
 | `train_only` | The source may only enter `train` |
 
-- A source's quirks (such as a `leaf_id` column) belong in its YAML file.
+- Map source columns such as `leaf_id` in the source definition.
 - Per-source notes (dataset names and raw counts) stay outside this public repository under `docs/private/`.
 
 ## Bronze layout
 
 ```
 data/bronze/images/<first 2 hash characters>/<sha256>
-data/bronze/sources/<name>/<revision>/{records.parquet,images.parquet,manifest.json}
+data/bronze/sources/<name>/<revision>/{images.parquet,manifest.json}
+data/bronze/sources/<name>/<revision>/raw/<filename>   # console
+data/bronze/sources/<name>/<revision>/records.parquet  # YAML
 ```
 
-Bronze keeps source values as raw strings, including empty rows and duplicate or corrupt images. An unreadable zip file stops the run. Labels are resolved later in Silver, not at ingest. A revision cannot change: changed tables, images or definition need a new revision.
+The console stores the exact bytes of each uploaded file. YAML snapshots store mapped values as text.
+Both paths use a shared image store and commit the manifest last.
+An unreadable ZIP stops ingestion. Changed inputs require a new revision.
+
+The console joins a QA table to one metadata table from the same revision or another published revision.
+Select one key column per table. The default uses the two mapped image IDs.
+Each Silver run records both source revisions, tables, keys and mappings alongside the accepted and quarantined rows.
+A training restriction on either source applies to the joined result.
+Publication uses the supplied labels, splits and split groups. The sections below describe the broader curation design.
+
+A QA-only snapshot has an empty image table. Its image IDs remain source values until a later stage links them.
+Optional file verification leaves the snapshot unchanged. Curation still enforces grouping and split requirements.
 
 The next stage relies on these rules:
 

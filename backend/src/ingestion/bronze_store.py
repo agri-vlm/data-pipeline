@@ -3,11 +3,20 @@
 import hashlib
 import json
 import os
+import re
+import shutil
 import tempfile
 from dataclasses import dataclass, fields
-from pathlib import Path
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from zipfile import ZipFile
 
 import duckdb
+
+from src.ingestion.archive import IMAGE_SUFFIXES, iter_zip_entries
+from src.validation.rules import image_media_type
+
+_SHA256_PATTERN = re.compile(r"[a-f0-9]{64}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,13 +78,120 @@ class BronzeStore:
         Raises:
             ValueError: The revision is stored with a different definition or different files.
         """
-        manifest_path = self._directory(snapshot.key) / "manifest.json"
-        if not manifest_path.exists():
+        manifest = self.read_manifest(snapshot.key)
+        if manifest is None:
             return None
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if (manifest["definition"], manifest["files"]) != (snapshot.definition, snapshot.files):
+        if (manifest.get("definition"), manifest["files"]) != (snapshot.definition, snapshot.files):
             raise ValueError(f"{snapshot.key} is already stored with different inputs; use a new revision")
-        return manifest_path
+        return self._directory(snapshot.key) / "manifest.json"
+
+    def read_manifest(self, key: str) -> dict | None:
+        path = self._directory(key) / "manifest.json"
+        return json.loads(path.read_bytes()) if path.is_file() else None
+
+    def verify_images(self, key: str) -> None:
+        """Check the published references and file integrity without changing Bronze."""
+        manifest = self.read_manifest(key)
+        if not manifest or not manifest["image_count"]:
+            raise ValueError("No published images to verify.")
+        directory = self._directory(key)
+        if "provenance" in manifest:
+            self.raw_files(key)
+        records_path = directory / "records.parquet"
+        with duckdb.connect() as connection:
+            images = self.load_images(key, connection)
+            references = (
+                connection.read_parquet(str(records_path)).select("image_id").distinct().fetchall()
+                if records_path.is_file()
+                else []
+            )
+        if len(images) != manifest["image_count"] or any(name not in images for (name,) in references):
+            raise ValueError("The image index does not match the published records and manifest.")
+        for name, digest in images.items():
+            if not digest or not _SHA256_PATTERN.fullmatch(digest):
+                raise ValueError(f"Invalid image hash for {name}.")
+            path = self._root / "images" / digest[:2] / digest
+            if not image_media_type(path):
+                raise ValueError(f"Missing file or unsupported image header for {name}.")
+            with path.open("rb") as image:
+                if hashlib.file_digest(image, "sha256").hexdigest() != digest:
+                    raise ValueError(f"Image hash mismatch for {name}.")
+
+    def publish_raw(self, key: str, paths: list[Path], provenance: dict) -> dict:
+        """Store unmodified staged files, index raw images, and commit an immutable manifest."""
+        if not paths:
+            raise ValueError("At least one file is required.")
+        directory = self._directory(key)
+        files, sizes = self._hash_staged_files(paths)
+
+        existing = self.read_manifest(key)
+        if existing is not None:
+            if (existing.get("files"), existing.get("sizes"), existing.get("provenance")) != (
+                files,
+                sizes,
+                provenance,
+            ):
+                raise ValueError(f"{key} is already stored with different inputs; use a new revision")
+            self.raw_files(key)
+            return existing
+
+        raw_dir = directory / "raw"
+        if raw_dir.is_symlink():
+            raise ValueError("Unsafe raw directory.")
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        raw_root = raw_dir.resolve()
+        for path in paths:
+            target = raw_dir / path.name
+            if target.is_symlink() or not target.resolve().is_relative_to(raw_root):
+                raise ValueError(f"Unsafe target path for {path.name}.")
+            shutil.copyfile(path, target)
+
+        images = self._index_raw_images([raw_dir / path.name for path in paths])
+        with duckdb.connect() as connection:
+            self._write_images_index(directory, images, connection)
+
+        manifest = {
+            "files": files,
+            "sizes": sizes,
+            "image_count": len(images),
+            "ingested_at": datetime.now(UTC).isoformat(),
+            "provenance": provenance,
+        }
+        # Written last, so that a manifest means the snapshot is complete.
+        self._write_whole(directory / "manifest.json", json.dumps(manifest, indent=2).encode())
+        return manifest
+
+    def raw_files(self, key: str) -> dict[str, Path]:
+        """Return published raw file paths after verifying their integrity against the manifest."""
+        manifest = self.read_manifest(key)
+        if manifest is None:
+            raise ValueError(f"raw source {key} is not in Bronze")
+        files = manifest.get("files")
+        if not isinstance(files, dict) or not files:
+            raise ValueError(f"raw source {key} has no files in manifest")
+        sizes = manifest.get("sizes")
+        raw_dir = self._directory(key) / "raw"
+        if raw_dir.is_symlink() or not raw_dir.is_dir():
+            raise ValueError(f"Missing raw directory for {key}.")
+        raw_root = raw_dir.resolve()
+
+        verified: dict[str, Path] = {}
+        for filename, expected_hash in files.items():
+            self._validate_filename(filename)
+            if not isinstance(expected_hash, str) or not _SHA256_PATTERN.fullmatch(expected_hash):
+                raise ValueError(f"Invalid hash for {filename}.")
+            path = raw_dir / filename
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"Missing or unsafe raw file {filename}.")
+            if not path.resolve().is_relative_to(raw_root):
+                raise ValueError(f"Raw file {filename} escapes Bronze directory.")
+            if isinstance(sizes, dict) and filename in sizes and path.stat().st_size != sizes[filename]:
+                raise ValueError(f"Raw file size mismatch for {filename}.")
+            with path.open("rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() != expected_hash:
+                    raise ValueError(f"Raw file hash mismatch for {filename}.")
+            verified[filename] = path
+        return verified
 
     def load_images(self, key: str, connection: duckdb.DuckDBPyConnection) -> dict[str, str]:
         """Reads the image table of a stored snapshot.
@@ -132,11 +248,7 @@ class BronzeStore:
         directory = self._directory(snapshot.key)
         directory.mkdir(parents=True, exist_ok=True)
         records.write_parquet(str(directory / "records.parquet"))
-        # The casts keep the columns VARCHAR when there are no images.
-        connection.sql(
-            "SELECT unnest($names::VARCHAR[]) AS image_id, unnest($hashes::VARCHAR[]) AS content_hash",
-            params={"names": list(images), "hashes": list(images.values())},
-        ).write_parquet(str(directory / "images.parquet"))
+        self._write_images_index(directory, images, connection)
         rows = records.filter("trim(question_text) <> ''").select("image_id").distinct().fetchall()
         images_with_question = {image_id for (image_id,) in rows}
         manifest = {
@@ -152,7 +264,65 @@ class BronzeStore:
         return manifest_path
 
     def _directory(self, key: str) -> Path:
-        return self._root / "sources" / key
+        key_path = PurePosixPath(key.replace("\\", "/"))
+        if (
+            not key
+            or PureWindowsPath(key).anchor
+            or key_path.is_absolute()
+            or ".." in key_path.parts
+            or "." in key_path.parts
+        ):
+            raise ValueError(f"Unsafe source key {key!r}.")
+        sources_root = (self._root / "sources").resolve()
+        directory = (sources_root / key_path).resolve()
+        if not directory.is_relative_to(sources_root) or directory == sources_root:
+            raise ValueError(f"Unsafe source key {key!r}.")
+        return self._root / "sources" / key_path
+
+    def _hash_staged_files(self, paths: list[Path]) -> tuple[dict[str, str], dict[str, int]]:
+        files: dict[str, str] = {}
+        sizes: dict[str, int] = {}
+        for path in paths:
+            self._validate_filename(path.name)
+            if path.is_symlink():
+                raise ValueError(f"Symlink is not allowed: {path.name}.")
+            if not path.is_file():
+                raise ValueError(f"Missing file: {path}.")
+            if path.name in files:
+                raise ValueError(f"Duplicate filename: {path.name}.")
+            with path.open("rb") as file:
+                files[path.name] = hashlib.file_digest(file, "sha256").hexdigest()
+            sizes[path.name] = path.stat().st_size
+        return files, sizes
+
+    def _index_raw_images(self, paths: list[Path]) -> dict[str, str]:
+        images: dict[str, str] = {}
+        for path in paths:
+            suffix = path.suffix.lower()
+            if suffix == ".zip":
+                with ZipFile(path) as archive:
+                    for name, entry in iter_zip_entries(archive, path):
+                        if name in images:
+                            raise ValueError(f"Duplicate image filename: {name}.")
+                        images[name] = self.store_image(archive.read(entry))
+            elif suffix in IMAGE_SUFFIXES:
+                if path.name in images:
+                    raise ValueError(f"Duplicate image filename: {path.name}.")
+                images[path.name] = self.store_image(path.read_bytes())
+        return images
+
+    @staticmethod
+    def _validate_filename(filename: str) -> None:
+        if not filename or filename in {".", ".."} or "/" in filename or "\\" in filename:
+            raise ValueError(f"Unsafe filename {filename!r}.")
+
+    @staticmethod
+    def _write_images_index(directory: Path, images: dict[str, str], connection: duckdb.DuckDBPyConnection) -> None:
+        # The casts keep the columns VARCHAR when there are no images.
+        connection.sql(
+            "SELECT unnest($names::VARCHAR[]) AS image_id, unnest($hashes::VARCHAR[]) AS content_hash",
+            params={"names": list(images), "hashes": list(images.values())},
+        ).write_parquet(str(directory / "images.parquet"))
 
     @staticmethod
     def _write_whole(path: Path, content: bytes) -> None:

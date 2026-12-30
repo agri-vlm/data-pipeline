@@ -16,7 +16,15 @@ from src.datasets.router import router as datasets_router
 from src.datasets.service import DatasetService
 from src.inference.model_catalog import ModelCatalog
 from src.inference.model_factory import build_models, build_providers
+from src.ingestion.bronze_store import BronzeStore
 from src.ingestion.curated_pair import CuratedColumns
+from src.ingestion.profiler import SourceProfiler
+from src.ingestion.router import router as ingestion_router
+from src.ingestion.silver import SilverTransformer
+from src.ingestion.silver_service import SilverService
+from src.ingestion.silver_store import SilverStore
+from src.ingestion.source_service import SourceService
+from src.ingestion.store import SourceStore
 from src.pipeline.router import router as pipeline_router
 from src.reviews.router import database_unavailable
 from src.reviews.router import router as reviews_router
@@ -55,6 +63,12 @@ async def lifespan(app: FastAPI):
         app.state.calibration_models = build_models(config.providers, candidates, providers) if candidates else {}
         columns = config.translation.columns if config.translation else CuratedColumns()
         app.state.datasets = DatasetService(config.app.data_dir / "datasets", columns)
+        bronze = BronzeStore(config.app.data_dir / "bronze")
+        sources = SourceStore(config.app.data_dir)
+        app.state.sources = SourceService(sources, SourceProfiler(), bronze)
+        app.state.silver = SilverService(
+            sources, bronze, SilverTransformer(), SilverStore(config.app.data_dir / "silver"), app.state.datasets
+        )
         policy = RunDirectory.active_policy(config, app_config.pipeline.config_path)
         app.state.active_policy_version = policy.version if policy else None
         checkpoints = Checkpoints(config.app.data_dir / "api-runs")
@@ -95,6 +109,7 @@ async def lifespan(app: FastAPI):
 api_v1 = APIRouter(prefix="/api/v1")
 api_v1.include_router(pipeline_router)
 api_v1.include_router(datasets_router)
+api_v1.include_router(ingestion_router)
 api_v1.include_router(calibration_router)
 api_v1.include_router(runs_router)
 api_v1.include_router(translation_router)

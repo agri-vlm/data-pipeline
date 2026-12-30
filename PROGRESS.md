@@ -1,5 +1,15 @@
 # Progress
 
+### 2026-12-30 12:05 UTC+07:00 — Review fixes for raw source ingestion (#48)
+
+| Commit | Change |
+|---|---|
+| `3da230d` fix(pipeline): quarantine unsupported answer types in silver | One row with an answer type such as `free_form` no longer blocks the publication of the other rows. |
+| `e7a03ef` fix(console): clear the raw source draft after ingestion | The form is empty after a successful ingestion. A failed ingestion keeps the name and files. |
+| `7cb0e4c` fix(console): keep vietnamese input composition during redraws | A redraw waits until the person finishes a composed character. A click during composition reaches its target. |
+
+Check: the unit, integration, PostgreSQL and Chromium tests passed.
+
 ### 2026-12-29 09:59 UTC+07:00 — Raw source ingestion and versioned label joins (#48)
 
 | Commit | Change |
@@ -124,15 +134,3 @@ Check: 366 backend tests and all 7 hooks passed. Eight processes competed for on
 | `8cc2951` feat(calibration): let one model fill several roles for a smoke test | A smoke test can run with fewer than four models |
 
 Check: 362 backend tests and all 7 pre-commit hooks passed. A live smoke test on 50 pairs with `openai:gpt-6-luna` in every role finished `refine`, `grid` and `final` with 716 paid calls and 0 invalid votes. A rerun of `final` made 0 calls. An agent filled in the grades and the thresholds accepted everything, so the result chooses no model.
-
-### 2026-12-25 23:40 UTC+07:00 — Validation pipeline (steps 4.3–4.5)
-
-| Commit | Change |
-|---|---|
-| `159716e` feat(validation): add pair-level deterministic rules and answer_type | Check input, numbers, leftover English, missing glossary terms, answer type, answer leak, and warning-level added labels |
-| `09816dc` feat(validation): add independent judge panel evaluation | Run independent judge agents in parallel with isolated failure handling |
-| `dab1515` feat(validation): add verdict schema, decision policy and service | Persist resumable verdicts per `(pair_id, attempt)` with policy pinning, one-repair routing, and `POST /api/v1/validation` |
-| `7dcc210` refactor(validation): wire check_pair and JudgePanel and fix review findings | Connect full rules and judge panel in lifespan, normalize blank corrections, and ignore covered shorter glossary terms |
-| `a7a3f6e` refactor(validation): tighten rules, judges and service and update prompts | Guard image path traversal and run ID mismatches, simplify adapters, and refine translation and judge prompts (`draft-4`, `val-draft-2`) |
-
-Check: 234 backend tests and all 7 pre-commit hooks passed. On 100 random `phase1-en-v3.2` pairs with `openai:gpt-6-luna` (`gen=low`, `val=medium`, updated prompts), attempt 1 had 0 blocking rule errors and 300/300 valid judge votes; 16 of 19 repaired pairs passed attempt 2 (final: 97 pass, 3 pending), and full-batch resume took 0.005 s with 0 model calls.

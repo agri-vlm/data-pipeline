@@ -764,7 +764,7 @@ def test_the_calibration_command_ends_with_one_line_when_the_key_is_missing(
     with pytest.raises(SystemExit) as raised:
         calibration_commands.main(["refine", "--run-id", "run1"])
 
-    assert "OPENAI_API_KEY" in str(raised.value)
+    assert str(raised.value) == "providers.openai: OPENAI_API_KEY is not set."
     output = capsys.readouterr()
     assert "Traceback" not in output.err
 

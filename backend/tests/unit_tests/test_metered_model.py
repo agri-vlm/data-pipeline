@@ -55,3 +55,19 @@ def test_quota_error_stays_until_a_call_succeeds():
 
     ask(MeteredModel(build_model(), totals, None))
     assert totals[0].quota_error is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("input_price", float("nan"), id="nan-input"),
+        pytest.param("input_price", float("inf"), id="inf-input"),
+        pytest.param("output_price", float("nan"), id="nan-output"),
+        pytest.param("output_price", float("inf"), id="inf-output"),
+    ],
+)
+def test_model_price_refuses_a_price_that_is_not_finite(field, value):
+    prices = {"input_price": 1.0, "output_price": 1.0}
+    prices[field] = value
+    with pytest.raises(ValueError, match="finite"):
+        ModelPrice(**prices)

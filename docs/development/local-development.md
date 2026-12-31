@@ -13,7 +13,7 @@ The Python project lives in `backend/`. Run the commands on this page from that 
 Edit `configs/default.yaml` for both the API and the calibration CLI. Set the API title, log level and output directory under `app`. The same file holds the models, prompts, input paths, column names and thresholds.
 
 - Paths in YAML start from the folder that contains the file. Leave `app.data_dir` commented to keep existing runs under `PIPELINE_DATA_DIR`. The fallback is `data/` in the working directory. Input paths are independent of `app.data_dir`.
-- Keep `OPENAI_API_KEY` in the environment or `.env`, or save the key on the [Settings screen](#change-the-models-from-the-console). Set `PIPELINE_CONFIG_PATH` in the environment or `.env` to select another YAML file.
+- Keep `OPENAI_API_KEY` in the environment or `.env`. Set `PIPELINE_CONFIG_PATH` in the environment or `.env` to select another YAML file.
 - The CLI option `--config PATH` selects a file for one command. It takes precedence over `PIPELINE_CONFIG_PATH`.
 - Each omitted `app` field falls back to its environment setting. These settings are `APP_TITLE`, `LOG_LEVEL` and `PIPELINE_DATA_DIR`. A relative `PIPELINE_DATA_DIR` starts from the working directory.
 
@@ -21,7 +21,7 @@ The API reads the file at startup. Restart it after changes to the file. An unkn
 
 ### Use an OpenAI model
 
-To set the models without a restart, use the [Settings screen](#change-the-models-from-the-console). To set them in the YAML file:
+To choose another model without a restart, use the [Settings screen](#choose-the-models-on-the-console). To set the default model of a role:
 
 1. Set `OPENAI_API_KEY` in `.env`. Never commit the key.
 2. Add the role under `models` in the pipeline config, as the comment at the top of `configs/default.yaml` shows. `settings` takes the Pydantic AI setting names, such as `thinking` or `openai_service_tier`; a misspelled name stops startup.
@@ -68,7 +68,7 @@ The export refuses to run when either file is already there, so filled-in transl
 
 [Calibration](../architecture/calibration.md) chooses the models and locks the configuration. It calls paid models.
 
-1. Set `OPENAI_API_KEY` in `.env`, or save the key on the [Settings screen](#change-the-models-from-the-console). The command uses the saved key and base URL.
+1. Set `OPENAI_API_KEY` in `.env`. The command uses its candidates, not the models that you choose on the console.
 2. Copy `configs/default.yaml` to a new file, such as `configs/pilot.yaml`.
 3. Set `translation.source`, `glossary.path` and `validation.images_root` in the copy. Uncomment `calibration` and set the candidates, prices and thresholds. Calibration uses its own candidates, so you can leave `models` empty.
 4. Run `refine`. Grade the sheet that the command names, then run the same command again.
@@ -202,36 +202,43 @@ A sample size above the eligible count selects all eligible pairs.
 The console names a source after its file, without the `.parquet` extension. Select **Rename** on a dataset card to change its name. Select **Delete** to remove the dataset and its saved selections. The API refuses the delete when a run or calibration run references the dataset.
 The API stores the snapshot, name, criteria, column mapping and ordered pair IDs under `<app.data_dir>/datasets/`.
 
-### Change the models from the console
+### Choose the models on the console
 
-Open **Settings** to change the model of each role, the provider connection and the prices. A save needs no restart.
+First, list the models in the YAML file. The shipped `configs/default.yaml` lists two.
 
-1. Enter the **API key**. Change the **Base URL** only for another address that accepts OpenAI requests.
-2. Select **Check connection**. The console asks the provider for its models. This uses no tokens.
-3. Enter the full model name of each role, for example `openai:gpt-6-luna`. Choose a **Thinking** level, or keep **Model default**.
-4. Enter the **Input price** and **Output price** in USD for one million tokens. Leave both empty if you do not need a cost estimate. A calibration candidate then uses its price from the YAML file.
-5. Select **Save settings**. The API first asks the provider for each model that you changed. It saves nothing if a model is not available. The key needs permission to read models.
+1. Add each model under `model_options`. The key is the name that the console shows.
+2. To see the estimated cost of a run, add the price of each model under `prices`, in USD for one million tokens.
+3. Restart the API.
 
-The new models apply to new runs. A save is refused while a run is active, and a run that you resume must have the same models as at its start.
+```yaml
+model_options:
+  my-model: {model: "openai:your-model", settings: {thinking: low}}
+prices:
+  "openai:your-model": {input_price: 1.0, output_price: 2.0}
+```
 
-If a policy is active, a change of the models or the base URL turns production off. Select **Save and turn production off** to confirm.
-Production returns when the saved models are the same as in the locked file.
+Then choose the models:
 
-The API writes two files under `<app.data_dir>/settings/`. It never writes to `.env`.
+1. Open **Settings**.
+2. Select a model for each role. **YAML file** keeps the model that the YAML file sets for the role.
+3. Select **Save settings**.
 
-| File | Content |
-|---|---|
-| `models.json` | Base URL, models, thinking levels and prices |
-| `api-keys.json` | API keys in plain text. Only your user account can read the file. |
+New runs use the new models without a restart, and the choices stay after a restart. The API refuses a save in these cases:
 
-- A saved key is used only with the base URL that you entered it for. The key in `.env` is used only with the base URL of the YAML file.
-- The API never returns a key. The console shows only where the key comes from.
-- If you change `providers` or `models` in the YAML file, the API ignores `models.json` after the restart and the console says so. The saved keys stay.
-- To return to the YAML file, stop the API, delete `models.json` and start the API again.
+- A run is active.
+- `OPENAI_API_KEY` is not set.
+- A judge has the same model as the translation, and `validation.allow_same_model_as_translation` is `false`.
+
+A save does not ask the provider for the model. Look at the top of the **Dashboard** to see if your key can use it.
+A run that you resume must have the same models as at its start.
+
+If a policy is active, a choice that differs from the locked file turns production off. Production returns when you choose the locked models again.
+
+An earlier version saved keys, models and prices on this screen. The API no longer reads those files. If `<app.data_dir>/settings/` contains `api-keys.json`, move the key to `.env`. Then delete `api-keys.json` and `models.json`.
 
 ### Run translation and validation
 
-1. Configure the translation model and the judge models in [Settings](#change-the-models-from-the-console) or in the YAML file. Configure the glossary in the YAML file. Restart the API after a change to the file.
+1. Configure the translation model and the judge models in [Settings](#choose-the-models-on-the-console) or in the YAML file. Configure the glossary in the YAML file. Restart the API after a change to the file.
 2. Choose **Trial run** to try translation and validation before calibration. Use **New batch** for production after activation.
 3. Import and confirm a sample in **Sources**, or confirm one on the page of the run mode.
 4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. The automatic ID is `run_` followed by an RFC 9562 UUIDv7, for example `run_01a2ca90-e9df-7138-bda5-02bbec074c2a`. A custom ID uses at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
@@ -265,9 +272,8 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 |---|---|
 | `GET /pipeline/config` | Check the API version, active policy and available workflows. |
 | `GET /pipeline/models` | Ask the provider if each configured model is available. The check uses no tokens. |
-| `GET /settings/models` | Read the models, base URLs, prices and the source of each key. The response never has a key. |
-| `PUT /settings/models` | Replace the saved settings. Omit `api_key` to keep the saved key. Returns `409` while a run is active or when the save turns production off without `confirm_policy_loss`, `422` for invalid settings, `502` when the provider does not confirm a model. |
-| `POST /settings/models/check` | List the models that a provider offers for a base URL and a key. Saves nothing. |
+| `GET /settings/models` | Read the names in `model_options`, and the choice and YAML model of each role. |
+| `PUT /settings/models` | Replace all choices with `{"choices": {"translation": "gpt-6-luna"}}`. A role that is `null` or absent uses its YAML model. Returns `409` while a run is active and `422` for an invalid choice. |
 | `POST /datasets/import?name=` | Upload Parquet bytes as `application/octet-stream`. The optional `name` has 1 to 120 characters. A new import of the same content with a `name` renames the source. |
 | `GET /datasets` | List the sources with their names and sample counts. |
 | `PATCH /datasets/{dataset_id}` | Send `{"name": "..."}` to rename a dataset. Returns the updated summary; `404` for an unknown ID, `409` when the snapshot changed on disk. |

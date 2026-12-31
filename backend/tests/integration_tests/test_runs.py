@@ -126,14 +126,14 @@ def test_resume_after_restart(pipeline, tmp_path, size):
         assert not (tmp_path / "runs").exists()
 
 
-def test_list_newest_run_first(pipeline):
+def test_list_newest_run_first(pipeline, tmp_path):
     app, body, *_ = pipeline
     with TestClient(app) as client:
         first = client.post(URL, json=body).json()
         wait_for_run(client)
         client.post(URL, json=dict(body, run_id="a-later-run"))
         assert [run["run_id"] for run in client.get(URL).json()] == ["a-later-run", "pilot"]
-        checkpoints = app.state.run_service.checkpoints
+        checkpoints = Checkpoints(tmp_path / "api-runs")
         # A checkpoint from an older version has no start time.
         older = checkpoints.load("pilot")
         older.summary.started_at = None
@@ -174,12 +174,12 @@ def test_cancel_at_chunk_boundary(pipeline, tmp_path):
         assert calls == ["What a", "What b", "What c"]
 
 
-def test_cancel_after_worker_crash(pipeline):
+def test_cancel_after_worker_crash(pipeline, tmp_path):
     app, body, _, _, _ = pipeline
     with TestClient(app) as client:
         client.post(URL, json=body)
         wait_for_run(client)
-        checkpoints = app.state.run_service.checkpoints
+        checkpoints = Checkpoints(tmp_path / "api-runs")
         checkpoint = checkpoints.load("pilot")
         checkpoint.summary.status = "running"
         checkpoints.save(checkpoint)
@@ -210,7 +210,7 @@ def test_run_without_token_counts_stays_uncounted(pipeline, tmp_path):
     with TestClient(app) as client:
         client.post(URL, json=body)
         wait_for_run(client)
-        checkpoints = app.state.run_service.checkpoints
+        checkpoints = Checkpoints(tmp_path / "api-runs")
         checkpoint = checkpoints.load("pilot")
         checkpoint.summary.usage = None
         checkpoints.save(checkpoint)

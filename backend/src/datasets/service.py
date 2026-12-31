@@ -14,7 +14,7 @@ from src.datasets.schema import (
     SelectionSummary,
 )
 from src.datasets.store import DatasetStore, Selection
-from src.ingestion.curated_pair import CuratedColumns, CuratedPair
+from src.ingestion.curated_pair import CuratedColumns, CuratedPair, load_pairs
 
 
 class DatasetService:
@@ -103,3 +103,8 @@ class DatasetService:
 
     def get_selection(self, selection_id: str) -> Selection:
         return self.store.get_selection(selection_id)
+
+    def load_selection_pairs(self, selection_id: str) -> tuple[Selection, list[CuratedPair]]:
+        """Load a confirmed selection and its curated pairs, verifying every saved hash."""
+        selection = self.store.get_selection(selection_id)
+        return selection, load_pairs(selection.source, selection.pair_ids, selection.columns)

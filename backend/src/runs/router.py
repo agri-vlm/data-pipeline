@@ -7,19 +7,33 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from src.runs.schema import Identifier, RunRequest, RunSummary
 from src.runs.service import RunService
 from src.runs.store import RunConflict
-from src.validation.schema import PairVerdict
+from src.validation.gate import BatchGateService
+from src.validation.schema import BatchGateReport, PairVerdict
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
 
-async def get_service(request: Request) -> RunService:
+def require_json(request: Request) -> None:
+    """Allow a cross-origin POST only with a JSON body, which an HTML form cannot send."""
     if request.method == "POST" and "origin" in request.headers:
         if request.headers.get("content-type", "").split(";")[0] != "application/json":
             raise HTTPException(415, "Use application/json to control a run.")
+
+
+async def get_service(request: Request) -> RunService:
+    require_json(request)
     return request.app.state.run_service
 
 
 Service = Annotated[RunService, Depends(get_service)]
+
+
+def get_batch_gate(request: Request) -> BatchGateService:
+    require_json(request)
+    return request.app.state.batch_gate
+
+
+BatchGate = Annotated[BatchGateService, Depends(get_batch_gate)]
 
 
 @router.post("", response_model=RunSummary)
@@ -77,3 +91,21 @@ async def cancel_run(run_id: Identifier, service: Service):
         raise HTTPException(404, "Unknown run") from error
     except RunConflict as error:
         raise HTTPException(409, str(error)) from error
+
+
+@router.post("/{run_id}/gate", response_model=BatchGateReport)
+def run_gate(run_id: Identifier, gate: BatchGate) -> BatchGateReport:
+    try:
+        return gate.run_gate(run_id)
+    except KeyError as error:
+        raise HTTPException(404, "Unknown run") from error
+    except RunConflict as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.get("/{run_id}/gates", response_model=list[BatchGateReport])
+def list_gate_reports(run_id: Identifier, service: Service) -> list[BatchGateReport]:
+    summary = service.checkpoints.get_summary(run_id)
+    if summary is None:
+        raise HTTPException(404, "Unknown run")
+    return service.checkpoints.read_gate_reports(summary)

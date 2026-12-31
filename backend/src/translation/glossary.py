@@ -29,7 +29,7 @@ class GlossarySettings(BaseModel):
             for row in rows:
                 if len(row) != 2 or not all(value.strip() for value in row):
                     raise ValueError(f"Invalid glossary row at {self.path}:{rows.line_num}")
-                term = _normalize(row[0])
+                term = normalize_text(row[0])
                 if term in glossary:
                     raise ValueError(f"Duplicate glossary term {term} at {self.path}:{rows.line_num}")
                 glossary[term] = row[1].strip()
@@ -38,13 +38,14 @@ class GlossarySettings(BaseModel):
         return glossary
 
 
-def _normalize(text: str) -> str:
+def normalize_text(text: str) -> str:
+    """Normalize text for comparison: NFC, casefolded, with single spaces."""
     return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
 
 def term_spans(text: str, term: str) -> Iterator[tuple[int, int]]:
     """Yield whole-phrase positions in normalized text."""
-    for match in re.finditer(rf"(?<!\w){re.escape(_normalize(term))}(?!\w)", _normalize(text)):
+    for match in re.finditer(rf"(?<!\w){re.escape(normalize_text(term))}(?!\w)", normalize_text(text)):
         yield match.span()
 
 

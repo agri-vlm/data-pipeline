@@ -16,7 +16,7 @@ router = APIRouter(prefix="/translation", tags=["translation"])
 @router.post("", response_model_exclude_none=True)
 async def translate(batch: TranslationRequest, request: Request) -> list[TranslatedPair]:
     """Translate selected pairs or repair one pair from a prior batch."""
-    service: TranslationService | None = request.app.state.translation
+    service: TranslationService | None = request.app.state.runtimes.current.translation
     if service is None:
         raise HTTPException(503, "Configure models.translation, translation and glossary first")
     try:

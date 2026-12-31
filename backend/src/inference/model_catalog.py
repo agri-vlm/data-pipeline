@@ -37,9 +37,20 @@ class ModelCatalog:
         provider_name, _, model_id = model.partition(":")
         client = self._providers[provider_name].client.with_options(timeout=_TIMEOUT_SECONDS, max_retries=0)
         try:
-            await client.models.retrieve(model_id)
+            answer = await client.models.retrieve(model_id)
         except NotFoundError:
             return ModelStatus(model=model_id, roles=roles, status="not_found")
-        except OpenAIError as error:
+        # The SDK raises a plain ValueError for an answer that is not valid JSON.
+        except (OpenAIError, ValueError) as error:
             return ModelStatus(model=model_id, roles=roles, status="unknown", error=type(error).__name__)
+        # The SDK returns the text of a web page, so a wrong base URL raises nothing.
+        if getattr(answer, "id", None) is None:
+            return ModelStatus(model=model_id, roles=roles, status="unknown", error="UnexpectedAnswer")
         return ModelStatus(model=model_id, roles=roles, status="available")
+
+
+async def list_provider_models(provider: Provider[Any]) -> list[str]:
+    """Ask one provider for its model names, sorted. The list uses no tokens."""
+    client = provider.client.with_options(timeout=_TIMEOUT_SECONDS, max_retries=0)
+    response = await client.models.list()
+    return sorted(model.id for model in response.data)

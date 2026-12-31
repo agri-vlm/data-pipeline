@@ -7,8 +7,8 @@ This repository builds and validates an EN→VI plant-disease VQA dataset. [READ
 ## Before changing anything
 
 - Read [docs/architecture/pipeline-overview.md](docs/architecture/pipeline-overview.md) before touching a stage.
-- Models, prompts and thresholds come from `backend/configs/default.yaml` through `backend/src/app_config.py`. A provider name or threshold literal in a stage is a bug.
-- Stages get their model from `app.state.models`, which the lifespan builds with `backend/src/inference/model_factory.py`.
+- Models, prompts and thresholds come from `backend/configs/default.yaml` through `backend/src/app_config.py`. Settings saved in the console can replace its `providers` and `models`; `backend/src/settings/resolve.py` applies them. A provider name or threshold literal in a stage is a bug.
+- Stages get their model from `app.state.runtimes.current.models`. The lifespan builds that runtime with `backend/src/pipeline/runtime.py`.
 - `backend/src/main.py` only configures logging, builds collaborators in the lifespan, and mounts routers under `/api/v1`; workflow code lives in the feature's `service.py`.
 
 ## Documentation

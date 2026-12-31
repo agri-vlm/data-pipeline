@@ -17,13 +17,13 @@ def test_default_config_starts_without_an_api_key_and_health_answers(monkeypatch
         response = client.get("/health")
 
         assert response.json() == {"status": "ok"}
-        assert client.app.state.pipeline_config.question_table is not None
-        assert client.app.state.models == {}
+        assert client.app.state.runtimes.current.config.question_table is not None
+        assert client.app.state.runtimes.current.models == {}
 
 
 def test_default_config_asks_openai_not_to_store_content():
     with TestClient(app) as client:
-        assert client.app.state.pipeline_config.providers["openai"].settings["openai_store"] is False
+        assert client.app.state.runtimes.current.config.providers["openai"].settings["openai_store"] is False
 
 
 def test_yaml_sets_api_title_at_startup(tmp_path, monkeypatch):
@@ -37,7 +37,7 @@ def test_yaml_sets_api_title_at_startup(tmp_path, monkeypatch):
 def test_default_yaml_keeps_existing_run_directory(tmp_path, monkeypatch):
     monkeypatch.setattr(app_config.pipeline, "data_dir", tmp_path)
     with TestClient(app) as client:
-        assert client.app.state.pipeline_config.app.data_dir == tmp_path
+        assert client.app.state.runtimes.current.config.app.data_dir == tmp_path
 
 
 def test_cors_preflight_allows_delete_and_patch_with_content_type(tmp_path, monkeypatch):

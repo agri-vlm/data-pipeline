@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Lock
+from types import SimpleNamespace
 
 import duckdb
 import psycopg
@@ -127,7 +128,7 @@ def build_app(run_service: RunService | None = None, reviews: ReviewService | No
 
     application = FastAPI(lifespan=lifespan)
     application.add_exception_handler(psycopg.Error, database_unavailable)
-    application.state.run_service = run_service
+    application.state.runtimes = SimpleNamespace(current=SimpleNamespace(run_service=run_service))
     application.state.reviews = reviews
     application.include_router(runs_router, prefix="/api/v1")
     application.include_router(reviews_router, prefix="/api/v1")
@@ -480,7 +481,7 @@ def test_unknown_fresh_and_form_run_requests_keep_their_error_contract(tmp_path)
     assert fresh.status_code == 200
     assert fresh.json() == []
     assert form.status_code == 415
-    assert form.json() == {"detail": "Use application/json to control a run."}
+    assert form.json() == {"detail": "Use application/json for a request from another origin."}
     assert repository.calls == []
 
 

@@ -15,7 +15,7 @@ router = APIRouter(prefix="/validation", tags=["validation"])
 @router.post("", response_model_exclude_none=True)
 async def validate(body: ValidationRequest, request: Request) -> ValidationSummary:
     """Validate selected pairs from a translated batch and resume saved verdicts."""
-    service: ValidationService | None = request.app.state.validation
+    service: ValidationService | None = request.app.state.runtimes.current.validation
     if service is None:
         raise HTTPException(503, "Configure validation, judge models, translation_rules and glossary first")
     try:

@@ -18,12 +18,12 @@ def require_json(request: Request) -> None:
     """Allow a cross-origin POST only with a JSON body, which an HTML form cannot send."""
     if request.method == "POST" and "origin" in request.headers:
         if request.headers.get("content-type", "").split(";")[0] != "application/json":
-            raise HTTPException(415, "Use application/json to control a run.")
+            raise HTTPException(415, "Use application/json for a request from another origin.")
 
 
 async def get_service(request: Request) -> RunService:
     require_json(request)
-    return request.app.state.run_service
+    return request.app.state.runtimes.current.run_service
 
 
 Service = Annotated[RunService, Depends(get_service)]

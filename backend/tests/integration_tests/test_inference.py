@@ -4,6 +4,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 from openai.resources import AsyncModels
+from openai.types import Model
 from pydantic import SecretStr
 
 from src.app_config import app_config
@@ -24,8 +25,8 @@ def test_roles_share_a_client_that_is_closed_at_shutdown(write_config):
     )
 
     with TestClient(app) as client:
-        models = client.app.state.models
-        openai_client = client.app.state.providers["openai"].client
+        models = client.app.state.runtimes.current.models
+        openai_client = client.app.state.runtimes.current.providers["openai"].client
 
         assert {role: model.model_name for role, model in models.items()} == {
             "translation": "model-a",
@@ -70,7 +71,7 @@ def test_app_without_configured_models_starts(write_config, config_text):
 
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
-        assert client.app.state.models == {}
+        assert client.app.state.runtimes.current.models == {}
 
 
 def test_used_provider_without_an_api_key_stops_startup(write_config, monkeypatch):
@@ -88,6 +89,7 @@ def test_model_check_reports_each_model_once(write_config, monkeypatch):
             raise openai.NotFoundError("Unknown model", response=httpx.Response(404, request=request), body=None)
         if model == "slow":
             raise openai.APITimeoutError(request)
+        return Model(id=model, object="model", created=0, owned_by="openai")
 
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     names = {"translation": "ready", "judge_a": "ready", "judge_b": "missing", "judge_c": "slow"}

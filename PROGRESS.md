@@ -1,5 +1,19 @@
 # Progress
 
+### 2026-12-31 17:46 UTC+07:00 — Model settings on the console (#44)
+
+| Commit | Change |
+|---|---|
+| `0aaec47` refactor(pipeline): gather the model-dependent parts in a runtime | `PipelineRuntimes` owns the model clients and `RunService` of each configuration until shutdown. |
+| `0962ece`, `619d633` feat(api): change models and save provider keys | `GET` and `PUT /settings/models` change the models without a restart. Each key stays in a separate private file and goes only to its own base URL. |
+| `da7ad69`, `23bf085` feat(api): guard a model save | A save is refused when a value is invalid, a model is unknown or a run is active. It asks to confirm when the active policy would be lost. |
+| `9d09100`, `bb9380d`, `52011ab` feat: list models, save prices and use both in the command | `POST /settings/models/check` lists the provider models. Saved prices set the run cost. The calibration command uses the saved keys and base URL. |
+| `b8d45e0` feat(console): add the settings screen for models, prices and keys | The Settings screen edits models, thinking levels, prices, base URL and API key. |
+| `3a5e74b` docs: describe the saved model settings | Documented the routes, the saved files and the rules, and added `FR-CON-5` and `NFR-SEC-4`. |
+| `5c9ffc9`, `08e5c9c`, `5b37c5c`, `f5c2cc3` fix(api): close the review and probe findings | Fixed the race between a save and a run start, the answers to a broken provider, prices that are not finite, and invalid base URLs. The API reads the locked policy only at startup. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. A dry run of 5 pairs on the real OpenAI API passed for the connection check, the save and the translation. No judge call reached the real API.
+
 ### 2026-12-31 14:22 UTC+07:00 — Edit and delete input data (#55)
 
 | Commit | Change |
@@ -92,12 +106,3 @@ Check: the unit, integration, PostgreSQL and Chromium tests passed.
 | `227ea5c` fix(console): recover raw source navigation from stale scripts | A browser with an old cached script reloads the correct screen. |
 
 Check: `uv run pytest` passed with Chromium and PostgreSQL.
-
-### 2026-12-28 19:47 UTC+07:00 — Human review of pending translations (#37)
-
-| Commit | Change |
-|---|---|
-| `fc6dd86` feat(validation): persist translation reviews and recover pending pairs | PostgreSQL saves the first decision and any edit. Recovery uses saved checkpoints and preserves the original verdicts. |
-| `e0b7a3d` feat(console): review translations and keep run counts in sync | Reviewers can accept, edit or reject a translation. The queue and dashboard show the updated counts. |
-| `88ed629` test(validation): verify review decisions, recovery and console flows | Tests cover concurrent decisions, rollback, restart, resume and the browser workflow. |
-| `4965c21` docs(validation): document review setup and queue recovery | The guide explains database setup, review actions and recovery after an outage. |

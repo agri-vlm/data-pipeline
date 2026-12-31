@@ -162,7 +162,7 @@ def review_env(tmp_path, monkeypatch, review_database):
     models = {"translation": FunctionModel(translate), "judge": FunctionModel(judge)}
 
     monkeypatch.setattr(main_module, "load_pipeline_config", build_config)
-    monkeypatch.setattr(main_module, "build_models", lambda *_args, **_kwargs: models)
+    monkeypatch.setattr("src.pipeline.runtime.build_models", lambda *_args, **_kwargs: models)
 
     return {
         "app": main_module.app,

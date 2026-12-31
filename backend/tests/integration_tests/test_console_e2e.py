@@ -4,14 +4,18 @@ import json
 import os
 import socket
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from threading import Thread
+from types import SimpleNamespace
 
+import httpx2
 import pytest
 import uvicorn
 import yaml
+from openai import NotFoundError
 from openai.resources import AsyncModels
+from openai.types import Model
 from pydantic import SecretStr
 from starlette.staticfiles import StaticFiles
 from test_calibration import Workspace
@@ -110,9 +114,9 @@ def test_console_with_local_api(tmp_path, monkeypatch):
         return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
 
     async def retrieve(self, model):
-        return None
+        return Model(id=model, object="model", created=0, owned_by="openai")
 
-    monkeypatch.setattr("src.main.build_models", build_fakes)
+    monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     with playwright.sync_playwright() as driver:
@@ -167,11 +171,11 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 select_sample(page, 40)
                 page.get_by_role("button", name="Open Calibration").click()
                 grade_calibration(page)
-                assert app.state.active_policy_version is None
+                assert app.state.runtimes.current.active_policy_version is None
             locked = tmp_path / "calibration" / "pilot" / "locked.yaml"
             monkeypatch.setattr(app_config.pipeline, "config_path", locked)
             with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
-                assert app.state.active_policy_version
+                assert app.state.runtimes.current.active_policy_version
                 page.goto("http://127.0.0.1:5173/#/newbatch")
                 page.reload()
                 select_sample(page, 4)
@@ -179,7 +183,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 assert not errors
             locked.write_text(locked.read_text() + "\n# modified after Final\n")
             with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
-                assert app.state.active_policy_version is None
+                assert app.state.runtimes.current.active_policy_version is None
         except Exception:
             print(errors, page.locator("body").inner_text()[-1600:])
             raise
@@ -205,9 +209,9 @@ def test_batch_gate_console(tmp_path, monkeypatch):
         return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
 
     async def retrieve(self, model):
-        return None
+        return Model(id=model, object="model", created=0, owned_by="openai")
 
-    monkeypatch.setattr("src.main.build_models", build_fakes)
+    monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     with playwright.sync_playwright() as driver:
@@ -257,30 +261,66 @@ def test_batch_gate_console(tmp_path, monkeypatch):
             browser.close()
 
 
+class Console:
+    """A Chromium page on the console and the API.
+
+    The test can stop and start the API again on the same console origin.
+    """
+
+    def __init__(self, driver, timeout=15000):
+        self.driver = driver
+        self.timeout = timeout
+        self.errors = []
+        self.page = None
+        self._servers = ExitStack()
+        self._api = ExitStack()
+
+    def __enter__(self):
+        frontend = Path(__file__).resolve().parents[3] / "frontend"
+        browser = self.driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+        self._servers.callback(browser.close)
+        try:
+            page = browser.new_page()
+            self.page = page
+            page.set_default_timeout(self.timeout)
+            page.route("https://**/*", lambda route: route.abort())
+            page.on("pageerror", lambda error: self.errors.append(str(error)))
+            self._servers.enter_context(serve(StaticFiles(directory=frontend, html=True), page, 5173))
+            self.start_api()
+        except BaseException:
+            self._api.close()
+            self._servers.close()
+            raise
+        return self
+
+    def start_api(self):
+        """Serve the API on the console origin."""
+        self._api.enter_context(serve(app, self.page, 8000))
+
+    def stop_api(self):
+        """Stop the API server. The page keeps the route of the console origin."""
+        self._api.close()
+        self._api = ExitStack()
+
+    def __exit__(self, *exc_info):
+        self.stop_api()
+        self._servers.close()
+        return False
+
+
 @pytest.fixture
 def raw_console(tmp_path, monkeypatch):
     playwright = pytest.importorskip("playwright.sync_api")
     path = tmp_path / "raw.yaml"
     path.write_text("app: {data_dir: data}\n", encoding="utf-8")
     monkeypatch.setattr(app_config.pipeline, "config_path", path)
-
-    frontend = Path(__file__).resolve().parents[3] / "frontend"
-    with playwright.sync_playwright() as driver:
-        browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
-        page = browser.new_page()
-        page.set_default_timeout(15000)
-        page.route("https://**/*", lambda route: route.abort())
-        errors = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
+    with playwright.sync_playwright() as driver, Console(driver) as console:
         try:
-            with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
-                yield page
-                assert not errors
+            yield console.page
+            assert not console.errors
         except Exception:
-            print(errors, page.locator("body").inner_text()[-1600:])
+            print(console.errors, console.page.locator("body").inner_text()[-1600:])
             raise
-        finally:
-            browser.close()
 
 
 @pytest.mark.parametrize("with_images", [False, True], ids=["qa_only", "published"])
@@ -672,3 +712,344 @@ def test_blocked_source_delete_explains_the_reference_and_restores_focus(tmp_pat
     dialog.wait_for(state="hidden")
     page.wait_for_function("document.activeElement?.textContent === 'Raw sources'")
     assert page.locator('tr[data-raw-source="qa/v1"]').count() == 0
+
+
+SETTINGS_MODELS = ["gpt-6-sol", "gpt-5.5", "gpt-6-luna"]
+SETTINGS_ENV_KEY = "fake-env-key"
+SETTINGS_ENTERED_KEY = "fake-entered-key"
+SETTINGS_CONSOLE_URL = "http://127.0.0.1:5173"
+SETTINGS_SCREEN_URL = SETTINGS_CONSOLE_URL + "/#/settings"
+SETTINGS_YAML = "settings.yaml"
+SETTINGS_API = "**/api/v1/settings/models"
+ACTIVE_POLICY_SETTINGS = {
+    "providers": [{"name": "openai", "base_url": None, "key_source": "environment"}],
+    "roles": [
+        {"role": "translation", "model": "openai:gpt-6-luna", "thinking": "low"},
+        {"role": "judge_a", "model": "openai:gpt-5.5", "thinking": "low"},
+    ],
+    "prices": {},
+    "override": "none",
+    "active_policy_version": "locked",
+}
+
+
+def settings_config(tmp_path):
+    """A YAML file with one provider, a translation model and one judge role."""
+    return {
+        "app": {"data_dir": str(tmp_path)},
+        "providers": {"openai": {"base_url": None, "settings": {"openai_store": False}}},
+        "models": {
+            "translation": {"model": "openai:gpt-6-luna", "settings": {"thinking": "low"}},
+            "judge_a": {"model": "openai:gpt-5.5", "settings": {"thinking": "low"}},
+        },
+        "glossary": {"path": "names.csv", "version": "v1"},
+        "translation": {"source": "pairs.parquet", "policy_version": "draft", "prompt": "Translate."},
+        "translation_rules": {"english_words": ["leaf"]},
+        "validation": {"judge_roles": ["judge_a"], "policy_version": "draft", "judge_prompt": "Judge."},
+    }
+
+
+def fake_settings_provider(monkeypatch):
+    """Replace only the provider: its model list and its model lookup."""
+
+    async def list_models(self, **kwargs):
+        models = [Model(id=name, object="model", created=0, owned_by="openai") for name in SETTINGS_MODELS]
+        return SimpleNamespace(data=models)
+
+    async def retrieve_model(self, model, **kwargs):
+        if model not in SETTINGS_MODELS:
+            request = httpx2.Request("GET", f"https://api.openai.com/v1/models/{model}")
+            raise NotFoundError("The model does not exist", response=httpx2.Response(404, request=request), body=None)
+        return Model(id=model, object="model", created=0, owned_by="openai")
+
+    monkeypatch.setattr(AsyncModels, "list", list_models)
+    monkeypatch.setattr(AsyncModels, "retrieve", retrieve_model)
+
+
+@pytest.fixture
+def settings_console(tmp_path, monkeypatch):
+    """A console page with a Settings YAML, an environment key and a fake OpenAI provider."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    path = tmp_path / SETTINGS_YAML
+    path.write_text(yaml.safe_dump(settings_config(tmp_path)), encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", path)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr(SETTINGS_ENV_KEY))
+    fake_settings_provider(monkeypatch)
+    with playwright.sync_playwright() as driver, Console(driver, timeout=10000) as console:
+        try:
+            yield console
+            assert not console.errors
+        except Exception:
+            print(console.errors, console.page.locator("body").inner_text()[-1600:])
+            raise
+
+
+def open_settings(page):
+    """Open the Settings screen by its route and wait for its fields."""
+    page.goto(SETTINGS_SCREEN_URL)
+    page.get_by_label("Translation model").wait_for()
+
+
+def open_settings_from_sidebar(page):
+    """Open the Settings screen from the sidebar link, as a person does."""
+    page.goto(SETTINGS_CONSOLE_URL + "/")
+    page.get_by_role("link", name="Settings", exact=True).click()
+    page.get_by_label("Translation model").wait_for()
+
+
+def selected_text(select):
+    return select.evaluate("el => el.selectedOptions[0]?.textContent.trim() ?? ''")
+
+
+def settings_snapshot(page):
+    """Every field of the screen, so a test can prove that a request changed none."""
+    labels = (
+        "Translation model",
+        "Translation thinking",
+        "Judge a model",
+        "Judge a thinking",
+        "Base URL",
+        "API key",
+    )
+    values = {label: page.get_by_label(label).input_value() for label in labels}
+    for role in ("Translation model", "Judge a model"):
+        model = values[role]
+        if model:
+            values[f"Input price of {model}"] = page.get_by_label(f"Input price of {model}").input_value()
+            values[f"Output price of {model}"] = page.get_by_label(f"Output price of {model}").input_value()
+    return values
+
+
+def test_settings_screen_saves_a_model_prices_and_a_key(settings_console):
+    page = settings_console.page
+    open_settings_from_sidebar(page)
+    page.get_by_text("ENVIRONMENT", exact=True).wait_for()
+    key_field = page.get_by_label("API key")
+    assert key_field.get_attribute("type") == "password"
+
+    page.get_by_label("Translation model").fill("openai:gpt-6-sol")
+    page.get_by_label("Translation thinking").select_option(label="high")
+    page.get_by_label("Input price of openai:gpt-6-sol").fill("1.5")
+    page.get_by_label("Output price of openai:gpt-6-sol").fill("3.5")
+    key_field.fill(SETTINGS_ENTERED_KEY)
+    page.get_by_role("button", name="Save settings").click()
+
+    page.get_by_text("Settings saved. New runs use them.").wait_for()
+    assert page.get_by_label("API key").input_value() == ""
+    page.get_by_text("SAVED", exact=True).wait_for()
+    assert page.get_by_text("ENVIRONMENT", exact=True).count() == 0
+    storage = page.evaluate(
+        "() => JSON.stringify([...Object.entries(localStorage), ...Object.entries(sessionStorage)])"
+    )
+    assert SETTINGS_ENTERED_KEY not in storage
+    assert SETTINGS_ENTERED_KEY not in page.content()
+
+    page.reload()
+    page.get_by_label("Translation model").wait_for()
+    assert page.get_by_label("Translation model").input_value() == "openai:gpt-6-sol"
+    assert selected_text(page.get_by_label("Translation thinking")) == "high"
+    assert float(page.get_by_label("Input price of openai:gpt-6-sol").input_value()) == 1.5
+    assert float(page.get_by_label("Output price of openai:gpt-6-sol").input_value()) == 3.5
+    assert page.get_by_label("API key").input_value() == ""
+    page.get_by_text("SAVED", exact=True).wait_for()
+
+
+def test_settings_check_connection_lists_models_without_changing_fields(settings_console):
+    page = settings_console.page
+    open_settings(page)
+    list_id = page.get_by_label("Translation model").get_attribute("list")
+    assert list_id
+    assert page.get_by_label("Judge a model").get_attribute("list") == list_id
+    options = "(id) => [...document.getElementById(id).options].map(option => option.value)"
+    assert page.evaluate(options, list_id) == []
+    before = settings_snapshot(page)
+
+    page.get_by_role("button", name="Check connection").click()
+    page.get_by_text("The provider offers 3 models.").wait_for()
+
+    assert sorted(page.evaluate(options, list_id)) == ["openai:gpt-5.5", "openai:gpt-6-luna", "openai:gpt-6-sol"]
+    assert settings_snapshot(page) == before
+
+
+def test_settings_refused_save_shows_the_detail_and_keeps_every_field(settings_console):
+    page = settings_console.page
+    open_settings(page)
+    page.get_by_label("Translation thinking").select_option(label="Model default")
+    page.get_by_label("Translation model").fill("openai:gpt-6-unknown")
+    page.get_by_label("API key").fill(SETTINGS_ENTERED_KEY)
+    before = settings_snapshot(page)
+
+    page.get_by_role("button", name="Save settings").click()
+    alert = page.get_by_role("alert")
+    alert.get_by_text("models.translation: the provider does not know the model gpt-6-unknown").wait_for()
+    assert settings_snapshot(page) == before
+    assert page.get_by_label("API key").input_value() == SETTINGS_ENTERED_KEY
+
+
+def test_settings_price_row_is_shared_by_roles_with_the_same_model(settings_console):
+    page = settings_console.page
+    open_settings(page)
+    page.get_by_label("Judge a model").fill("openai:gpt-6-luna")
+    page.get_by_label("Input price of openai:gpt-5.5").wait_for(state="hidden")
+    assert page.get_by_label("Input price of openai:gpt-6-luna").count() == 1
+    assert page.get_by_label("Output price of openai:gpt-6-luna").count() == 1
+
+    page.get_by_label("Input price of openai:gpt-6-luna").fill("2")
+    page.get_by_label("Output price of openai:gpt-6-luna").fill("4")
+    page.get_by_label("Judge a model").fill("openai:gpt-6-sol")
+    new_input = page.get_by_label("Input price of openai:gpt-6-sol")
+    new_input.wait_for()
+    assert new_input.input_value() == ""
+    assert page.get_by_label("Output price of openai:gpt-6-sol").input_value() == ""
+    assert page.get_by_label("Input price of openai:gpt-6-luna").input_value() == "2"
+    assert page.get_by_label("Output price of openai:gpt-6-luna").input_value() == "4"
+
+
+def test_settings_half_filled_price_blocks_the_save(settings_console):
+    page = settings_console.page
+    open_settings(page)
+    page.get_by_label("Input price of openai:gpt-6-luna").fill("1")
+    page.get_by_label("Output price of openai:gpt-6-luna").fill("")
+    page.evaluate("""() => {
+      window.__settingsRequests = [];
+      const send = window.fetch;
+      window.fetch = (url, options) => {
+        window.__settingsRequests.push({ url: String(url), method: (options && options.method) || 'GET' });
+        return send(url, options);
+      };
+    }""")
+
+    save = page.get_by_role("button", name="Save settings")
+    assert save.is_enabled()
+    save.click()
+    alert = page.get_by_role("alert")
+    alert.get_by_text("Enter both prices of openai:gpt-6-luna, or leave both empty.").wait_for()
+    sent = page.evaluate("() => window.__settingsRequests")
+    saved = [request for request in sent if request["method"] == "PUT" and request["url"].endswith("/settings/models")]
+    assert not saved
+    assert float(page.get_by_label("Input price of openai:gpt-6-luna").input_value()) == 1
+    assert page.get_by_label("Output price of openai:gpt-6-luna").input_value() == ""
+
+
+def test_settings_typing_a_model_name_keeps_focus_and_caret(settings_console):
+    page = settings_console.page
+    open_settings(page)
+    judge = page.get_by_label("Judge a model")
+    judge.click()
+    judge.fill("")
+    typed = ""
+    for char in "openai:gpt-6-sol":
+        page.keyboard.type(char)
+        typed += char
+        assert judge.evaluate("el => el === document.activeElement")
+        assert judge.evaluate("el => el.selectionStart === el.value.length && el.selectionEnd === el.value.length")
+        assert judge.input_value() == typed
+        assert page.get_by_label("Translation model").input_value() == "openai:gpt-6-luna"
+
+
+def test_settings_active_policy_needs_a_confirmed_button(settings_console):
+    page = settings_console.page
+    page.route(SETTINGS_API, lambda route: route.fulfill(status=200, json=ACTIVE_POLICY_SETTINGS))
+    open_settings(page)
+    page.get_by_role("button", name="Save and turn production off").wait_for()
+    page.get_by_label("Translation model").fill("openai:gpt-6-sol")
+
+    with page.expect_request(lambda request: request.method == "PUT") as info:
+        page.get_by_role("button", name="Save settings").click()
+    assert info.value.post_data_json["confirm_policy_loss"] is False
+    page.get_by_text("Settings saved. New runs use them.").wait_for()
+
+    with page.expect_request(lambda request: request.method == "PUT") as info:
+        page.get_by_role("button", name="Save and turn production off").click()
+    assert info.value.post_data_json["confirm_policy_loss"] is True
+
+    page.unroute(SETTINGS_API)
+    page.reload()
+    page.get_by_label("Translation model").wait_for()
+    assert page.get_by_role("button", name="Save and turn production off").count() == 0
+    assert page.get_by_role("button", name="Save settings").count() == 1
+
+
+def test_settings_stale_override_explains_the_yaml_change(tmp_path, settings_console):
+    page = settings_console.page
+    open_settings(page)
+    page.get_by_label("Translation model").fill("openai:gpt-6-sol")
+    page.get_by_role("button", name="Save settings").click()
+    page.get_by_text("Settings saved. New runs use them.").wait_for()
+    assert page.get_by_label("Translation model").input_value() == "openai:gpt-6-sol"
+
+    settings_console.stop_api()
+    config_path = tmp_path / SETTINGS_YAML
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["models"]["translation"]["settings"]["thinking"] = "high"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    settings_console.start_api()
+
+    page.reload()
+    page.get_by_text(
+        "The YAML file changed after the last save, so the saved models are not in use. Save to replace them."
+    ).wait_for()
+    page.get_by_label("Translation model").wait_for()
+    assert page.get_by_label("Translation model").input_value() == "openai:gpt-6-luna"
+    assert selected_text(page.get_by_label("Translation thinking")) == "high"
+
+
+def test_settings_draft_survives_navigation_but_the_key_does_not(settings_console):
+    page = settings_console.page
+    open_settings(page)
+    page.get_by_label("Translation model").fill("openai:gpt-6-sol")
+    page.get_by_label("API key").fill(SETTINGS_ENTERED_KEY)
+
+    page.get_by_role("link", name="Activity", exact=True).click()
+    page.get_by_role("link", name="Settings", exact=True).click()
+    page.get_by_label("Translation model").wait_for()
+    assert page.get_by_label("Translation model").input_value() == "openai:gpt-6-sol"
+    assert page.get_by_label("API key").input_value() == ""
+
+
+def test_settings_fields_are_disabled_while_a_save_runs(settings_console):
+    from playwright.sync_api import expect
+
+    page = settings_console.page
+    held = []
+
+    def hold_put(route):
+        if route.request.method == "PUT":
+            held.append(route)
+            return
+        route.fallback()
+
+    page.route(SETTINGS_API, hold_put)
+    open_settings(page)
+    page.get_by_label("Translation model").fill("openai:gpt-6-sol")
+    with page.expect_request(lambda request: request.method == "PUT"):
+        page.get_by_role("button", name="Save settings").click()
+    assert len(held) == 1
+
+    fields = [
+        page.get_by_label("Translation model"),
+        page.get_by_label("Translation thinking"),
+        page.get_by_label("Judge a model"),
+        page.get_by_label("Judge a thinking"),
+        page.get_by_label("Input price of openai:gpt-6-sol"),
+        page.get_by_label("Output price of openai:gpt-6-sol"),
+        page.get_by_label("Base URL"),
+        page.get_by_label("API key"),
+    ]
+    for field in fields:
+        expect(field).to_be_disabled()
+    for name in ("Check connection", "Save settings"):
+        expect(page.get_by_role("button", name=name)).to_be_disabled()
+
+    body = held[0].request.post_data_json
+    answer = {
+        "providers": [{"name": "openai", "base_url": None, "key_source": "environment"}],
+        "roles": body["roles"],
+        "prices": body["prices"],
+        "override": "active",
+        "active_policy_version": None,
+    }
+    held[0].fulfill(status=200, json=answer)
+    expect(page.get_by_label("Translation model")).to_be_enabled()
+    expect(page.get_by_role("button", name="Save settings")).to_be_enabled()
+    expect(page.get_by_label("Translation model")).to_have_value("openai:gpt-6-sol")

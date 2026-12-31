@@ -12,7 +12,7 @@
 | `3a5e74b` docs: describe the saved model settings | Documented the routes, the saved files and the rules, and added `FR-CON-5` and `NFR-SEC-4`. |
 | `5c9ffc9`, `08e5c9c`, `5b37c5c`, `f5c2cc3` fix(api): close the review and probe findings | Fixed the race between a save and a run start, the answers to a broken provider, prices that are not finite, and invalid base URLs. The API reads the locked policy only at startup. |
 
-Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. No call reached the real OpenAI API.
+Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. A dry run of 5 pairs on the real OpenAI API passed for the connection check, the save and the translation. No judge call reached the real API.
 
 ### 2026-12-31 14:22 UTC+07:00 — Edit and delete input data (#55)
 

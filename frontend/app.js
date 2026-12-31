@@ -24,7 +24,7 @@ const STATE_TAG = {
   REJECTED: 'bad', FAILED: 'bad', 'NOT FOUND': 'bad', 'NO CREDIT': 'bad', 'LIMIT REACHED': 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
   QUEUED: 'mute', CANCELLED: 'mute', 'NOT RUN': 'mute', LOCKED: 'mute', UNSURE: 'mute', TRAIN: 'mute', VAL: 'mute', TEST: 'info', INGESTED: 'ok',
-  'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', PUBLISHED: 'ok', READY: 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
+  'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', PUBLISHED: 'ok', READY: 'ok', 'READY FOR AUDIT': 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
 };
 const KIND_ICON = { link_pair: 'ph-link', quarantine: 'ph-lock-simple', qa_validation: 'ph-translate', label_conflict: 'ph-tag', leakage_audit: 'ph-eye-slash', relabel: 'ph-pencil-simple-line', unknown: 'ph-question', human_flag: 'ph-flag' };
 

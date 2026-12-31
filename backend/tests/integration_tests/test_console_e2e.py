@@ -112,7 +112,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
     async def retrieve(self, model):
         return None
 
-    monkeypatch.setattr("src.main.build_models", build_fakes)
+    monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     with playwright.sync_playwright() as driver:
@@ -167,11 +167,11 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 select_sample(page, 40)
                 page.get_by_role("button", name="Open Calibration").click()
                 grade_calibration(page)
-                assert app.state.active_policy_version is None
+                assert app.state.runtimes.current.active_policy_version is None
             locked = tmp_path / "calibration" / "pilot" / "locked.yaml"
             monkeypatch.setattr(app_config.pipeline, "config_path", locked)
             with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
-                assert app.state.active_policy_version
+                assert app.state.runtimes.current.active_policy_version
                 page.goto("http://127.0.0.1:5173/#/newbatch")
                 page.reload()
                 select_sample(page, 4)
@@ -179,7 +179,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 assert not errors
             locked.write_text(locked.read_text() + "\n# modified after Final\n")
             with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
-                assert app.state.active_policy_version is None
+                assert app.state.runtimes.current.active_policy_version is None
         except Exception:
             print(errors, page.locator("body").inner_text()[-1600:])
             raise
@@ -207,7 +207,7 @@ def test_batch_gate_console(tmp_path, monkeypatch):
     async def retrieve(self, model):
         return None
 
-    monkeypatch.setattr("src.main.build_models", build_fakes)
+    monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     with playwright.sync_playwright() as driver:

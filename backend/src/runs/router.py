@@ -23,7 +23,7 @@ def require_json(request: Request) -> None:
 
 async def get_service(request: Request) -> RunService:
     require_json(request)
-    return request.app.state.run_service
+    return request.app.state.runtimes.current.run_service
 
 
 Service = Annotated[RunService, Depends(get_service)]

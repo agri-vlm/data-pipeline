@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Lock
+from types import SimpleNamespace
 
 import duckdb
 import psycopg
@@ -127,7 +128,7 @@ def build_app(run_service: RunService | None = None, reviews: ReviewService | No
 
     application = FastAPI(lifespan=lifespan)
     application.add_exception_handler(psycopg.Error, database_unavailable)
-    application.state.run_service = run_service
+    application.state.runtimes = SimpleNamespace(current=SimpleNamespace(run_service=run_service))
     application.state.reviews = reviews
     application.include_router(runs_router, prefix="/api/v1")
     application.include_router(reviews_router, prefix="/api/v1")

@@ -163,7 +163,7 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | Module in `backend/src/` | Responsibility | Status |
 |---|---|---|
 | `main.py` | Loads the configuration, builds the services and mounts the routers under `/api/v1`. `/health` stays outside the version because probes must not change with the API. | Done |
-| `inference/model_factory.py` | Builds one shared client for each provider and one Pydantic AI model for each role. The lifespan keeps them in `app.state.providers` and `app.state.models`, and closes the clients at shutdown. The calibration candidates are in `app.state.calibration_models` and share the clients. | OpenAI only |
+| `inference/model_factory.py` | Builds one shared client for each provider and one Pydantic AI model for each role. `pipeline/runtime.py` keeps them in the `PipelineRuntime` at `app.state.runtimes.current` and closes the clients at shutdown. The calibration candidates share the clients. | OpenAI only |
 | `ingestion/source_definition.py` | Declares a source and loads its YAML file. | Done |
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |

@@ -24,8 +24,8 @@ def test_roles_share_a_client_that_is_closed_at_shutdown(write_config):
     )
 
     with TestClient(app) as client:
-        models = client.app.state.models
-        openai_client = client.app.state.providers["openai"].client
+        models = client.app.state.runtimes.current.models
+        openai_client = client.app.state.runtimes.current.providers["openai"].client
 
         assert {role: model.model_name for role, model in models.items()} == {
             "translation": "model-a",
@@ -70,7 +70,7 @@ def test_app_without_configured_models_starts(write_config, config_text):
 
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
-        assert client.app.state.models == {}
+        assert client.app.state.runtimes.current.models == {}
 
 
 def test_used_provider_without_an_api_key_stops_startup(write_config, monkeypatch):

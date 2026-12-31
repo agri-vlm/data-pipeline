@@ -80,7 +80,7 @@ def write_run(client, verdicts, *, status="completed"):
     """Write the checkpoint and stage artifacts that a finished worker leaves behind."""
     state = client.app.state
     selection = state.gate_selection
-    data_dir = state.pipeline_config.app.data_dir
+    data_dir = state.runtimes.current.config.app.data_dir
     checkpoints = Checkpoints(data_dir / "api-runs")
     saved = json.loads((data_dir / "datasets" / f"{selection['selection_id']}.json").read_bytes())
     pair_ids = saved["pair_ids"]
@@ -190,7 +190,7 @@ def test_gate_reports_are_empty_before_the_first_gate(client):
 def test_unknown_run_returns_404_without_a_lock_file(client):
     response = client.post(f"{URL}/missing/gate", json={})
     assert response.status_code == 404
-    data_dir = client.app.state.pipeline_config.app.data_dir
+    data_dir = client.app.state.runtimes.current.config.app.data_dir
     assert not (data_dir / "api-runs" / "missing.lock").exists()
     missing_reports = client.get(f"{URL}/missing/gates")
     assert missing_reports.status_code == 404
@@ -199,7 +199,7 @@ def test_unknown_run_returns_404_without_a_lock_file(client):
 
 def test_active_lock_returns_409_and_writes_no_report(client):
     write_run(client, make_verdicts(client))
-    checkpoints = Checkpoints(client.app.state.pipeline_config.app.data_dir / "api-runs")
+    checkpoints = Checkpoints(client.app.state.runtimes.current.config.app.data_dir / "api-runs")
     lock = checkpoints.acquire(RUN_ID)
     try:
         response = client.post(f"{URL}/{RUN_ID}/gate", json={})

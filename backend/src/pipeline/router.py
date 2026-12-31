@@ -10,22 +10,22 @@ router = APIRouter(prefix="/pipeline", tags=["pipeline"])
 
 @router.get("/config", response_model=PipelineStatus)
 def read_config(request: Request) -> PipelineStatus:
-    state = request.app.state
-    config = state.pipeline_config
-    ready = state.translation is not None and state.validation is not None
+    runtime = request.app.state.runtimes.current
+    config = runtime.config
+    ready = runtime.translation is not None and runtime.validation is not None
     return PipelineStatus(
         api_version="v1",
-        active_policy_version=state.active_policy_version,
+        active_policy_version=runtime.active_policy_version,
         capabilities=Capabilities(
             dry_run=ready,
             calibration=all(
                 (config.calibration, config.translation, config.validation, config.glossary, config.translation_rules)
             ),
-            production=ready and state.active_policy_version is not None,
+            production=ready and runtime.active_policy_version is not None,
         ),
     )
 
 
 @router.get("/models", response_model=list[ModelStatus])
 async def check_models(request: Request):
-    return await request.app.state.model_catalog.check_models()
+    return await request.app.state.runtimes.current.model_catalog.check_models()

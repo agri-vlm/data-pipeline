@@ -516,7 +516,7 @@ def test_console_runs_all_steps_with_blind_grading_and_resume(workspace, monkeyp
         assert set(roles) == set(MODEL_NAMES)
         return workspace.world.build_models(workspace.config)
 
-    monkeypatch.setattr("src.main.build_models", build_fakes)
+    monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
     url = "/api/v1/calibration/run1"
     with TestClient(app) as client:
         assert client.get("/api/v1/calibration/invalid.id").status_code == 422
@@ -591,7 +591,7 @@ def test_console_pins_only_the_confirmed_pairs(workspace, monkeypatch):
     monkeypatch.setattr(app_config.pipeline, "config_path", config)
     monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
     monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
-    monkeypatch.setattr("src.main.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    monkeypatch.setattr("src.pipeline.runtime.build_models", lambda *_: workspace.world.build_models(workspace.config))
     with TestClient(app) as client:
         dataset = client.post(
             "/api/v1/datasets/import",
@@ -619,7 +619,7 @@ def test_calibration_run_from_selection_blocks_dataset_delete(workspace, monkeyp
     monkeypatch.setattr(app_config.pipeline, "config_path", config)
     monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
     monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
-    monkeypatch.setattr("src.main.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    monkeypatch.setattr("src.pipeline.runtime.build_models", lambda *_: workspace.world.build_models(workspace.config))
     with TestClient(app) as client:
         dataset = client.post(
             "/api/v1/datasets/import",
@@ -647,7 +647,7 @@ def test_calibration_run_on_configured_file_does_not_block_dataset_delete(worksp
     monkeypatch.setattr(app_config.pipeline, "config_path", config)
     monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
     monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
-    monkeypatch.setattr("src.main.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    monkeypatch.setattr("src.pipeline.runtime.build_models", lambda *_: workspace.world.build_models(workspace.config))
     with TestClient(app) as client:
         # Start a calibration run without a selection_id (uses the configured source file).
         url = "/api/v1/calibration/run1"

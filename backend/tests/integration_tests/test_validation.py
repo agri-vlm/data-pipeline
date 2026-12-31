@@ -3,6 +3,7 @@
 import fcntl
 import json
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -146,7 +147,8 @@ def validation_env(tmp_path):
 @contextmanager
 def _client_for(service: ValidationService):
     with TestClient(app) as client:
-        client.app.state.validation = service
+        runtime = client.app.state.runtimes.current
+        client.app.state.runtimes.current = replace(runtime, validation=service)
         yield client
 
 
@@ -312,7 +314,7 @@ def test_validate_maps_errors_and_missing_inputs(validation_env):
 
 def test_unconfigured_validation_returns_503():
     with TestClient(app) as client:
-        assert client.app.state.validation is None
+        assert client.app.state.runtimes.current.validation is None
         assert client.post(URL, json={"run_id": "run1", "batch_id": "pilot"}).status_code == 503
 
 
@@ -348,7 +350,7 @@ def test_lifespan_rejects_same_model_as_translation_when_disallowed(tmp_path, mo
     same_model_b = FunctionModel(_respond, model_name="gpt-same")
 
     monkeypatch.setattr(
-        "src.main.build_models",
+        "src.pipeline.runtime.build_models",
         lambda *_: {
             "translation": same_model_a,
             "judge_a": same_model_b,

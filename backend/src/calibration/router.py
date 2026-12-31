@@ -22,8 +22,10 @@ def get_service(
     selection_id: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
 ) -> Iterator[CalibrationService]:
     state = request.app.state
-    config = state.pipeline_config
-    directory = RunDirectory(state.calibration_root, run_id)
+    runtime = state.runtimes.current
+    config = runtime.config
+    root = config.app.data_dir / "calibration"
+    directory = RunDirectory(root, run_id)
     try:
         saved = directory.read_state()
         if saved:
@@ -38,17 +40,15 @@ def get_service(
                 selection = state.datasets.get_selection(selection_id)
                 translation = config.translation.model_copy(update={"source": selection.source})
                 config = config.model_copy(update={"translation": translation})
-                directory = RunDirectory(
-                    state.calibration_root, run_id, selection_id=selection_id, pair_ids=selection.pair_ids
-                )
+                directory = RunDirectory(root, run_id, selection_id=selection_id, pair_ids=selection.pair_ids)
                 try:
-                    service = CalibrationService(config, state.calibration_models, directory)
+                    service = CalibrationService(config, runtime.calibration_models, directory)
                 except CalibrationError as error:
                     raise HTTPException(503, str(error)) from error
                 yield service
         else:
             try:
-                service = CalibrationService(config, state.calibration_models, directory)
+                service = CalibrationService(config, runtime.calibration_models, directory)
             except CalibrationError as error:
                 raise HTTPException(503, str(error)) from error
             yield service

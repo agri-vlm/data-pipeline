@@ -53,7 +53,7 @@ def translation(tmp_path, monkeypatch):
         output = {"question_vietnamese": "Bệnh gì?", "answer_vietnamese": "Đốm lá đỏ"}
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, output)])
 
-    monkeypatch.setattr("src.main.build_models", lambda *_: {"translation": FunctionModel(respond)})
+    monkeypatch.setattr("src.pipeline.runtime.build_models", lambda *_: {"translation": FunctionModel(respond)})
     with TestClient(app) as client:
         yield client, calls
 

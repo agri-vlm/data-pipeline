@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from threading import Event, Timer
+from types import SimpleNamespace
 from uuid import UUID
 
 import duckdb
@@ -90,11 +91,12 @@ def pipeline(tmp_path):
             policy = ActivePolicy(
                 app.state.policy, hash_json([config.glossary.version, sorted(config.glossary.load().items())])
             )
-        app.state.run_service = RunService(config, models, datasets, policy, Checkpoints(tmp_path / "api-runs"))
+        run_service = RunService(config, models, datasets, policy, Checkpoints(tmp_path / "api-runs"))
+        app.state.runtimes = SimpleNamespace(current=SimpleNamespace(run_service=run_service))
         try:
             yield
         finally:
-            await app.state.run_service.close()
+            await run_service.close()
 
     app = FastAPI(lifespan=lifespan)
     app.state.policy = None

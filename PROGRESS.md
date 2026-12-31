@@ -1,5 +1,14 @@
 # Progress
 
+### 2026-12-31 12:14 UTC+07:00 — Translation review two-pane layout and navigation
+
+| Commit | Change |
+|---|---|
+| `d606cd3` feat(console): move translation review to two-pane layout | The Translation review screen uses a focused main pane and an independent Evidence side pane with enlarged zoomable images, aligned badges, non-wrapping Previous/Next controls and reload queue recovery. |
+| `c234def` test(validation): cover review panes, navigation and reload | Chromium E2E tests verify the Evidence side pane, Previous/Next bounds and direct URL reload counter recovery. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, and 22 Playwright E2E tests (`test_reviews.py` with PostgreSQL and `test_console_e2e.py`) passed.
+
 ### 2026-12-31 12:03 UTC+07:00 — Run review contracts and service interfaces
 
 | Commit | Change |

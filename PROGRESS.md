@@ -1,5 +1,16 @@
 # Progress
 
+### 2026-12-31 12:54 UTC+07:00 — System requirements (FR/NFR) and architecture docs alignment
+
+| Commit | Change |
+|---|---|
+| `ee7cdb1` docs: add functional and non-functional requirements | Added `docs/architecture/requirements.md` with 40 FRs and 22 NFRs linked from `docs/README.md` and `README.md`. |
+| `8358ba8` docs: align stage pages with implemented pipeline | Synchronized stage architecture docs and `hld.excalidraw.svg` with recent PRs (#47, #49, #50, #52, #54) and Miro LLD v10. |
+| `9a3d126` docs: update local development guide for review panes and batch gate | Documented the two-pane review workflow, batch gate procedure, 503/415 routes and localhost Docker binding. |
+| `18b367b` docs: apply review precision fixes to requirements and local guide | Tightened pane naming, run artifact paths, NOT RUN conditions and Docker binding status from independent review. |
+
+Check: `uv run pre-commit run --all-files` passed, 133/133 links and anchors resolved, and independent review found 0 blocking issues.
+
 ### 2026-12-31 12:14 UTC+07:00 — Translation review two-pane layout and navigation
 
 | Commit | Change |

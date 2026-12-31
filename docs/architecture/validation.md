@@ -21,16 +21,19 @@ Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, 
 
 ## Rules (step 5.1)
 
-| Rule (`5.1`) | The rule fails if |
-|---|---|
-| Input | The image or the translation is missing or not readable. The image check requires `validation.images_root`. |
-| Label | A crop or disease name does not agree with the glossary. |
-| Numbers | The English and Vietnamese numbers are different. |
-| Answer type | The answer type is wrong. |
-| Language | A full sentence is still in English. |
-| Answer leak | A diagnosis question contains its answer, or a different name for the answer. |
+| Rule ID | Rule (`5.1`) | The rule fails if | Severity |
+|---|---|---|---|
+| `input` | Input | The image or the translation is missing or not readable. The image check requires `validation.images_root`. | Blocking |
+| `missing_label` | Label | A crop or disease name does not agree with the glossary. | Blocking |
+| `added_label` | Added label | A Vietnamese term has no English source term in the corresponding field. | Warning |
+| `number_mismatch` | Numbers | The English and Vietnamese numbers are different. | Blocking |
+| `answer_type` | Answer type | The answer type is wrong. | Blocking |
+| `leftover_english` | Language | A field has at least `translation_rules.min_english_words` listed English words. | Blocking |
+| `answer_leak` | Answer leak | A diagnosis question contains its answer, or a different name for the answer. | Blocking |
 
-When given the English-to-Vietnamese term list, `check_translation` flags a Vietnamese term whose English source form is missing from the corresponding source field. Check questions and answers separately. When several source terms share a translation, any matching source term accounts for it. A shorter term contained in a valid translation is ignored only at that location. Review `added_label` before deciding because synonyms and ambiguous words can trigger it.
+When given the English-to-Vietnamese term list, `check_translation` flags a Vietnamese term whose English source form is missing from the corresponding source field. Check questions and answers separately. When several source terms share a translation, any matching source term accounts for it. A shorter term contained in a valid translation is ignored only at that location. Only `added_label` is a warning. Review it before deciding because synonyms and ambiguous words can trigger it.
+
+Judge models must differ from the translation model unless `validation.allow_same_model_as_translation` is true. A provider error or malformed vote sends the pair to `HUMAN`.
 
 ## Routes (step 6)
 
@@ -43,7 +46,7 @@ When given the English-to-Vietnamese term list, `check_translation` flags a Viet
 | 5 | All other results. | `HUMAN` | `pending` |
 
 - **`REPAIR`:** Save the reasons and the corrections from the judges, and keep the `pair_id`. Translate the pair again with this feedback, then return to step 5. Repair a pair one time only. If automatic repair is off, the pair keeps the `status` `repair`.
-- **`HUMAN`:** The pair stays `pending`. API runs send the reason and the evidence to the [review queue](ingestion.md#held-images-and-review) when enabled. A reviewer [examines the pair](#human-review).
+- **`HUMAN`:** The pair stays `pending`. API runs send the reason and the evidence to the [review queue](#human-review) when enabled. A reviewer [examines the pair](#human-review). Without `REVIEW_DATABASE_URL`, pairs stay pending and check `7.1` blocks the batch.
 
 ## Human review
 
@@ -63,7 +66,7 @@ Recovery preserves existing decisions and makes no model calls.
 | Edit | Change the Vietnamese question or answer. Both fields must have text. | `accepted` if the rules pass |
 | Reject | Give a reason. | `rejected` |
 
-Accept and Edit run the deterministic rules with the original policy and glossary.
+Accept and Edit run the deterministic rules again with the original policy and glossary, but not the judges.
 A blocking flag leaves the pair pending. A warning permits acceptance.
 A policy mismatch prevents acceptance until the operator restores the original settings.
 Human review never calls a model or starts another translation attempt.
@@ -87,4 +90,4 @@ A `PairVerdict` keeps all the fields of the `TranslatedPair` and adds these fiel
 
 ## Open decision
 
-Does the language rule fail on one English word or only on a full sentence? The current rule flags one word.
+Does the language rule fail on one English word or only on a full sentence? The current rule flags a field with at least `translation_rules.min_english_words` listed English words.

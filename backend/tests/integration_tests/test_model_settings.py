@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from src.app_config import app_config
+from src.calibration import __main__ as calibration_commands
 from src.main import app
 from src.runs.policy import hash_json
 
@@ -1165,3 +1166,59 @@ def test_an_open_calibration_run_resumes_after_a_price_save(calibration_pipeline
         resumed = client.post(f"{CALIBRATION_URL}/refine", json={})
 
         assert resumed.status_code == 200, resumed.text
+
+
+def test_calibration_command_uses_the_saved_key_without_the_env_key(calibration_pipeline, provider, monkeypatch):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_KEY_BODY)
+        assert saved.status_code == 200, saved.text
+    monkeypatch.setattr(app_config.openai, "api_key", None)
+    requests_before = len(provider)
+
+    calibration_commands.main(["refine", "--run-id", "run1"])
+
+    requests = provider[requests_before:]
+    assert requests
+    assert all(request["url"].startswith("https://api.openai.com/v1") for request in requests)
+    assert {request["headers"]["authorization"] for request in requests} == {f"Bearer {SAVED_KEY}"}
+    assert (calibration_pipeline.parent / "calibration" / "run1" / "refine-round-1.csv").is_file()
+
+
+def test_calibration_command_sends_the_saved_key_to_the_saved_base_url(calibration_pipeline, provider):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_NEW_BASE_URL_WITH_KEY_BODY)
+        assert saved.status_code == 200, saved.text
+    requests_before = len(provider)
+
+    calibration_commands.main(["refine", "--run-id", "run1"])
+
+    requests = provider[requests_before:]
+    assert requests
+    assert all(request["url"].startswith(NEW_BASE_URL) for request in requests)
+    assert {request["headers"]["authorization"] for request in requests} == {f"Bearer {SAVED_KEY}"}
+
+
+def test_calibration_command_falls_back_to_the_yaml_base_url_and_env_key_when_the_save_is_stale(
+    calibration_pipeline, provider
+):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_NEW_BASE_URL_WITH_KEY_BODY)
+        assert saved.status_code == 200, saved.text
+    requests_before = len(provider)
+
+    calibration_commands.main(["refine", "--run-id", "run1"])
+
+    fresh = provider[requests_before:]
+    assert fresh
+    assert all(request["url"].startswith(NEW_BASE_URL) for request in fresh)
+    assert {request["headers"]["authorization"] for request in fresh} == {f"Bearer {SAVED_KEY}"}
+
+    edit_models_section(calibration_pipeline)
+    requests_before = len(provider)
+
+    calibration_commands.main(["refine", "--run-id", "run2"])
+
+    stale = provider[requests_before:]
+    assert stale
+    assert all(request["url"].startswith("https://api.openai.com/v1") for request in stale)
+    assert {request["headers"]["authorization"] for request in stale} == {f"Bearer {FAKE_KEY}"}

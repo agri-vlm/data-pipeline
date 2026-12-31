@@ -35,7 +35,7 @@ from src.reviews.service import ReviewService
 from src.reviews.store import ReviewRepository
 from src.runs.checkpoints import Checkpoints
 from src.runs.router import router as runs_router
-from src.settings.resolve import resolve_api_keys, resolve_effective_config
+from src.settings.resolve import resolve_saved_settings
 from src.settings.router import router as settings_router
 from src.settings.service import SettingsService
 from src.settings.store import SettingsStore
@@ -84,9 +84,7 @@ async def lifespan(app: FastAPI):
         stack.push_async_callback(runtimes.close)
         env_keys = {"openai": app_config.openai.api_key}
         settings_store = SettingsStore(config.app.data_dir / "settings")
-        effective_config = resolve_effective_config(config, settings_store.load_models())
-        resolved = resolve_api_keys(config, effective_config, settings_store.load_api_keys(), env_keys)
-        api_keys = {name: key.secret for name, key in resolved.items()}
+        effective_config, api_keys = resolve_saved_settings(config, settings_store, env_keys)
         runtimes.current = await runtimes.build(effective_config, api_keys)
         app.state.runtimes = runtimes
         app.state.settings = SettingsService(config, settings_store, runtimes, env_keys)

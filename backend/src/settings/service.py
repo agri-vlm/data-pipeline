@@ -178,8 +178,8 @@ class SettingsService:
             and not config.has_same_models(self._yaml_config)
         ):
             raise PolicyLoss(
-                "Production turns off with this save: the active policy is bound to the YAML models. "
-                "Save again with confirm_policy_loss set to true to confirm."
+                "Production turns off with this save, because the active policy belongs to the YAML models. "
+                "Confirm the loss of the policy to save."
             )
 
     def _check_roles(self, config: PipelineConfig) -> None:

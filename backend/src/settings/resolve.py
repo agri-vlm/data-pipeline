@@ -9,7 +9,7 @@ from pydantic import SecretStr
 from src.app_config import PipelineConfig
 from src.inference.model_factory import PROVIDER_CLASSES, ProviderConfig, RoleModelConfig
 from src.runs.policy import hash_json
-from src.settings.store import SavedApiKeys, SavedModels
+from src.settings.store import SavedApiKeys, SavedModels, SettingsStore
 
 
 def hash_model_sections(config: PipelineConfig) -> str:
@@ -80,3 +80,12 @@ def resolve_api_keys(
         else:
             resolved[name] = ResolvedKey(None, None)
     return resolved
+
+
+def resolve_saved_settings(
+    yaml_config: PipelineConfig, store: SettingsStore, env_keys: Mapping[str, SecretStr | None]
+) -> tuple[PipelineConfig, dict[str, SecretStr | None]]:
+    """Resolve the effective config and the key of each provider from the saved files."""
+    config = resolve_effective_config(yaml_config, store.load_models())
+    keys = resolve_api_keys(yaml_config, config, store.load_api_keys(), env_keys)
+    return config, {name: key.secret for name, key in keys.items()}

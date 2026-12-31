@@ -173,12 +173,27 @@ class ReviewService:
         flags = check_pair(pair, rules, self._load_glossary(policy), images_root=settings.images_root)
         return [PersistedRuleFlag.model_validate(flag, from_attributes=True) for flag in flags]
 
+    def apply_counts(self, summaries: list[RunSummary]) -> None:
+        pending = {summary.run_id: summary for summary in summaries if summary.counts_by_status.get("pending")}
+        if not pending:
+            return
+        self.ensure_ready()
+        for run_id, label, count in self.repository.count_decisions(list(pending)):
+            counts = pending[run_id].counts_by_status
+            counts[label] = count
+            counts["pending"] -= count
+            if not counts["pending"]:
+                del counts["pending"]
+
     def load_decisions(self, run_id: str) -> dict[tuple[str, int], ReviewItem]:
         """Return the resolved review items of a run, keyed by pair ID and attempt."""
         self.ensure_ready()
         return {(item.target_ids[0], item.evidence.pair.attempt): item for item in self.repository.resolved(run_id)}
 
     def apply_decisions(self, summary: RunSummary, pairs: list[PairVerdict]) -> list[PairVerdict]:
+        """Overlay decisions using raw checkpoint counts; adjusted counts can omit pending."""
+        if not summary.counts_by_status.get("pending"):
+            return pairs
         decisions = self.load_decisions(summary.run_id)
         for index, pair in enumerate(pairs):
             item = decisions.get((pair.pair_id, pair.attempt))

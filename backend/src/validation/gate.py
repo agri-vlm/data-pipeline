@@ -88,6 +88,12 @@ class BatchGateService:
             ]
             return self._save(summary, counts, results)
 
+    def list_reports(self, run_id: str) -> list[BatchGateReport]:
+        summary = self._checkpoints.get_summary(run_id)
+        if summary is None:
+            raise KeyError(run_id)
+        return self._checkpoints.read_gate_reports(summary)
+
     @staticmethod
     def _latest_verdicts(verdicts: list[PairVerdict]) -> dict[str, PairVerdict]:
         """Keep the verdict of the highest attempt for each pair."""

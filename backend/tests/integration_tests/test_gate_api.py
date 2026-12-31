@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from src.app_config import app_config
 from src.main import app
+from src.runs.checkpoints import Checkpoints
 from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
 from src.translation.schema import TranslatedPair
 from src.validation.schema import PairVerdict, VerdictRoute, VerdictStatus
@@ -80,7 +81,7 @@ def write_run(client, verdicts, *, status="completed"):
     state = client.app.state
     selection = state.gate_selection
     data_dir = state.pipeline_config.app.data_dir
-    checkpoints = state.run_service.checkpoints
+    checkpoints = Checkpoints(data_dir / "api-runs")
     saved = json.loads((data_dir / "datasets" / f"{selection['selection_id']}.json").read_bytes())
     pair_ids = saved["pair_ids"]
     summary = RunSummary(
@@ -189,7 +190,8 @@ def test_gate_reports_are_empty_before_the_first_gate(client):
 def test_unknown_run_returns_404_without_a_lock_file(client):
     response = client.post(f"{URL}/missing/gate", json={})
     assert response.status_code == 404
-    assert not (client.app.state.run_service.checkpoints.root / "missing.lock").exists()
+    data_dir = client.app.state.pipeline_config.app.data_dir
+    assert not (data_dir / "api-runs" / "missing.lock").exists()
     missing_reports = client.get(f"{URL}/missing/gates")
     assert missing_reports.status_code == 404
     assert missing_reports.json() == {"detail": "Unknown run"}
@@ -197,7 +199,7 @@ def test_unknown_run_returns_404_without_a_lock_file(client):
 
 def test_active_lock_returns_409_and_writes_no_report(client):
     write_run(client, make_verdicts(client))
-    checkpoints = client.app.state.run_service.checkpoints
+    checkpoints = Checkpoints(client.app.state.pipeline_config.app.data_dir / "api-runs")
     lock = checkpoints.acquire(RUN_ID)
     try:
         response = client.post(f"{URL}/{RUN_ID}/gate", json={})
@@ -253,10 +255,10 @@ def test_database_error_returns_503(client):
 
 def test_review_decisions_unblock_the_gate(review_database, client):
     """A pending pair blocks 7.1; a human rejection makes the batch ready for audit."""
-    write_run(client, make_verdicts(client, pending=("p2",)))
+    checkpoint = write_run(client, make_verdicts(client, pending=("p2",)))
     reviews = client.app.state.reviews
     assert reviews is not None
-    summary = client.app.state.run_service.checkpoints.get_summary(RUN_ID)
+    summary = checkpoint.summary
     verdicts = make_verdicts(client, pending=("p2",))
     reviews.enqueue(summary, [item for item in verdicts if item.pair_id == "p2"])
 

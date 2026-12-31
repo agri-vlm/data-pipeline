@@ -10,9 +10,9 @@
 | `9d09100`, `bb9380d`, `52011ab` feat: list models, save prices and use both in the command | `POST /settings/models/check` lists the provider models. Saved prices set the run cost. The calibration command uses the saved keys and base URL. |
 | `b8d45e0` feat(console): add the settings screen for models, prices and keys | The Settings screen edits models, thinking levels, prices, base URL and API key. |
 | `3a5e74b` docs: describe the saved model settings | Documented the routes, the saved files and the rules, and added `FR-CON-5` and `NFR-SEC-4`. |
-| `5c9ffc9`, `08e5c9c`, `5b37c5c` fix(api): close the review and probe findings | Fixed the race between a save and a run start, the answers to a broken provider, and prices that are not finite. |
+| `5c9ffc9`, `08e5c9c`, `5b37c5c`, `f5c2cc3` fix(api): close the review and probe findings | Fixed the race between a save and a run start, the answers to a broken provider, prices that are not finite, and invalid base URLs. The API reads the locked policy only at startup. |
 
-Check: `uv run pre-commit run --all-files`, `node --check`, and 694/694 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. No call reached the real OpenAI API.
+Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. No call reached the real OpenAI API.
 
 ### 2026-12-31 14:22 UTC+07:00 — Edit and delete input data (#55)
 

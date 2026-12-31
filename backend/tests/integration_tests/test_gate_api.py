@@ -177,11 +177,22 @@ def test_gate_route_runs_and_lists_reports_newest_first(client):
     assert [item["gate_run_id"] for item in reports] == [second.json()["gate_run_id"], report["gate_run_id"]]
 
 
+def test_gate_reports_are_empty_before_the_first_gate(client):
+    write_run(client, make_verdicts(client))
+
+    response = client.get(f"{URL}/{RUN_ID}/gates")
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 def test_unknown_run_returns_404_without_a_lock_file(client):
     response = client.post(f"{URL}/missing/gate", json={})
     assert response.status_code == 404
     assert not (client.app.state.run_service.checkpoints.root / "missing.lock").exists()
-    assert client.get(f"{URL}/missing/gates").status_code == 404
+    missing_reports = client.get(f"{URL}/missing/gates")
+    assert missing_reports.status_code == 404
+    assert missing_reports.json() == {"detail": "Unknown run"}
 
 
 def test_active_lock_returns_409_and_writes_no_report(client):

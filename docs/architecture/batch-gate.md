@@ -9,27 +9,29 @@ The batch gate checks a full [gate batch](translation.md#batches) and audits a s
 | Output | Batch report |
 | Next stage | [Release](release.md), or a [blocked batch](#blocked-batch) |
 | Code | `backend/src/validation/gate.py` |
-| Status | Design. See the [module status](pipeline-overview.md#module-layout). |
+| Status | The deterministic checks and the batch report are implemented. The blind audit and the statistical checks are design. See the [module status](pipeline-overview.md#module-layout). |
 
 ## Steps
 
 1. Do check `7.1`. If it fails, go to step 5.
 2. Do the other deterministic checks on the full batch. If one fails, go to step 5.
-3. Select a sample. People grade it in the [blind audit](#blind-audit).
-4. Do the statistical checks with the grades and the full batch.
+3. Select a sample. People grade it in the [blind audit](#blind-audit). Not implemented yet.
+4. Do the statistical checks with the grades and the full batch. Not implemented yet.
 5. Write the batch report.
 6. If a blocking check fails or has no result, [block the batch](#blocked-batch). If not, start the [release check](release.md).
 
+The implemented gate runs steps 1, 2, 5 and 6. `POST /api/v1/runs/{run_id}/gate` runs it and saves the report. `GET /api/v1/runs/{run_id}/gates` lists the saved reports, newest first. One API run is one gate batch: the `batch_id` is the run's `selection_id`.
+
 ## Deterministic checks
 
-Each check blocks the batch if it fails.
+Each check blocks the batch if it fails. A check reports its offending pairs as `numerator` over the checked pairs as `denominator`, so `0/N` passes and `N/N` means every checked pair failed or the input is corrupt. `passed` is `null` when the check did not run: check `7.1` failed first, or no pair survived to check. A human review decision sets the final status in check `7.1` and supplies edited text for `no_incorrect_merges`, while `checked_text_unchanged` checks the raw verdict that validation and review saw.
 
 | ID | Check | Pass rule |
 |---|---|---|
-| `7.1` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` or `repair` pair fails. |
-| — | Same English source | The pair, image, group, and split match Curated English. The SHA-256 and the blind image audit record from Phase 1 match. |
-| — | Checked text not changed | The text of each `PASS` and `accepted` pair is the text that validation checked, with the same `policy_version`. |
-| — | No incorrect merges | Closed answers match one-to-one. The same Vietnamese question on the same image does not have conflicting answers. |
+| `7.1` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` or `repair` pair fails. A verdict with a human status but no matching review decision fails. |
+| `same_english_source` | Same English source | The selection still names the run's dataset and pairs, and every verdict matches its Curated English pair on all fields. The selection and Parquet SHA-256 are verified on read. The Phase 1 blind image audit record is not checked yet, because the Phase 1 curation and release ledger does not exist. See [release](release.md) open decision 2. |
+| `checked_text_unchanged` | Checked text not changed | The text of each surviving (`pass` and `accepted`) pair is the text that validation checked: the verdict matches its saved translation, the `policy_version` matches the validation policy, and the validation policy names the same translation policy SHA-256. An `accepted` pair also keeps the exact verdict that the reviewer decided on. The gate does not run the pair rules again. |
+| `no_incorrect_merges` | No incorrect merges | Sub-rule A: the same normalized Vietnamese question on the same image does not have conflicting normalized Vietnamese answers. Sub-rule B: among closed pairs whose normalized English answer is one of their labels, distinct normalized English label answers do not collapse into one normalized Vietnamese answer. Long closed descriptions are not labels, so they never trigger sub-rule B. The effective text includes a human edit. |
 
 `7.2` and `7.3` are not in use. Do not give these IDs to a new check. The answer leak rule, which was `7.2`, is a [pair rule](validation.md#rules-step-51).
 
@@ -76,7 +78,9 @@ These measures do not block a batch:
 
 The report records each gate run, also when a check stops the run early. It gives the reasons by `pair_id` and `group_id`.
 
-Each check adds one `GateResult`. Its fields are `gate_id`, `run_id`, `batch_id`, `numerator`, `denominator`, `ci_upper`, `threshold`, `blocking`, `passed`, and `offending_ids`.
+Each gate run saves one `BatchGateReport` atomically to `api-runs/<mode>/<run_id>/gate-reports/<gate_run_id>.json`. Its fields are `gate_run_id`, `run_id`, `batch_id`, `created_at`, `status`, `counts_by_status`, and `results`. `status` is `ready_for_audit` only when all four checks have `passed is true`; otherwise it is `blocked`. A batch where every pair was `rejected` is `blocked`, because the checks on the surviving pairs have no result.
+
+Each check adds one `GateResult`. Its fields are `gate_id`, `numerator`, `denominator`, `passed`, `reason`, and `findings`. `numerator` counts the offending pairs. `passed` is `null` when the check did not run. Each finding names a `pair_id`, a `group_id`, or neither, and gives a `reason`.
 
 ## Blocked batch
 
@@ -99,5 +103,4 @@ The previous release stays in place.
 1. What happens if κ is too low?
 2. Who audits the unchanged pairs if the batch changes before the first sample?
 3. What is the maximum number of gate runs? Each new sample adds a chance of a false pass.
-4. Which `GateResult` fields hold the `gate_run_id`, the reason, and a check that did not run?
-5. What is the limit for the PMI difference between Vietnamese and English, and the minimum number of times that a word must occur?
+4. What is the limit for the PMI difference between Vietnamese and English, and the minimum number of times that a word must occur?

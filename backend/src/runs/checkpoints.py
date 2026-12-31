@@ -78,6 +78,23 @@ class Checkpoints:
         oldest = datetime.min.replace(tzinfo=UTC)
         return sorted(summaries, key=lambda summary: summary.started_at or oldest, reverse=True)
 
+    def list_summaries_readonly(self) -> list[RunSummary]:
+        """List every readable run summary, oldest first, without acquiring run locks.
+
+        Unlike list_runs, this never rewrites a stale running status, so a discovery scan
+        cannot disturb an active run. Corrupt checkpoints are skipped.
+        """
+        summaries: list[RunSummary] = []
+        for path in sorted(self.root.glob("*.json")):
+            try:
+                checkpoint = self.load(path.stem)
+            except (OSError, ValidationError):
+                continue
+            if checkpoint is not None:
+                summaries.append(checkpoint.summary)
+        oldest = datetime.min.replace(tzinfo=UTC)
+        return sorted(summaries, key=lambda summary: summary.started_at or oldest)
+
     def read_policy(self, summary: RunSummary) -> dict:
         path = self.root / summary.mode / summary.run_id / "validation-policy.json"
         try:

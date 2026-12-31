@@ -26,6 +26,10 @@ from src.ingestion.source_service import SourceService
 from src.ingestion.store import SourceStore
 from src.pipeline.router import router as pipeline_router
 from src.pipeline.runtime import PipelineRuntimes
+from src.prompts.resolve import resolve_active_config
+from src.prompts.router import router as prompts_router
+from src.prompts.service import PromptsService
+from src.prompts.store import PromptStore
 from src.reviews.router import database_unavailable
 from src.reviews.router import router as reviews_router
 from src.reviews.service import ReviewService
@@ -75,20 +79,34 @@ async def lifespan(app: FastAPI):
             await asyncio.to_thread(reviews.start)
         app.state.reviews = reviews
         app.state.batch_gate = BatchGateService(checkpoints, datasets, reviews)
+        api_keys = {"openai": app_config.openai.api_key}
         runtimes = PipelineRuntimes(
             app_config.pipeline.config_path,
             config,
             datasets,
             checkpoints,
             reviews,
-            api_keys={"openai": app_config.openai.api_key},
+            api_keys=api_keys,
         )
         # Push close() after the pool so the runs stop before the pool closes.
         stack.push_async_callback(runtimes.close)
-        settings = SettingsService(config, SettingsStore(config.app.data_dir / "settings"), runtimes)
-        runtimes.current = await runtimes.build(settings.load_config())
+        prompt_store = PromptStore(config.app.data_dir / "prompts")
+        settings = SettingsService(config, SettingsStore(config.app.data_dir / "settings"), runtimes, prompt_store)
+        prompts = PromptsService(config, prompt_store, settings, runtimes, checkpoints, api_keys, reviews)
+        # Discover prompts before resolving active.json so a recovered registry still resolves active hashes.
+        prompts.sync()
+        resolved = resolve_active_config(config, settings.load_config(), prompt_store, api_keys)
+        runtimes.adopt(
+            await runtimes.build(
+                resolved.config,
+                active_policy=resolved.active_policy,
+                active_locked_run_id=resolved.active_locked_run_id,
+                production_fallback_reason=resolved.production_fallback_reason,
+            )
+        )
         app.state.runtimes = runtimes
         app.state.settings = settings
+        app.state.prompts = prompts
         yield
 
 
@@ -103,6 +121,7 @@ api_v1.include_router(translation_router)
 api_v1.include_router(validation_router)
 api_v1.include_router(reviews_router)
 api_v1.include_router(settings_router)
+api_v1.include_router(prompts_router)
 
 
 app = FastAPI(title=app_config.app_title, version="0.1.0", lifespan=lifespan)

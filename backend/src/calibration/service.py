@@ -24,6 +24,7 @@ from src.calibration.report import render_report
 from src.calibration.run_directory import RunDirectory
 from src.calibration.schema import CalibrationError, CalibrationRun, CalibrationStep, GradeSubmission
 from src.calibration.selection import check_final, choose_candidate
+from src.prompts.store import hash_prompt
 from src.runs.policy import hash_json
 from src.validation.schema import PairVerdict
 
@@ -237,7 +238,19 @@ class CalibrationService:
             raise CalibrationError(f"Only {len(unused)} tuning pairs are unused, and a round needs {size}")
         number = len(state["rounds"]) + 1
         unused.sort(key=lambda pair_id: hash_json([self._settings.seed, number, pair_id]))
-        current = {"prompts_sha256": self._prompts_sha256, "pair_ids": sorted(unused[:size]), "result": None}
+        current = {
+            "prompts_sha256": self._prompts_sha256,
+            "pair_ids": sorted(unused[:size]),
+            "result": None,
+            "translation_prompt": self._config.translation.prompt,
+            "validation_prompt": self._config.validation.judge_prompt,
+            "translation_prompt_sha256": hash_prompt(self._config.translation.prompt),
+            "validation_prompt_sha256": hash_prompt(self._config.validation.judge_prompt),
+            "models": {
+                "translator": self._settings.refinement_models.translator.model,
+                "judges": [judge.model for judge in self._settings.refinement_models.judges],
+            },
+        }
         state["rounds"].append(current)
         # Saved before the first call, so that the sample stays used.
         self._directory.write_state(state, self._settings)
@@ -298,6 +311,10 @@ class CalibrationService:
         if state["grid_prompts_sha256"] not in (None, self._prompts_sha256):
             raise CalibrationError("The prompts changed after the grid started. Start a new run.")
         state["grid_prompts_sha256"] = self._prompts_sha256
+        state["grid_translation_prompt"] = self._config.translation.prompt
+        state["grid_validation_prompt"] = self._config.validation.judge_prompt
+        state["grid_translation_prompt_sha256"] = hash_prompt(self._config.translation.prompt)
+        state["grid_validation_prompt_sha256"] = hash_prompt(self._config.validation.judge_prompt)
         # An unfinished grid must not leave an old candidate for the final test.
         state["grid"] = None
 

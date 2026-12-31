@@ -69,10 +69,11 @@ class ValidationService:
     async def validate(self, request: ValidationRequest) -> ValidationSummary:
         """Resume saved verdicts and count each pair by its latest attempt."""
         run_id = request.run_id
-        translations, policy_hash = await asyncio.to_thread(self._runs.load_translations, run_id)
-        selected_ids = self._select_pair_ids(request, translations)
         glossary = self._runs.glossary.load()
         with self._runs.open_artifact(run_id, "validation") as artifact:
+            # The validation lock comes first so a second validation never touches the translation lock of a repair.
+            translations, policy_hash = await asyncio.to_thread(self._runs.load_translations, run_id)
+            selected_ids = self._select_pair_ids(request, translations)
             saved = await asyncio.to_thread(self._runs.read_verdicts, artifact, run_id, translations)
             policy = {
                 "policy_version": self._settings.policy_version,

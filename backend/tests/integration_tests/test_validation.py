@@ -288,7 +288,9 @@ def test_validate_rejects_locked_translation_and_recovers_after_release(validati
             assert response.status_code == 409
             assert response.json()["detail"] == "Translation is already running for this run"
             assert state["judge_calls"] == []
-            assert not (run_dir / "validations.jsonl").exists()
+            # A refused request can leave an empty validations.jsonl; no verdict may be saved.
+            artifact = run_dir / "validations.jsonl"
+            assert not artifact.exists() or artifact.read_text(encoding="utf-8") == ""
             assert not (run_dir / "validation-policy.json").exists()
 
     with _client_for(build_service()) as client:
@@ -307,6 +309,21 @@ def test_validate_rejects_locked_translation_before_the_policy_exists(validation
             response = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
             assert response.status_code == 409
             assert response.json()["detail"] == "Translation is already running for this run"
+
+
+def test_validate_rejects_a_second_validation_during_a_repair(validation_env):
+    """Both write locks are held, the state while a validation repairs a pair."""
+    runs_dir, _, _, _, _, _, build_service = validation_env
+    run_dir = _write_translation_run(runs_dir, [_make_pair("p1")])
+
+    with (run_dir / "validations.jsonl").open("a+", encoding="utf-8") as validation_lock:
+        fcntl.flock(validation_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with (run_dir / "translations.jsonl").open("a+", encoding="utf-8") as translation_lock:
+            fcntl.flock(translation_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with _client_for(build_service()) as client:
+                response = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+                assert response.status_code == 409
+                assert response.json()["detail"] == "Validation is already running for this run"
 
 
 def test_validate_recovers_when_the_policy_write_stops_midway(validation_env):
@@ -348,7 +365,10 @@ def test_validate_maps_errors_and_missing_inputs(validation_env):
 
     # Missing translations.jsonl -> 409
     with _client_for(build_service()) as client:
-        assert client.post(URL, json={"run_id": "run_missing", "batch_id": "pilot"}).status_code == 409
+        response = client.post(URL, json={"run_id": "run_missing", "batch_id": "pilot"})
+        assert response.status_code == 409
+        assert response.json()["detail"] == "Missing translation artifact or policy for this run"
+    assert not (runs_dir / "run_missing").exists()
 
     _write_translation_run(runs_dir, [_make_pair("p1")])
     # Empty / unknown batch or pair_ids -> 422

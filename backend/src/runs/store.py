@@ -68,6 +68,8 @@ class RunStore:
         directory = self._root / run_id
         if stage == "translation":
             directory.mkdir(parents=True, exist_ok=True)
+        elif not directory.is_dir():
+            raise RunConflict("Missing translation artifact or policy for this run")
         with (directory / f"{stage}s.jsonl").open("a+", encoding="utf-8") as artifact:
             try:
                 fcntl.flock(artifact, fcntl.LOCK_EX | fcntl.LOCK_NB)

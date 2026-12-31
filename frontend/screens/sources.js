@@ -153,6 +153,53 @@ class Pipeline {
     }
   }
 
+  async renameDataset(datasetId, name) {
+    const updated = await this.request(`/datasets/${encodeURIComponent(datasetId)}`, { name }, 'PATCH');
+    this.datasets = this.datasets.map(d => d.dataset_id === datasetId ? updated : d);
+    if (S.report) S.report.loadedList = false;
+    return updated;
+  }
+
+  async deleteDataset(datasetId) {
+    const result = await this.request(`/datasets/${encodeURIComponent(datasetId)}`, {}, 'DELETE');
+    this.datasets = this.datasets.filter(d => d.dataset_id !== datasetId);
+    if (S.report) S.report.loadedList = false;
+    // Clear a pending calibration selection that referenced a deleted selection.
+    const pendingCal = S.cal?.selection || sessionStorage.getItem('calibration.selection');
+    if (pendingCal && result.selection_ids.includes(pendingCal)) {
+      ACTIONS.cal_clear?.();
+      sessionStorage.removeItem('calibration.selection');
+    }
+    if (S.eda?.source === datasetId) S.eda.source = '';
+    if (S.dash?.source === datasetId) S.dash.source = null;
+    if (this.options?.dataset_id === datasetId) this.choose(this.datasets[0]);
+    return result;
+  }
+
+  async updateSource(name, revision, settings) {
+    const updated = await this.requestIngestion(
+      `/sources/${encodeURIComponent(name)}/${encodeURIComponent(revision)}`,
+      { method: 'PUT', body: settings }
+    );
+    this.upsertRawSource(updated);
+    return updated;
+  }
+
+  async deleteSource(name, revision) {
+    const key = `${name}/${revision}`;
+    await this.requestIngestion(
+      `/sources/${encodeURIComponent(name)}/${encodeURIComponent(revision)}`,
+      { method: 'DELETE' }
+    );
+    this.rawSources = this.rawSources.filter(s => `${s.name}/${s.revision}` !== key);
+    if (S.explore && (S.explore.name === name && S.explore.revision === revision ||
+        S.explore.metadataSource === key)) {
+      S.explore = null;
+    }
+    if (S.add && S.add.name === name && S.add.revision === revision) S.add = null;
+    return key;
+  }
+
   runRawSource(name, revision) {
     return this.runRawTask(`Ingesting ${name}/${revision}`, () =>
       this.requestIngestion('/runs', { method: 'POST', body: { name, revision } }));
@@ -195,14 +242,20 @@ class Pipeline {
 const pipeline = new Pipeline();
 
 // One card per imported file, with its first questions. The selected card supplies the filters and the statistics. The last card adds a file.
-function renderSourceCards() {
+function renderSourceCards(mode) {
   const cards = pipeline.datasets.map(d => {
     const split = SPLITS.filter(([key]) => d.splits[key]).map(([key, label, colour]) =>
       `<span title="${fmt(d.splits[key])} ${label}" style="flex:${d.splits[key]};background:var(${colour})"></span>`).join('');
-    return square(`<span title="${esc(d.dataset_id)}"><i class="ph ph-file"></i> ${esc(sourceName(d.dataset_id))}</span>`,
+    const name = sourceName(d.dataset_id);
+    const card = square(`<span title="${esc(d.dataset_id)}"><i class="ph ph-file"></i> ${esc(name)}</span>`,
       d.sample_pairs.map((pair, i) => `<span class="sq-q"><b>${i + 1}</b><span>${esc(pair.question_english)}<small>${esc(sentence(`${pair.crop}, ${pair.disease}`))}</small></span></span>`).join(''),
       `${fmt(d.total_pairs)} samples<span class="bar thin" aria-hidden="true">${split}</span>`,
       `type="button" data-act="sample_source" data-id="${esc(d.dataset_id)}" aria-pressed="${d.dataset_id === pipeline.options?.dataset_id}"`);
+    if (mode) return card;
+    return `<div class="source-card-wrap">${card}<div class="source-card-actions">
+      <button type="button" class="btn sm" data-act="dataset_rename" data-id="dataset-rename-${esc(d.dataset_id)}" data-key="${esc(d.dataset_id)}" aria-label="Rename ${esc(name)}">Rename</button>
+      <button type="button" class="btn sm danger" data-act="dataset_delete" data-id="dataset-delete-${esc(d.dataset_id)}" data-key="${esc(d.dataset_id)}" aria-label="Delete ${esc(name)}">Delete</button>
+    </div></div>`;
   }).join('');
   return `<div class="sqs">${cards}<label class="sq add"><i class="ph ph-plus"></i>Import Parquet<input class="sr" type="file" accept=".parquet" data-change="sample_upload" ${pipeline.pending ? 'disabled' : ''}></label></div>`;
 }
@@ -389,6 +442,75 @@ class ManifestViewer {
 }
 const manifestViewer = new ManifestViewer();
 
+// One dialog for rename, edit and delete confirmations. It lives outside #page so a
+// global render never destroys it or interrupts Vietnamese IME composition.
+// Inputs are uncontrolled: their values are read on submit, never on input.
+class SourceDialog {
+  dialog = document.createElement('dialog');
+  busy = false;
+
+  constructor() {
+    this.dialog.className = 'source-dialog';
+    this.dialog.addEventListener('cancel', e => {
+      // Escape closes only when no request is in flight.
+      if (this.busy) e.preventDefault();
+    });
+    // Escape closes the dialog without close(), so the event restores the focus for every path.
+    this.dialog.addEventListener('close', () => this.restoreFocus());
+    // Backdrop clicks never close: the operator must choose Cancel or confirm.
+    document.body.append(this.dialog);
+  }
+
+  open({ heading, body, fields = '', submitLabel, danger = false, focusCancel = false, openerId, onSubmit }) {
+    this.openerId = openerId;
+    this.onSubmit = onSubmit;
+    this.busy = false;
+    this.dialog.innerHTML = `<form class="source-dialog-form" method="dialog">
+      <h2>${esc(heading)}</h2>
+      ${body ? `<p>${body}</p>` : ''}
+      ${fields}
+      <p role="alert" class="msg" hidden></p>
+      <div class="row">
+        <button type="button" class="btn" data-dialog="cancel">Cancel</button>
+        <button type="submit" class="btn ${danger ? 'danger' : 'primary'}">${esc(submitLabel)}</button>
+      </div>
+    </form>`;
+    const form = this.dialog.querySelector('form');
+    form.querySelector('[data-dialog="cancel"]').addEventListener('click', () => this.dialog.close());
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (this.busy) return;
+      this.busy = true;
+      const alert = form.querySelector('[role="alert"]');
+      alert.hidden = true;
+      form.querySelectorAll('button, input, textarea, select').forEach(el => el.disabled = true);
+      try {
+        await this.onSubmit(form);
+        this.dialog.close();
+      } catch (error) {
+        alert.textContent = error.message;
+        alert.hidden = false;
+      } finally {
+        this.busy = false;
+        form.querySelectorAll('button, input, textarea, select').forEach(el => el.disabled = false);
+      }
+    });
+    this.dialog.showModal();
+    const target = focusCancel
+      ? form.querySelector('[data-dialog="cancel"]')
+      : form.querySelector('input, textarea, select') || form.querySelector('[data-dialog="cancel"]');
+    target?.focus();
+  }
+
+  // The opener is gone after a delete. The heading of its section then takes the focus.
+  restoreFocus() {
+    const section = this.openerId.startsWith('dataset-') ? '.curated-sources-section' : '.raw-sources-section';
+    const opener = document.querySelector(`[data-id="${CSS.escape(this.openerId)}"]`);
+    (opener || document.querySelector(`${section} h2`))?.focus();
+  }
+}
+const sourceDialog = new SourceDialog();
+
 function renderRawSources() {
   const rows = pipeline.rawSources.map(s => {
     const id = `${s.name}/${s.revision}`;
@@ -404,7 +526,7 @@ function renderRawSources() {
     const busy = !!pipeline.rawPending;
     const meta = [s.license, s.train_only ? 'Train only' : '', s.provenance].filter(Boolean).join(' · ');
     return `<tr data-raw-source="${esc(id)}">
-      <td><b>${esc(s.name)}</b> <span class="pill">${esc(s.revision)}</span>${meta ? `<div class="small muted">${esc(meta)}</div>` : ''}</td>
+      <td><b>${esc(s.name)}</b> <span class="pill">${esc(s.revision)}</span>${meta ? `<div class="small muted">${esc(meta)}</div>` : ''}${s.notes ? `<div class="small muted source-notes">${esc(s.notes)}</div>` : ''}</td>
       <td class="num"><b>${fmt(fileCount)}</b> ${fileCount === 1 ? 'file' : 'files'}${s.image_count ? `<div class="small muted">${fmt(s.image_count)} images</div>` : ''}</td>
       <td>${ingestionBadge(s.status)}${issues}</td>
       <td>${ingestionBadge(s.verification_status || 'NOT_REQUESTED')}${verificationIssues}</td>
@@ -414,13 +536,15 @@ function renderRawSources() {
         ${s.status === 'INGESTING' && s.run_id ? `<button type="button" class="btn sm" data-act="raw_poll" data-id="${esc(s.run_id)}" ${busy ? 'disabled' : ''}>Refresh</button>` : ''}
         ${canVerify ? `<button type="button" class="btn sm" data-act="raw_verify" data-name="${esc(s.name)}" data-rev="${esc(s.revision)}" ${busy ? 'disabled' : ''}>Verify</button>` : ''}
         ${s.status === 'INGESTED' ? `<button type="button" class="btn sm" data-act="raw_manifest" data-name="${esc(s.name)}" data-rev="${esc(s.revision)}" ${busy ? 'disabled' : ''}>Manifest</button>` : ''}
+        <button type="button" class="btn sm" data-act="source_edit" data-id="source-edit-${esc(id)}" data-key="${esc(id)}" aria-label="Edit ${esc(id)}" ${busy ? 'disabled' : ''}>Edit</button>
+        <button type="button" class="btn sm danger" data-act="source_delete" data-id="source-delete-${esc(id)}" data-key="${esc(id)}" aria-label="Delete ${esc(id)}" ${busy ? 'disabled' : ''}>Delete</button>
       </div></td>
     </tr>`;
   }).join('');
   const notice = pipeline.rawError ? `<p role="alert" class="msg">${esc(pipeline.rawError)}</p>`
     : pipeline.rawPending ? `<span role="status" class="small muted">${esc(pipeline.rawPending)}</span>` : '';
   return `<section class="raw-sources-section" id="raw-sources">
-    <div class="head"><h2>Raw sources</h2><button type="button" class="btn primary sm" data-act="raw_new"><i class="ph ph-plus"></i>Add raw source</button></div>
+    <div class="head"><h2 tabindex="-1">Raw sources</h2><button type="button" class="btn primary sm" data-act="raw_new"><i class="ph ph-plus"></i>Add raw source</button></div>
     ${notice}
     ${table(['Source', ['Files', 'num'], 'Status', 'Verification', 'Actions'], rows, { cls: 'raw-table', id: 'raw-sources-body', empty: 'No raw sources yet. Add a raw source to start ingestion.' })}
   </section>`;
@@ -431,6 +555,90 @@ ACTIONS.sample_source = el => {
   // The selected source keeps its filters and its sample.
   if (dataset.dataset_id !== pipeline.options?.dataset_id) pipeline.choose(dataset);
   viewer.open(dataset);
+};
+ACTIONS.dataset_rename = el => {
+  const dataset = pipeline.datasets.find(d => d.dataset_id === el.dataset.key);
+  if (!dataset) return;
+  const name = sourceName(dataset.dataset_id);
+  sourceDialog.open({
+    heading: 'Rename dataset',
+    fields: `<label class="field"><span>Name</span>
+      <input class="input" name="name" value="${esc(dataset.name || '')}" required maxlength="120"></label>`,
+    submitLabel: 'Save',
+    openerId: el.dataset.id,
+    onSubmit: async form => {
+      await pipeline.renameDataset(dataset.dataset_id, form.elements.name.value);
+      if (route() === 'sources') await pipeline.loadSources();
+      else render();
+    }
+  });
+};
+ACTIONS.dataset_delete = el => {
+  const dataset = pipeline.datasets.find(d => d.dataset_id === el.dataset.key);
+  if (!dataset) return;
+  const name = sourceName(dataset.dataset_id);
+  sourceDialog.open({
+    heading: 'Delete dataset',
+    body: `Delete ${esc(name)}? This also deletes its saved selections. You cannot undo this action.`,
+    submitLabel: 'Delete',
+    danger: true,
+    focusCancel: true,
+    openerId: el.dataset.id,
+    onSubmit: async () => {
+      await pipeline.deleteDataset(dataset.dataset_id);
+      if (route() === 'sources') await pipeline.loadSources();
+      else render();
+    }
+  });
+};
+ACTIONS.source_edit = el => {
+  const [name, revision] = el.dataset.key.split('/');
+  const source = pipeline.rawSources.find(s => s.name === name && s.revision === revision);
+  if (!source) return;
+  sourceDialog.open({
+    heading: 'Edit source details',
+    fields: `<label class="field"><span>License</span>
+        <input class="input" name="license" list="dialog-license-list" value="${esc(source.license || '')}">
+        <datalist id="dialog-license-list">${LICENSE_SUGGESTIONS.map(l => `<option value="${esc(l)}"></option>`).join('')}</datalist></label>
+      <label class="field"><span>Provenance</span>
+        <input class="input" name="provenance" value="${esc(source.provenance || '')}"></label>
+      <label class="field"><span>Notes</span>
+        <textarea class="input" name="notes" rows="3" maxlength="2000">${esc(source.notes || '')}</textarea></label>
+      <span class="hint">The Bronze manifest keeps the original values.</span>`,
+    submitLabel: 'Save',
+    openerId: el.dataset.id,
+    onSubmit: async form => {
+      const settings = {
+        upload_ids: source.upload_ids,
+        source_type: source.source_type,
+        license: form.elements.license.value || null,
+        provenance: form.elements.provenance.value || null,
+        notes: form.elements.notes.value || null,
+        image_source: source.image_source || null,
+        train_only: source.train_only,
+        image_verification: source.image_verification
+      };
+      await pipeline.updateSource(name, revision, settings);
+      if (route() === 'sources') await pipeline.loadSources();
+      else render();
+    }
+  });
+};
+ACTIONS.source_delete = el => {
+  const [name, revision] = el.dataset.key.split('/');
+  sourceDialog.open({
+    heading: 'Delete source',
+    body: `Delete ${esc(name)}/${esc(revision)}? This also deletes its original files and Silver results. You cannot undo this action.`,
+    submitLabel: 'Delete',
+    danger: true,
+    focusCancel: true,
+    openerId: el.dataset.id,
+    onSubmit: async () => {
+      await pipeline.deleteSource(name, revision);
+      if (route() === 'sources') await pipeline.loadSources();
+      else render();
+    }
+  });
 };
 ACTIONS.viewer_close = () => viewer.dialog.close();
 ACTIONS.viewer_turn = el => viewer.show(viewer.page + Number(el.dataset.step));
@@ -505,9 +713,9 @@ function createSelectionScreen(title, mode) {
         ${pipeline.notice()}${renderModeNotice(mode)}
         ${!mode ? renderRawSources() : ''}
         <section class="curated-sources-section" id="curated-sources">
-          ${!mode ? '<h2>Curated datasets</h2>' : ''}
+          ${!mode ? '<h2 tabindex="-1">Curated datasets</h2>' : ''}
           <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
-            ${renderSourceCards()}
+            ${renderSourceCards(mode)}
             ${dataset ? renderFilters(dataset) : ''}
             <div id="sample-result">${renderSample()}${mode && pipeline.selection ? renderLaunch(mode) : ''}</div>
           </fieldset>

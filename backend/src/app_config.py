@@ -71,6 +71,7 @@ class PipelineConfig(BaseModel):
     app: AppSettings = Field(default_factory=AppSettings)
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     models: dict[str, RoleModelConfig] = Field(default_factory=dict)
+    model_options: dict[str, RoleModelConfig] = Field(default_factory=dict)
     prices: dict[str, ModelPrice] = Field(default_factory=dict)
     glossary: GlossarySettings | None = None
     question_table: QuestionTableSettings | None = None
@@ -80,15 +81,11 @@ class PipelineConfig(BaseModel):
     review_priorities: ReviewPriorities = Field(default_factory=ReviewPriorities)
     calibration: CalibrationSettings | None = None
 
-    @field_validator("models", mode="before")
+    @field_validator("models", "model_options", mode="before")
     @classmethod
     def _read_blank_models_as_empty(cls, value: Any) -> Any:
-        # YAML reads a `models:` key whose entries are all commented out as null.
+        # YAML reads a section whose entries are all commented out as null.
         return {} if value is None else value
-
-    def has_same_models(self, other: "PipelineConfig") -> bool:
-        """Compare the providers and models sections. Prices do not change what runs, so they do not count."""
-        return self.providers == other.providers and self.models == other.models
 
     @property
     def effective_prices(self) -> dict[str, ModelPrice]:

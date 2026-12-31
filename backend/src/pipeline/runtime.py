@@ -56,6 +56,7 @@ class PipelineRuntimes:
         datasets: DatasetService,
         checkpoints: Checkpoints,
         reviews: ReviewService | None,
+        api_keys: Mapping[str, SecretStr | None],
     ) -> None:
         self._yaml_config = yaml_config
         # Read the locked file only at startup. A later edit of the file must not turn production on or off.
@@ -63,19 +64,20 @@ class PipelineRuntimes:
         self._datasets = datasets
         self._checkpoints = checkpoints
         self._reviews = reviews
+        self._api_keys = api_keys
         self._stack = AsyncExitStack()
 
-    async def build(self, config: PipelineConfig, api_keys: Mapping[str, SecretStr | None]) -> PipelineRuntime:
+    async def build(self, config: PipelineConfig) -> PipelineRuntime:
         """Build one runtime. Its clients and run service stay open until close()."""
         candidates = config.calibration.build_roles() if config.calibration else {}
         # Candidate names may overlap with production roles. Only the providers are shared.
         roles = config.models | {f"calibration.{name}": role for name, role in candidates.items()}
-        providers = build_providers(config.providers, roles, api_keys=api_keys)
+        providers = build_providers(config.providers, roles, api_keys=self._api_keys)
         for provider in providers.values():
             await self._stack.enter_async_context(provider)
         models = build_models(config.providers, config.models, providers)
-        # While the override is active, production stays off, also after a restart.
-        policy = self._yaml_policy if config.has_same_models(self._yaml_config) else None
+        # A choice that differs from the YAML models turns production off, also after a restart.
+        policy = self._yaml_policy if config.models == self._yaml_config.models else None
         run_service = RunService(config, models, self._datasets, policy, self._checkpoints, self._reviews)
         self._stack.push_async_callback(run_service.close)
         translation = None

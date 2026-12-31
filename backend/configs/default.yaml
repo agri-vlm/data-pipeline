@@ -31,6 +31,11 @@ models:
   # judge_b: {model: "openai:your-second-judge"}
   # judge_c: {model: "openai:your-third-judge"}
 
+# Models that the Settings screen offers for each role. The price of a model goes in the `prices` section.
+model_options:
+  gpt-6-luna: {model: "openai:gpt-6-luna", settings: {thinking: low}}
+  gpt-5.6-luna: {model: "openai:gpt-5.6-luna", settings: {thinking: low}}
+
 # Relative to this YAML file. CSV header: source,target
 glossary:
   path: ../data/glossary.csv

@@ -32,6 +32,9 @@ from src.reviews.service import ReviewService
 from src.reviews.store import ReviewRepository
 from src.runs.checkpoints import Checkpoints
 from src.runs.router import router as runs_router
+from src.settings.router import router as settings_router
+from src.settings.service import SettingsService, resolve_effective_config
+from src.settings.store import SettingsStore
 from src.translation.router import router as translation_router
 from src.validation.gate import BatchGateService
 from src.validation.router import router as validation_router
@@ -75,8 +78,12 @@ async def lifespan(app: FastAPI):
         runtimes = PipelineRuntimes(app_config.pipeline.config_path, datasets, checkpoints, reviews)
         # Push close() after the pool so the runs stop before the pool closes.
         stack.push_async_callback(runtimes.close)
-        runtimes.current = await runtimes.build(config, api_keys={"openai": app_config.openai.api_key})
+        api_keys = {"openai": app_config.openai.api_key}
+        settings_store = SettingsStore(config.app.data_dir / "settings")
+        effective_config = resolve_effective_config(config, settings_store.load_models())
+        runtimes.current = await runtimes.build(effective_config, api_keys)
         app.state.runtimes = runtimes
+        app.state.settings = SettingsService(config, settings_store, runtimes, api_keys)
         yield
 
 
@@ -90,6 +97,7 @@ api_v1.include_router(runs_router)
 api_v1.include_router(translation_router)
 api_v1.include_router(validation_router)
 api_v1.include_router(reviews_router)
+api_v1.include_router(settings_router)
 
 app = FastAPI(title=app_config.app_title, version="0.1.0", lifespan=lifespan)
 app.add_exception_handler(psycopg.Error, database_unavailable)

@@ -5,6 +5,7 @@ import json
 import duckdb
 import pytest
 import yaml
+from conftest import interrupt_policy_write
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -183,3 +184,19 @@ def test_missing_policy_blocks_resume_and_repair(translation, tmp_path, request_
     assert not policy.exists()
     assert artifact.read_bytes() == original
     assert len(calls) == 1
+
+
+def test_translation_recovers_when_the_policy_write_stops_midway(translation, tmp_path):
+    client, _ = translation
+    run_dir = tmp_path / "runs" / "run1"
+    policy_path = run_dir / "translation-policy.json"
+
+    with interrupt_policy_write(run_dir, "translation"):
+        with pytest.raises(OSError):
+            client.post(URL, json=BATCH)
+    assert not policy_path.exists()
+
+    response = client.post(URL, json=BATCH)
+    assert response.status_code == 200, response.text
+    assert len(response.json()) == 2
+    assert json.loads(policy_path.read_text(encoding="utf-8"))["policy_version"] == "locked"

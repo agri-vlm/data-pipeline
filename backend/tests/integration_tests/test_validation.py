@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 import yaml
+from conftest import interrupt_policy_write
 from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -109,6 +110,9 @@ def validation_env(tmp_path):
             )
 
     class Translator:
+        def __init__(self, runs: RunStore) -> None:
+            self._runs = runs
+
         async def translate(self, request):
             run_id, batch_id = request.run_id, request.batch_id
             pair_id, feedback = request.pair_ids[0], request.repair_feedback
@@ -123,8 +127,8 @@ def validation_env(tmp_path):
                 answer_vi="Đốm lá đỏ đã sửa",
                 repair_feedback=feedback,
             )
-            with (runs_dir / run_id / "translations.jsonl").open("a", encoding="utf-8") as artifact:
-                artifact.write(repaired.model_dump_json(exclude_none=True) + "\n")
+            with self._runs.open_artifact(run_id, "translation") as artifact:
+                RunStore.append(artifact, repaired)
             return [repaired]
 
     def build_service(
@@ -133,12 +137,13 @@ def validation_env(tmp_path):
         custom_rules: TranslationRuleSettings | None = None,
         custom_glossary: GlossarySettings | None = None,
     ) -> ValidationService:
+        runs = RunStore(runs_dir, custom_glossary or glossary)
         return ValidationService(
             settings=custom_settings or settings,
             rule_settings=custom_rules or rule_settings,
-            runs=RunStore(runs_dir, custom_glossary or glossary),
+            runs=runs,
             judges=Judges(),
-            translator=Translator(),
+            translator=Translator(runs),
         )
 
     return runs_dir, glossary_path, settings, rule_settings, glossary, state, build_service
@@ -270,6 +275,54 @@ def test_validate_rejects_locked_run_and_corrupt_artifacts(validation_env):
     artifact.write_text(artifact.read_text(encoding="utf-8").rstrip("\n"), encoding="utf-8")
     with _client_for(build_service()) as client:
         assert client.post(URL, json={"run_id": "run1", "batch_id": "pilot"}).status_code == 409
+
+
+def test_validate_rejects_locked_translation_and_recovers_after_release(validation_env):
+    runs_dir, _, _, _, _, state, build_service = validation_env
+    run_dir = _write_translation_run(runs_dir, [_make_pair("p1")])
+
+    with (run_dir / "translations.jsonl").open("a+", encoding="utf-8") as locked:
+        fcntl.flock(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with _client_for(build_service()) as client:
+            response = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+            assert response.status_code == 409
+            assert response.json()["detail"] == "Translation is already running for this run"
+            assert state["judge_calls"] == []
+            assert not (run_dir / "validations.jsonl").exists()
+            assert not (run_dir / "validation-policy.json").exists()
+
+    with _client_for(build_service()) as client:
+        response = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+        assert response.status_code == 200, response.text
+
+
+def test_validate_rejects_locked_translation_before_the_policy_exists(validation_env):
+    runs_dir, _, _, _, _, _, build_service = validation_env
+    run_dir = runs_dir / "run1"
+    run_dir.mkdir(parents=True)
+
+    with (run_dir / "translations.jsonl").open("a+", encoding="utf-8") as locked:
+        fcntl.flock(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with _client_for(build_service()) as client:
+            response = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+            assert response.status_code == 409
+            assert response.json()["detail"] == "Translation is already running for this run"
+
+
+def test_validate_recovers_when_the_policy_write_stops_midway(validation_env):
+    runs_dir, _, _, _, _, _, build_service = validation_env
+    run_dir = _write_translation_run(runs_dir, [_make_pair("p1")])
+    policy_path = run_dir / "validation-policy.json"
+
+    with _client_for(build_service()) as client:
+        with interrupt_policy_write(run_dir, "validation"):
+            with pytest.raises(OSError):
+                client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+        assert not policy_path.exists()
+
+        response = client.post(URL, json={"run_id": "run1", "batch_id": "pilot"})
+        assert response.status_code == 200, response.text
+        assert json.loads(policy_path.read_text(encoding="utf-8"))["policy_version"] == "val-v1"
 
 
 def test_validate_rejects_changed_translation_against_saved_verdict(validation_env):

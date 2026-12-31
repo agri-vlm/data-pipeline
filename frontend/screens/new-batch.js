@@ -31,7 +31,7 @@ function renderLaunch(mode) {
 
 ACTIONS.pipeline_start = form => {
   const request = {
-    run_id: form.elements.run_id.value || 'run_' + crypto.randomUUID(),
+    run_id: form.elements.run_id.value.trim() || undefined,
     selection_id: pipeline.selection.selection_id,
     mode: form.dataset.mode,
     processing_size: Number(form.elements.processing_size.value),

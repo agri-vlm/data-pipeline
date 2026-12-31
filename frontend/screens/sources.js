@@ -280,7 +280,7 @@ class SourceViewer {
     this.dataset = dataset;
     this.pages = Math.ceil(dataset.total_pairs / this.size);
     this.dialog.innerHTML = `<div class="viewer-w">
-      <header><h2 id="viewer-title">${esc(sourceName(dataset.dataset_id))}</h2><button class="ib" data-act="viewer_close" aria-label="Close"><i class="ph ph-x"></i></button></header>
+      <header><h2 id="viewer-title">${esc(sourceName(dataset.dataset_id))}</h2>${idText(dataset.dataset_id, 'dataset ID')}<button class="ib" data-act="viewer_close" aria-label="Close"><i class="ph ph-x"></i></button></header>
       <div class="viewer-b" tabindex="0"></div>
       <footer><span>${fmt(dataset.total_pairs)} samples</span><button class="ib" data-act="viewer_turn" data-step="-1" aria-label="Previous page"><i class="ph ph-caret-left"></i></button>
         <span role="status"></span><button class="ib" data-act="viewer_turn" data-step="1" aria-label="Next page"><i class="ph ph-caret-right"></i></button></footer></div>`;

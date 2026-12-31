@@ -67,6 +67,8 @@ i.ph, i.ph-fill, i.ph-bold { font-size: 16px; line-height: 1; flex: none; }
 .ib { width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none; cursor: pointer; }
 .ib:hover { background: var(--hover); }
 .ib i.ph { font-size: 18px; }
+.ib.copy { display: inline-grid; width: 22px; height: 22px; vertical-align: middle; margin-left: 4px; color: var(--muted); }
+.ib.copy i.ph { font-size: 13px; }
 .side { grid-column: 1; overflow-y: auto; background: var(--surface-2); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px 8px; gap: 14px; }
 .nav-group { display: flex; flex-direction: column; }
 .nav-title { padding: 0 8px 4px; color: var(--muted); font-size: 13px; }

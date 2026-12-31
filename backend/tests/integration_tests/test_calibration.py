@@ -249,6 +249,8 @@ def test_full_path_locks_the_cheapest_candidate(workspace):
 
     assert "locked.yaml" in message
     locked = load_pipeline_config(workspace.run_directory / "locked.yaml")
+    # The final test does not test the saved prices, so the locked file must not carry them.
+    assert "prices" not in yaml.safe_load((workspace.run_directory / "locked.yaml").read_text(encoding="utf-8"))
     assert "app" not in locked.model_fields_set
     assert locked.translation.policy_version == locked.validation.policy_version
     assert locked.translation.prompt == "Translate."

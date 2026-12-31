@@ -82,6 +82,20 @@ SORTED_MODEL_IDS = ["gpt-5.5", "gpt-6-luna", "gpt-6-sol"]
 CHECK_DEFAULT_BODY = {"provider": "openai", "base_url": None}
 CHECK_NEW_BASE_URL_BODY = {"provider": "openai", "base_url": NEW_BASE_URL}
 CHECK_NEW_BASE_URL_WITH_KEY_BODY = CHECK_NEW_BASE_URL_BODY | {"api_key": ENTERED_KEY}
+PRICED_CANDIDATES = {
+    "alpha": (YAML_MODEL, 5.0, 10.0),
+    "beta": (JUDGE_MODEL, 2.0, 4.0),
+    "gamma": ("openai:gamma", 6.0, 12.0),
+    "delta": ("openai:delta", 8.0, 16.0),
+    "luna": ("openai:luna", 9.0, 18.0),
+}
+CANDIDATE_PRICES = {
+    model: {"input_price": input_price, "output_price": output_price}
+    for model, input_price, output_price in PRICED_CANDIDATES.values()
+}
+SAVED_TRANSLATION_PRICE = {YAML_MODEL: {"input_price": 3.0, "output_price": 7.0}}
+SAVE_TRANSLATION_PRICE_BODY = KEEP_POLICY_BODY | {"prices": SAVED_TRANSLATION_PRICE}
+CALIBRATION_URL = "/api/v1/calibration/run1"
 
 
 def write_pipeline(tmp_path, monkeypatch, config, config_path=None):
@@ -171,12 +185,9 @@ CALIBRATION = {
 }
 
 
-@pytest.fixture
-def policy_pipeline(tmp_path, monkeypatch):
-    """A locked.yaml with a completed final test, so the policy is active."""
-    run_directory = tmp_path / "calibration" / PILOT_RUN_ID
-    config_path = run_directory / "locked.yaml"
-    config = {
+def full_config(tmp_path, calibration: dict) -> dict:
+    """Every section that a run and a calibration need."""
+    return {
         "app": {"data_dir": str(tmp_path)},
         "providers": {"openai": {"base_url": None, "settings": {"openai_store": False}}},
         "models": {
@@ -191,9 +202,16 @@ def policy_pipeline(tmp_path, monkeypatch):
         },
         "translation_rules": {"english_words": ["leaf"]},
         "validation": {"judge_roles": ["judge_a"], "policy_version": POLICY_VERSION, "judge_prompt": "Judge."},
-        "calibration": CALIBRATION,
+        "calibration": calibration,
     }
-    write_pipeline(tmp_path, monkeypatch, config, config_path=config_path)
+
+
+@pytest.fixture
+def policy_pipeline(tmp_path, monkeypatch):
+    """A locked.yaml with a completed final test, so the policy is active."""
+    run_directory = tmp_path / "calibration" / PILOT_RUN_ID
+    config_path = run_directory / "locked.yaml"
+    write_pipeline(tmp_path, monkeypatch, full_config(tmp_path, CALIBRATION), config_path=config_path)
     state = {
         "pins": {"glossary": hash_json(["v1", [("tea", "chè")]])},
         "final": {"failures": [], "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest()},
@@ -202,10 +220,47 @@ def policy_pipeline(tmp_path, monkeypatch):
     return config_path
 
 
+def priced_candidate(name: str) -> dict:
+    model, input_price, output_price = PRICED_CANDIDATES[name]
+    return {"name": name, "model": model, "input_price": input_price, "output_price": output_price}
+
+
+def priced_calibration() -> dict:
+    """The calibration section with candidate models that match the pipeline models, and distinct prices."""
+    return CALIBRATION | {
+        "translators": [priced_candidate("alpha")],
+        "judges": [priced_candidate(name) for name in ("beta", "gamma", "delta")],
+        "baseline": {"translator": priced_candidate("luna"), "judges": [priced_candidate("luna")] * 3},
+        "refinement_models": {
+            "translator": priced_candidate("alpha"),
+            "judges": [priced_candidate(name) for name in ("beta", "gamma", "delta")],
+        },
+    }
+
+
+@pytest.fixture
+def calibration_pipeline(tmp_path, monkeypatch):
+    """A YAML file with calibration candidates that share the pipeline models, and 12 grouped pairs."""
+    config_path = write_pipeline(tmp_path, monkeypatch, full_config(tmp_path, priced_calibration()))
+    with duckdb.connect() as connection:
+        connection.sql("""
+            SELECT 'p' || id AS qa_id, 'img' || id AS image_id, 'leaf' || id AS split_group_id, 'val' AS split,
+                   'diagnosis' AS question_category, 'What ' || id AS question, 'Red leaf spot' AS answer,
+                   'tea' AS crop, 'red leaf spot' AS disease, 'disease' AS category, 'UNKNOWN' AS severity
+            FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) pairs(id)
+        """).write_parquet(str(tmp_path / "pairs.parquet"))
+    return config_path
+
+
 @pytest.fixture
 def provider_gate():
-    """Pause a provider answer until the test releases it."""
-    gate = SimpleNamespace(pause=False, entered=threading.Event(), release=threading.Event())
+    """Pause a provider answer until the test releases it, and set the token counts it reports."""
+    gate = SimpleNamespace(
+        pause=False,
+        entered=threading.Event(),
+        release=threading.Event(),
+        usage={"input_tokens": 1, "output_tokens": 1},
+    )
     yield gate
     gate.release.set()
 
@@ -264,9 +319,9 @@ def provider(monkeypatch, provider_gate):
                 "status": "completed",
                 "output": [call],
                 "usage": {
-                    "input_tokens": 1,
-                    "output_tokens": 1,
-                    "total_tokens": 2,
+                    "input_tokens": provider_gate.usage["input_tokens"],
+                    "output_tokens": provider_gate.usage["output_tokens"],
+                    "total_tokens": provider_gate.usage["input_tokens"] + provider_gate.usage["output_tokens"],
                     "input_tokens_details": {"cached_tokens": 0},
                     "output_tokens_details": {"reasoning_tokens": 0},
                 },
@@ -953,3 +1008,160 @@ def test_check_refuses_a_non_json_content_type(pipeline, provider):
 
     assert response.status_code == 415, response.text
     assert provider == []
+
+
+def start_dry_run(client, tmp_path, run_id):
+    """Import the pair file, select both pairs and run a dry run to completion."""
+    imported = client.post(
+        "/api/v1/datasets/import",
+        content=(tmp_path / "pairs.parquet").read_bytes(),
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert imported.status_code == 200, imported.text
+    selection = client.post(
+        "/api/v1/selections",
+        json={"dataset_id": imported.json()["dataset_id"], "sample_size": 2, "seed": 1, "method": "random"},
+    )
+    assert selection.status_code == 200, selection.text
+    started = client.post(
+        RUNS_URL,
+        json={
+            "run_id": run_id,
+            "selection_id": selection.json()["selection_id"],
+            "mode": "dry_run",
+            "processing_size": 1,
+            "auto_repair": False,
+        },
+    )
+    assert started.status_code == 200, started.text
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        summary = client.get(f"{RUNS_URL}/{run_id}").json()
+        if summary["status"] != "running":
+            return summary
+        time.sleep(0.01)
+    pytest.fail(f"Run {run_id} did not finish")
+
+
+def usage_by_model(summary):
+    return {total["model"]: total for total in summary["usage"]}
+
+
+def test_a_saved_price_sets_the_cost_of_a_run(validation_pipeline, provider, provider_gate, tmp_path):
+    provider_gate.usage = {"input_tokens": 1000, "output_tokens": 100}
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_TRANSLATION_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+        summary = start_dry_run(client, tmp_path, "saved-price-run")
+
+    usage = usage_by_model(summary)
+    # The fake provider reports 1000 input and 100 output tokens per call.
+    # The dry run translates 2 pairs: 2000 input and 200 output tokens.
+    # cost_usd = (2000 * 3.0 + 200 * 7.0) / 1_000_000 = 0.0074 USD.
+    # A swapped price would give (2000 * 7.0 + 200 * 3.0) / 1_000_000 = 0.0146 USD.
+    assert usage["gpt-6-luna"]["input_tokens"] == 2000
+    assert usage["gpt-6-luna"]["output_tokens"] == 200
+    assert usage["gpt-6-luna"]["cost_usd"] == pytest.approx(0.0074)
+
+
+def test_a_model_without_a_price_has_no_cost(validation_pipeline, provider, provider_gate, tmp_path):
+    provider_gate.usage = {"input_tokens": 1000, "output_tokens": 100}
+    with TestClient(app) as client:
+        summary = start_dry_run(client, tmp_path, "unpriced-run")
+
+    assert summary["status"] == "completed"
+    assert len(summary["usage"]) == 2
+    assert all(total["cost_usd"] is None for total in summary["usage"])
+
+
+def test_a_candidate_price_applies_without_a_saved_price(calibration_pipeline, provider, provider_gate, tmp_path):
+    provider_gate.usage = {"input_tokens": 1000, "output_tokens": 100}
+    with TestClient(app) as client:
+        summary = start_dry_run(client, tmp_path, "candidate-price-run")
+
+    usage = usage_by_model(summary)
+    # The candidate price of gpt-6-luna is 5.0 input and 10.0 output USD per million tokens.
+    # The dry run translates 2 pairs: cost_usd = (2000 * 5.0 + 200 * 10.0) / 1_000_000 = 0.012 USD.
+    assert usage["gpt-6-luna"]["cost_usd"] == pytest.approx(0.012)
+
+
+def test_a_saved_price_overrides_a_candidate_price(calibration_pipeline, provider, provider_gate, tmp_path):
+    provider_gate.usage = {"input_tokens": 1000, "output_tokens": 100}
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_TRANSLATION_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+        summary = start_dry_run(client, tmp_path, "override-price-run")
+
+    usage = usage_by_model(summary)
+    # The saved price 3.0 / 7.0 wins over the candidate price 5.0 / 10.0:
+    # cost_usd = (2000 * 3.0 + 200 * 7.0) / 1_000_000 = 0.0074 USD, not 0.012 USD.
+    assert usage["gpt-6-luna"]["cost_usd"] == pytest.approx(0.0074)
+
+
+def test_get_prices_shows_candidate_prices_and_saved_prices(calibration_pipeline, provider):
+    with TestClient(app) as client:
+        before = client.get(SETTINGS_URL)
+        assert before.status_code == 200, before.text
+        assert before.json()["prices"] == CANDIDATE_PRICES
+
+        saved = client.put(SETTINGS_URL, json=SAVE_TRANSLATION_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+        expected = CANDIDATE_PRICES | SAVED_TRANSLATION_PRICE
+        assert saved.json()["prices"] == expected
+        after = client.get(SETTINGS_URL)
+        assert after.status_code == 200, after.text
+        assert after.json()["prices"] == expected
+
+
+def test_saved_prices_survive_a_restart(calibration_pipeline, provider):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_TRANSLATION_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+
+    with TestClient(app) as client:
+        response = client.get(SETTINGS_URL)
+        assert response.status_code == 200, response.text
+        assert response.json()["prices"] == CANDIDATE_PRICES | SAVED_TRANSLATION_PRICE
+
+
+def test_a_candidate_price_sent_back_unchanged_follows_a_later_yaml_edit(calibration_pipeline, provider):
+    """The console sends every price of GET back. Only an edited price is an override."""
+    with TestClient(app) as client:
+        shown = client.get(SETTINGS_URL).json()["prices"]
+        saved = client.put(SETTINGS_URL, json=KEEP_POLICY_BODY | {"prices": shown | SAVED_TRANSLATION_PRICE})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["prices"] == CANDIDATE_PRICES | SAVED_TRANSLATION_PRICE
+    new_price = {"input_price": 2.5, "output_price": 4.5}
+    edit_yaml(
+        calibration_pipeline,
+        lambda config: [
+            candidate.update(new_price)
+            for candidate in config["calibration"]["judges"] + config["calibration"]["refinement_models"]["judges"]
+            if candidate["model"] == JUDGE_MODEL
+        ],
+    )
+
+    with TestClient(app) as client:
+        prices = client.get(SETTINGS_URL).json()["prices"]
+
+    assert prices == CANDIDATE_PRICES | SAVED_TRANSLATION_PRICE | {JUDGE_MODEL: new_price}
+
+
+def test_an_open_calibration_run_resumes_after_a_price_save(calibration_pipeline, provider):
+    with TestClient(app) as client:
+        started = client.post(f"{CALIBRATION_URL}/refine", json={})
+        assert started.status_code == 200, started.text
+        sheet = started.json()["sheet"]
+        assert started.json()["status"] == "waiting_for_grades"
+        assert sheet is not None
+
+        # The saved price is for the model of the candidate alpha.
+        saved = client.put(SETTINGS_URL, json=SAVE_TRANSLATION_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+
+        grades = [{"item_id": item["item_id"], "has_error": False, "note": ""} for item in sheet["items"]]
+        graded = client.put(f"{CALIBRATION_URL}/grades", json={"revision": sheet["revision"], "grades": grades})
+        assert graded.status_code == 200, graded.text
+        resumed = client.post(f"{CALIBRATION_URL}/refine", json={})
+
+        assert resumed.status_code == 200, resumed.text

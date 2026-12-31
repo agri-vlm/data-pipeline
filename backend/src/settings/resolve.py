@@ -23,7 +23,7 @@ def is_save_stale(yaml_config: PipelineConfig, saved: SavedModels | None) -> boo
 
 
 def resolve_effective_config(yaml_config: PipelineConfig, saved: SavedModels | None) -> PipelineConfig:
-    """Apply the saved providers and roles over the YAML config. A stale save changes nothing."""
+    """Apply the saved providers, roles and prices over the YAML config. A stale save changes nothing."""
     if saved is None or is_save_stale(yaml_config, saved):
         return yaml_config
     providers = dict(yaml_config.providers)
@@ -43,7 +43,9 @@ def resolve_effective_config(yaml_config: PipelineConfig, saved: SavedModels | N
         else:
             settings["thinking"] = saved_role.thinking
         models[name] = RoleModelConfig(model=saved_role.model, settings=settings)
-    return yaml_config.model_copy(update={"providers": providers, "models": models})
+    return yaml_config.model_copy(
+        update={"providers": providers, "models": models, "prices": yaml_config.prices | saved.prices}
+    )
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ from pydantic_ai.models import Model
 from src.app_config import PipelineConfig
 from src.datasets.service import DatasetService
 from src.datasets.store import DatasetConflict
-from src.inference.metered_model import MeteredModel, ModelPrice
+from src.inference.metered_model import MeteredModel
 from src.reviews.service import ReviewService
 from src.runs.checkpoints import Checkpoints
 from src.runs.policy import ActivePolicy
@@ -196,9 +196,7 @@ class RunService:
         if summary.usage is None:
             # The first part of this run has no token counts, so a total would be wrong.
             return self._models
-        # Calibration already needs a price for each candidate model.
-        candidates = self._config.calibration.list_candidates() if self._config.calibration else []
-        prices = {item.model: ModelPrice(item.input_price, item.output_price) for item in candidates}
+        prices = self._config.effective_prices
         names = {role: config.model for role, config in self._config.models.items()}
         return {
             role: MeteredModel(model, summary.usage, prices.get(names.get(role)))

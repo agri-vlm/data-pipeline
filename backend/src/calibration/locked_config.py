@@ -51,7 +51,8 @@ def update_locked_config(
             ),
         }
     )
-    content = locked.model_dump(mode="json", exclude_none=True, exclude={"app"})
+    # The final test does not test the prices, so the locked file does not carry them.
+    content = locked.model_dump(mode="json", exclude_none=True, exclude={"app", "prices"})
     # Only carry settings from the source YAML. Local environment values stay on this machine.
     app = config.app.model_dump(mode="json", exclude_unset=True)
     if "data_dir" in app:

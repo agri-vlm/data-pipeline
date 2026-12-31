@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.calibration.schema import CalibrationSettings
+from src.inference.metered_model import ModelPrice
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
 from src.reviews.schema import ReviewPriorities
 from src.translation.glossary import GlossarySettings
@@ -70,6 +71,7 @@ class PipelineConfig(BaseModel):
     app: AppSettings = Field(default_factory=AppSettings)
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     models: dict[str, RoleModelConfig] = Field(default_factory=dict)
+    prices: dict[str, ModelPrice] = Field(default_factory=dict)
     glossary: GlossarySettings | None = None
     question_table: QuestionTableSettings | None = None
     translation: TranslationSettings | None = None
@@ -85,8 +87,17 @@ class PipelineConfig(BaseModel):
         return {} if value is None else value
 
     def has_same_models(self, other: "PipelineConfig") -> bool:
-        """Compare the providers and models sections, the only parts a save overrides."""
+        """Compare the providers and models sections. Prices do not change what runs, so they do not count."""
         return self.providers == other.providers and self.models == other.models
+
+    @property
+    def effective_prices(self) -> dict[str, ModelPrice]:
+        """The candidate prices with `prices` on top. A model outside the candidates can get a price this way."""
+        candidates = self.calibration.list_candidates() if self.calibration else []
+        prices = {
+            candidate.model: ModelPrice(candidate.input_price, candidate.output_price) for candidate in candidates
+        }
+        return prices | self.prices
 
 
 def load_pipeline_config(config_path: Path | None = None) -> PipelineConfig:

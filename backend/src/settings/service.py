@@ -97,7 +97,7 @@ class SettingsService:
                 for name in PROVIDER_CLASSES
             ],
             roles=roles,
-            prices=dict(saved.prices) if saved is not None and not stale else {},
+            prices=config.effective_prices,
             override=override,
             active_policy_version=runtime.active_policy_version,
         )
@@ -109,10 +109,12 @@ class SettingsService:
 
     async def save_models(self, body: ModelsSettingsInput) -> ModelsSettings:
         """Build the new runtime, ask the provider, then write both files and swap with no await between."""
+        yaml_prices = self._yaml_config.effective_prices
         saved = SavedModels(
             providers={provider.name: SavedProvider(base_url=provider.base_url) for provider in body.providers},
             roles={role.role: SavedRole(model=role.model, thinking=role.thinking) for role in body.roles},
-            prices=body.prices,
+            # Store only an edited price, so an unedited candidate price follows a later YAML edit.
+            prices={model: price for model, price in body.prices.items() if price != yaml_prices.get(model)},
             yaml_sha256=hash_model_sections(self._yaml_config),
         )
         async with self._lock:

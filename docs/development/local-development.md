@@ -232,6 +232,8 @@ New runs use the new models without a restart, and the choices stay after a rest
 A save does not ask the provider for the model. Look at the top of the **Dashboard** to see if your key can use it.
 A run that you resume must have the same models as at its start.
 
+To return to the models of the YAML file while the API is stopped, delete `<app.data_dir>/settings/model-choices.json`. Do this if a change of the YAML file makes a saved choice invalid, because the API then does not start.
+
 If a policy is active, a choice that differs from the locked file turns production off. Production returns when you choose the locked models again.
 
 An earlier version saved keys, models and prices on this screen. The API no longer reads those files. If `<app.data_dir>/settings/` contains `api-keys.json`, move the key to `.env`. Then delete `api-keys.json` and `models.json`.
@@ -286,7 +288,7 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 | `POST /runs/{run_id}/gate` | Send `{}` as JSON to run the deterministic [batch gate](../architecture/batch-gate.md) and save its report. Returns the report; `404` for an unknown run, `409` while the run is active, `503` when the review database fails. |
 | `GET /runs/{run_id}/gates` | List the saved gate reports of a run, newest first. |
 
-A run, gate or settings check POST from a browser origin without `application/json` returns 415.
+A run or gate POST from a browser origin without `application/json` returns 415.
 
 [Calibration](../architecture/calibration.md#commands) lists the calibration routes.
 

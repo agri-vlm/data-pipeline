@@ -1,5 +1,15 @@
 # Progress
 
+### 2026-12-31 23:10 UTC+07:00 — Pick the model of each role from the YAML list (#62)
+
+| Commit | Change |
+|---|---|
+| `04ef9b2` refactor(settings): pick the model of each role from the YAML list | The Settings screen only picks an entry of `model_options` for each role. Removed the console fields for keys, base URLs, prices and thinking levels, `POST /settings/models/check` and the policy confirmation. |
+| `1c553d8` docs: describe the model choices on the console | Rewrote the guide and the architecture pages, with the steps to move a saved key to `.env`. |
+| `e9ff831` test(settings): cover prices that are not finite and an empty list | Added the cases that the review asked for. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, and 650/650 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. A probe of the running API with a local fake provider found no wrong model after 20 saves that raced with a run start. No call reached the real OpenAI API.
+
 ### 2026-12-31 17:46 UTC+07:00 — Model settings on the console (#44)
 
 | Commit | Change |
@@ -94,15 +104,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, 509 backend tests an
 | `7cb0e4c` fix(console): keep vietnamese input composition during redraws | A redraw waits until the person finishes a composed character. A click during composition reaches its target. |
 
 Check: the unit, integration, PostgreSQL and Chromium tests passed.
-
-### 2026-12-29 09:59 UTC+07:00 — Raw source ingestion and versioned label joins (#48)
-
-| Commit | Change |
-|---|---|
-| `7fb64a9` feat(pipeline): preserve raw files in bronze | Bronze keeps the exact bytes of mixed files. Sources need no licence or mapping before ingestion. |
-| `452e727` feat(pipeline): transform silver rows and publish curated datasets | Mapping runs after ingestion. Invalid rows go to quarantine with a reason, and only rows with confirmed rights are published. |
-| `d1669c1` feat(pipeline): join independent source revisions in silver | New labels need no second upload of the questions. Each result records both revisions and both keys. |
-| `24b72c7` feat(console): add raw source ingestion and bronze explorer | People ingest, explore, map and publish from the console. A redraw no longer loses the files that a person selects. |
-| `227ea5c` fix(console): recover raw source navigation from stale scripts | A browser with an old cached script reloads the correct screen. |
-
-Check: `uv run pytest` passed with Chromium and PostgreSQL.

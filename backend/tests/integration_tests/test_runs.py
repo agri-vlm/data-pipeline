@@ -5,6 +5,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from threading import Event, Timer
+from uuid import UUID
 
 import duckdb
 import pytest
@@ -155,6 +156,25 @@ def test_policy_and_ids(pipeline):
     with TestClient(app) as client:
         assert client.post(URL, json=body).json()["policy_version"] == "v1"
         assert wait_for_run(client)["status"] == "completed"
+
+
+def test_omitted_run_id_gets_a_uuid7_default(pipeline):
+    app, body, _, _, _ = pipeline
+    request = {key: value for key, value in body.items() if key != "run_id"}
+    with TestClient(app) as client:
+        response = client.post(URL, json=request)
+        assert response.status_code == 200, response.text
+        run_id = response.json()["run_id"]
+        assert run_id.startswith("run_")
+        generated = UUID(run_id.removeprefix("run_"))
+        assert generated.version == 7
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            summary = client.get(f"{URL}/{run_id}").json()
+            if summary["status"] != "running":
+                break
+            time.sleep(0.01)
+        assert summary["status"] == "completed"
 
 
 def test_cancel_at_chunk_boundary(pipeline, tmp_path):

@@ -7,11 +7,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
+from uuid import UUID
 
 import duckdb
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg_pool import ConnectionPool
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from starlette.staticfiles import StaticFiles
@@ -19,6 +21,7 @@ from test_console_e2e import serve
 
 import src.main as main_module
 from src.app_config import PipelineConfig
+from src.reviews.store import ReviewRepository
 
 RUNS_URL = "/api/v1/runs"
 REVIEWS_URL = "/api/v1/validation/reviews"
@@ -456,7 +459,8 @@ def test_review_console(review_env):
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     with playwright.sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
-        page = browser.new_page()
+        context = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+        page = context.new_page()
         page.set_default_timeout(5000)
         page.route("https://**/*", lambda route: route.abort())
         errors = []
@@ -486,6 +490,8 @@ def test_review_console(review_env):
                 cards = page.locator('[data-act="q_open_review"]')
                 cards.nth(2).wait_for()
                 assert page.get_by_label("Filter by run").input_value() == "console"
+                # Queue cards show the short display ID (REV-000N) as their heading.
+                assert "REV-" in cards.first.locator(".sq-t").inner_text()
                 page.get_by_label("Filter by priority").select_option("P1")
                 cards.nth(1).wait_for(state="detached")
                 assert "pair_p1" in cards.first.inner_text()
@@ -495,8 +501,16 @@ def test_review_console(review_env):
                 assert page.get_by_label("Filter by priority").input_value() == ""
                 cards.first.click()
                 page.get_by_role("heading", name="pair_p0", exact=True).wait_for()
+                # The review subtitle shows the short display ID next to kind and priority.
+                page.locator(".sub").get_by_text("REV-", exact=False).first.wait_for()
                 page.locator(".p-side").get_by_text("Evidence image", exact=True).wait_for()
                 page.wait_for_function("document.querySelector('.p-side .review-img')?.naturalWidth > 0")
+                # The IDs & metadata section has a copy button that shows a toast.
+                page.locator("details summary", has_text="IDs & metadata").click()
+                copy_button = page.locator('[data-act="copy_id"]').first
+                copy_button.wait_for()
+                copy_button.click()
+                page.get_by_text("Copied", exact=True).wait_for()
                 assert page.locator('[data-act="qa_prev"]').is_disabled()
                 assert page.locator('[data-act="qa_next"]').is_enabled()
                 page.locator('[data-act="qa_next"]').click()
@@ -547,6 +561,7 @@ def test_review_console(review_env):
             print(errors, page.locator("body").inner_text()[:1300])
             raise
         finally:
+            context.close()
             browser.close()
     with TestClient(application) as client:
         counts = client.get(f"{RUNS_URL}/console").json()["counts_by_status"]
@@ -565,6 +580,53 @@ def test_disabled_queue_and_console_preflight():
             },
         )
         assert response.status_code == 200
+
+
+def test_initialize_adds_seq_idempotently_to_a_preexisting_table(review_database):
+    """A table created before the seq column existed gains stable, unique display IDs."""
+    with psycopg.connect(review_database, autocommit=True) as connection:
+        connection.execute(
+            """
+            CREATE TABLE review_queue (
+                review_id UUID PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                attempt INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                target_ids TEXT[] NOT NULL,
+                priority TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL,
+                label TEXT CHECK (label IN ('accepted', 'rejected')),
+                reviewer TEXT,
+                note TEXT,
+                labeled_at TIMESTAMPTZ,
+                evidence JSONB NOT NULL,
+                UNIQUE (run_id, kind, target_ids, attempt)
+            )
+            """
+        )
+        for index in range(3):
+            connection.execute(
+                """
+                INSERT INTO review_queue (review_id, run_id, attempt, kind, target_ids, priority, created_at, evidence)
+                VALUES (%s, 'run1', 1, 'qa_validation', %s, 'P2', now(), '{}')
+                """,
+                (UUID(int=index + 1), [f"pair_{index}"]),
+            )
+
+    with ConnectionPool(review_database) as pool:
+        repository = ReviewRepository(pool)
+        repository.initialize()
+        with pool.connection() as connection:
+            first = connection.execute("SELECT review_id, seq FROM review_queue ORDER BY seq").fetchall()
+        assert len(first) == 3
+        seqs = [row[1] for row in first]
+        assert all(seq is not None for seq in seqs)
+        assert len(set(seqs)) == 3
+
+        repository.initialize()
+        with pool.connection() as connection:
+            second = connection.execute("SELECT review_id, seq FROM review_queue ORDER BY seq").fetchall()
+        assert second == first
 
 
 def test_revision_failure_rolls_back_decision(review_env, review_database):

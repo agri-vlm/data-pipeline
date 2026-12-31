@@ -68,6 +68,8 @@ class RunStore:
         directory = self._root / run_id
         if stage == "translation":
             directory.mkdir(parents=True, exist_ok=True)
+        elif not directory.is_dir():
+            raise RunConflict("Missing translation artifact or policy for this run")
         with (directory / f"{stage}s.jsonl").open("a+", encoding="utf-8") as artifact:
             try:
                 fcntl.flock(artifact, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -94,7 +96,9 @@ class RunStore:
             if has_rows:
                 rows = "translations" if stage == "translation" else "verdicts"
                 raise RunConflict(f"Missing policy for existing {rows}. Start a new run.")
-            path.write_text(json.dumps(policy, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(policy, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(path)
             return
         try:
             existing = json.loads(path.read_text(encoding="utf-8"))
@@ -123,7 +127,19 @@ class RunStore:
         return saved
 
     def load_translations(self, run_id: str) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
-        return load_translations_from_directory(self._root / run_id, run_id)
+        """Read the translations under a shared lock that refuses a running translation."""
+        directory = self._root / run_id
+        try:
+            artifact = (directory / "translations.jsonl").open(encoding="utf-8")
+        except FileNotFoundError as error:
+            raise RunConflict("Missing translation artifact or policy for this run") from error
+        with artifact:
+            # Translation takes this lock before it writes the policy, so a held lock means a running translation.
+            try:
+                fcntl.flock(artifact, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RunConflict("Translation is already running for this run") from error
+            return load_translations_from_directory(directory, run_id)
 
     @staticmethod
     def read_verdicts(

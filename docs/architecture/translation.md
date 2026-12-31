@@ -110,7 +110,7 @@ An [API run](pipeline-overview.md#api-runs) translates a confirmed selection fro
 
 The response follows request order. The service maps `val` to `validation`, preserves category and severity strings, and translates from English even if a draft Vietnamese column exists. It pins the model, settings digest, prompt, source path, policy version and glossary digest in `translation-policy.json` in the [run folder](pipeline-overview.md#run-folders). Keep the source file immutable during the run. If saved translations exist and the policy file is missing, resume and repair return HTTP 409 without calling the model or changing the saved rows. Start a new run with a new ID.
 
-Each completed call appends a row to `translations.jsonl` in that folder. Retry the same selection after a model failure. The service skips saved attempts. A group must stay in one split and batch across requests. Only one writer can use a run at a time.
+Each completed call appends a row to `translations.jsonl` in that folder. Retry the same selection after a model failure. The service skips saved attempts. A group must stay in one split and batch across requests. Only one writer can use a run at a time. `POST /api/v1/validation` returns HTTP 409 while translation writes the same run.
 
 For a repair, submit one previously translated ID in its original batch with feedback from validation.
 

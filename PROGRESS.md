@@ -1,5 +1,14 @@
 # Progress
 
+### 2027-01-01 01:12 UTC+07:00 — Report a translation that writes the same run (#33)
+
+| Commit | Change |
+|---|---|
+| `1f857e2` fix(runs): report a translation that writes the same run | Validation takes a shared lock before it reads the translations, and returns 409 while translation writes the same run. A policy file is written to a temporary file and then replaced. |
+| `4c8d076` fix(validation): take the validation lock before the translations | A second validation of the same run is refused before it reads the translations, so it cannot stop a repair of the first one. |
+
+Check: `uv run pre-commit run --all-files` and 656/656 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. The process was stopped 60 times during the policy write: no policy file was damaged and each retry passed. The same probe damaged the file 60 times before the fix. Repeated duplicate requests did not stop a validation that repairs pairs in 8 trials.
+
 ### 2026-12-31 23:10 UTC+07:00 — Pick the model of each role from the YAML list (#62)
 
 | Commit | Change |
@@ -95,13 +104,3 @@ Check: `uv run pre-commit run --all-files` passed. 555 backend tests passed with
 | `ff0391c` docs(validation): document deterministic batch gate and routes | Architecture and local guides record the deterministic rules, report schema and run gate endpoints. |
 
 Check: `uv run pre-commit run --all-files`, `node --check`, 509 backend tests and 11 Chromium E2E tests passed; live console UI verified.
-
-### 2026-12-30 12:05 UTC+07:00 — Review fixes for raw source ingestion (#48)
-
-| Commit | Change |
-|---|---|
-| `3da230d` fix(pipeline): quarantine unsupported answer types in silver | One row with an answer type such as `free_form` no longer blocks the publication of the other rows. |
-| `e7a03ef` fix(console): clear the raw source draft after ingestion | The form is empty after a successful ingestion. A failed ingestion keeps the name and files. |
-| `7cb0e4c` fix(console): keep vietnamese input composition during redraws | A redraw waits until the person finishes a composed character. A click during composition reaches its target. |
-
-Check: the unit, integration, PostgreSQL and Chromium tests passed.

@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping
+from typing import Literal
 
 from pydantic import SecretStr
 
@@ -9,8 +10,13 @@ from src.app_config import PipelineConfig
 from src.inference.model_catalog import ModelCatalog
 from src.inference.model_factory import PROVIDER_CLASSES
 from src.pipeline.runtime import PipelineRuntime, PipelineRuntimes
-from src.runs.policy import hash_json
-from src.settings.resolve import ResolvedKey, resolve_api_keys, resolve_effective_config
+from src.settings.resolve import (
+    ResolvedKey,
+    hash_model_sections,
+    is_save_stale,
+    resolve_api_keys,
+    resolve_effective_config,
+)
 from src.settings.schema import ModelsSettings, ModelsSettingsInput, ProviderSettings, RoleSettings
 from src.settings.store import SavedApiKey, SavedApiKeys, SavedModels, SavedProvider, SavedRole, SettingsStore
 
@@ -28,6 +34,10 @@ class ActiveRuns(Exception):
 
     def __init__(self, run_ids: list[str]) -> None:
         super().__init__(", ".join(run_ids))
+
+
+class PolicyLoss(Exception):
+    """A save the API refuses with 409 because it would turn production off."""
 
 
 class SettingsService:
@@ -51,10 +61,10 @@ class SettingsService:
         runtime = self._runtimes.current
         config = runtime.config
         saved = self._store.load_models()
+        stale = is_save_stale(self._yaml_config, saved)
         keys = resolve_api_keys(self._yaml_config, config, self._store.load_api_keys(), self._env_keys)
-        role_names = ["translation"] + list(config.validation.judge_roles if config.validation else [])
         roles = []
-        for name in role_names:
+        for name in self._role_names(config):
             role = config.models.get(name)
             roles.append(
                 RoleSettings(
@@ -63,7 +73,12 @@ class SettingsService:
                     thinking=role.settings.get("thinking") if role else None,
                 )
             )
-        changed = config.providers != self._yaml_config.providers or config.models != self._yaml_config.models
+        # A stale save is ignored. The report says so until the next save replaces the file.
+        override: Literal["none", "active", "stale"] = "none"
+        if stale:
+            override = "stale"
+        elif not config.has_same_models(self._yaml_config):
+            override = "active"
         return ModelsSettings(
             providers=[
                 ProviderSettings(
@@ -74,10 +89,15 @@ class SettingsService:
                 for name in PROVIDER_CLASSES
             ],
             roles=roles,
-            prices=dict(saved.prices) if saved else {},
-            override="active" if changed else "none",
+            prices=dict(saved.prices) if saved is not None and not stale else {},
+            override=override,
             active_policy_version=runtime.active_policy_version,
         )
+
+    @staticmethod
+    def _role_names(config: PipelineConfig) -> list[str]:
+        """The roles the console shows and a save may configure: translation, then the judge roles."""
+        return ["translation"] + list(config.validation.judge_roles if config.validation else ())
 
     async def save_models(self, body: ModelsSettingsInput) -> ModelsSettings:
         """Build the new runtime, ask the provider, then write both files and swap with no await between."""
@@ -85,12 +105,13 @@ class SettingsService:
             providers={provider.name: SavedProvider(base_url=provider.base_url) for provider in body.providers},
             roles={role.role: SavedRole(model=role.model, thinking=role.thinking) for role in body.roles},
             prices=body.prices,
-            yaml_sha256=hash_json(self._yaml_config.model_dump(mode="json", include={"providers", "models"})),
+            yaml_sha256=hash_model_sections(self._yaml_config),
         )
         async with self._lock:
             # Read inside the lock, or a concurrent save could lose a key.
             saved_keys = self._merge_keys(body)
             config = resolve_effective_config(self._yaml_config, saved)
+            self._check_policy_loss(config, body.confirm_policy_loss)
             self._check_roles(config)
             keys = resolve_api_keys(self._yaml_config, config, saved_keys, self._env_keys)
             api_keys = {name: key.secret for name, key in keys.items()}
@@ -109,9 +130,21 @@ class SettingsService:
             self._runtimes.current = runtime
             return self.read_models()
 
+    def _check_policy_loss(self, config: PipelineConfig, confirmed: bool) -> None:
+        """Refuse a save that turns production off, unless the user confirmed the loss."""
+        if (
+            self._runtimes.current.active_policy is not None
+            and not confirmed
+            and not config.has_same_models(self._yaml_config)
+        ):
+            raise PolicyLoss(
+                "Production turns off with this save: the active policy is bound to the YAML models. "
+                "Save again with confirm_policy_loss set to true to confirm."
+            )
+
     def _check_roles(self, config: PipelineConfig) -> None:
         """Refuse a configured role outside translation and the validation judge roles."""
-        allowed = {"translation"} | set(config.validation.judge_roles if config.validation else ())
+        allowed = set(self._role_names(config))
         for name in config.models:
             if name not in allowed:
                 raise InvalidSettings(f"models.{name}: unknown role")

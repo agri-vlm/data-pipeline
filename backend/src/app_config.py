@@ -84,6 +84,10 @@ class PipelineConfig(BaseModel):
         # YAML reads a `models:` key whose entries are all commented out as null.
         return {} if value is None else value
 
+    def has_same_models(self, other: "PipelineConfig") -> bool:
+        """Compare the providers and models sections, the only parts a save overrides."""
+        return self.providers == other.providers and self.models == other.models
+
 
 def load_pipeline_config(config_path: Path | None = None) -> PipelineConfig:
     """Read the selected YAML file and resolve its paths relative to the file.

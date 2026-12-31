@@ -1,6 +1,7 @@
 """Model settings on the console through HTTP, with a fake OpenAI provider at its HTTP boundary."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import stat
@@ -17,6 +18,7 @@ from pydantic import SecretStr
 
 from src.app_config import app_config
 from src.main import app
+from src.runs.policy import hash_json
 
 SETTINGS_URL = "/api/v1/settings/models"
 TRANSLATION_URL = "/api/v1/translation"
@@ -55,10 +57,28 @@ SAVE_NEW_BASE_URL_BODY = SAVE_BODY | {"providers": [{"name": "openai", "base_url
 SAVE_NEW_BASE_URL_WITH_KEY_BODY = SAVE_BODY | {
     "providers": [{"name": "openai", "base_url": NEW_BASE_URL, "api_key": SAVED_KEY}]
 }
+PIPELINE_CONFIG_URL = "/api/v1/pipeline/config"
+POLICY_VERSION = "locked"
+PILOT_RUN_ID = "pilot"
+SAVE_KEY_AND_PRICE_BODY = SAVE_KEY_BODY | {"prices": {SAVED_MODEL: {"input_price": 1.0, "output_price": 2.0}}}
+YAML_ROLES = [
+    {"role": "translation", "model": YAML_MODEL, "thinking": "low"},
+    {"role": "judge_a", "model": JUDGE_MODEL, "thinking": "low"},
+]
+SAVE_BOTH_BODY_CONFIRMED = SAVE_BOTH_BODY | {"confirm_policy_loss": True}
+KEEP_POLICY_BODY = {
+    "providers": [{"name": "openai", "base_url": None}],
+    "roles": YAML_ROLES,
+    "prices": {},
+    "confirm_policy_loss": False,
+}
+KEEP_POLICY_KEY_BODY = KEEP_POLICY_BODY | {"providers": [{"name": "openai", "base_url": None, "api_key": SAVED_KEY}]}
+KEEP_POLICY_PRICE_BODY = KEEP_POLICY_BODY | {"prices": {YAML_MODEL: {"input_price": 1.0, "output_price": 2.0}}}
 
 
-def write_pipeline(tmp_path, monkeypatch, config):
-    config_path = tmp_path / "config.yaml"
+def write_pipeline(tmp_path, monkeypatch, config, config_path=None):
+    config_path = config_path or tmp_path / "config.yaml"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
     (tmp_path / "names.csv").write_text("source,target\ntea,chè\n", encoding="utf-8")
     with duckdb.connect() as connection:
@@ -111,6 +131,67 @@ def validation_pipeline(tmp_path, monkeypatch):
             "validation": {"judge_roles": ["judge_a"], "policy_version": "locked", "judge_prompt": "Judge."},
         },
     )
+
+
+def candidate(name: str) -> dict:
+    return {"name": name, "model": f"openai:{name}", "input_price": 1.0, "output_price": 1.0}
+
+
+CALIBRATION = {
+    "translators": [candidate("alpha")],
+    "judges": [candidate("beta"), candidate("gamma"), candidate("delta")],
+    "held_out_share": 0.25,
+    "fold_count": 3,
+    "seed": 1,
+    "bootstrap_resamples": 200,
+    "min_pass_votes_options": [2, 3],
+    "baseline": {"translator": candidate("luna"), "judges": [candidate("luna")] * 3},
+    "refinement_models": {
+        "translator": candidate("alpha"),
+        "judges": [candidate("beta"), candidate("gamma"), candidate("delta")],
+    },
+    "refinement_sample_size": 6,
+    "thresholds": {
+        "agreement_floor": 0.8,
+        "recall_floor": 0.4,
+        "missed_error_ceiling": 0.3,
+        "human_share_ceiling": 0.2,
+        "recall_margin": 0.1,
+        "missed_error_margin": 0.1,
+        "refinement_error_ceiling": 0.1,
+    },
+}
+
+
+@pytest.fixture
+def policy_pipeline(tmp_path, monkeypatch):
+    """A locked.yaml with a completed final test, so the policy is active."""
+    run_directory = tmp_path / "calibration" / PILOT_RUN_ID
+    config_path = run_directory / "locked.yaml"
+    config = {
+        "app": {"data_dir": str(tmp_path)},
+        "providers": {"openai": {"base_url": None, "settings": {"openai_store": False}}},
+        "models": {
+            "translation": {"model": YAML_MODEL, "settings": {"thinking": "low"}},
+            "judge_a": {"model": JUDGE_MODEL, "settings": {"thinking": "low"}},
+        },
+        "glossary": {"path": str(tmp_path / "names.csv"), "version": "v1"},
+        "translation": {
+            "source": str(tmp_path / "pairs.parquet"),
+            "policy_version": POLICY_VERSION,
+            "prompt": "Translate.",
+        },
+        "translation_rules": {"english_words": ["leaf"]},
+        "validation": {"judge_roles": ["judge_a"], "policy_version": POLICY_VERSION, "judge_prompt": "Judge."},
+        "calibration": CALIBRATION,
+    }
+    write_pipeline(tmp_path, monkeypatch, config, config_path=config_path)
+    state = {
+        "pins": {"glossary": hash_json(["v1", [("tea", "chè")]])},
+        "final": {"failures": [], "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest()},
+    }
+    (run_directory / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    return config_path
 
 
 @pytest.fixture
@@ -558,3 +639,211 @@ def test_put_with_no_changes_asks_the_provider_nothing(validation_pipeline, prov
 
         assert second.status_code == 200, second.text
     assert provider[requests_before:] == []
+
+
+def test_put_changing_a_model_with_an_active_policy_asks_to_confirm(policy_pipeline, provider, tmp_path):
+    locked_before = policy_pipeline.read_bytes()
+    with TestClient(app, raise_server_exceptions=False) as client:
+        before = client.get(SETTINGS_URL)
+        assert before.status_code == 200, before.text
+        assert before.json()["active_policy_version"] == POLICY_VERSION
+        status = client.get(PIPELINE_CONFIG_URL)
+        assert status.status_code == 200, status.text
+        assert status.json()["active_policy_version"] == POLICY_VERSION
+        assert status.json()["capabilities"]["production"] is True
+
+        response = client.put(SETTINGS_URL, json=SAVE_BOTH_BODY)
+
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"].lower()
+        assert "production" in detail
+        assert "turns off" in detail
+        assert client.get(SETTINGS_URL).json() == before.json()
+        assert not (tmp_path / "settings" / "models.json").exists()
+        after_status = client.get(PIPELINE_CONFIG_URL).json()
+        assert after_status["active_policy_version"] == POLICY_VERSION
+        assert after_status["capabilities"]["production"] is True
+        translated = client.post(TRANSLATION_URL, json=BATCH | {"pair_ids": ["a"]})
+        assert translated.status_code == 200, translated.text
+        assert [request["model"] for request in model_requests(provider)] == [YAML_MODEL.removeprefix("openai:")]
+    assert policy_pipeline.read_bytes() == locked_before
+
+
+def test_put_changing_a_model_with_confirmation_turns_production_off_after_a_restart(policy_pipeline, provider):
+    locked_before = policy_pipeline.read_bytes()
+    with TestClient(app) as client:
+        response = client.put(SETTINGS_URL, json=SAVE_BOTH_BODY_CONFIRMED)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["active_policy_version"] is None
+        assert response.json()["override"] == "active"
+        status = client.get(PIPELINE_CONFIG_URL).json()
+        assert status["active_policy_version"] is None
+        assert status["capabilities"]["production"] is False
+
+    assert policy_pipeline.read_bytes() == locked_before
+
+    with TestClient(app) as client:
+        read = client.get(SETTINGS_URL)
+        assert read.status_code == 200, read.text
+        assert read.json()["active_policy_version"] is None
+        status = client.get(PIPELINE_CONFIG_URL).json()
+        assert status["active_policy_version"] is None
+        assert status["capabilities"]["production"] is False
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_key_source"),
+    [
+        pytest.param(KEEP_POLICY_BODY, "environment", id="nothing-changed"),
+        pytest.param(KEEP_POLICY_KEY_BODY, "saved", id="key-only"),
+        pytest.param(KEEP_POLICY_PRICE_BODY, "environment", id="price-only"),
+    ],
+)
+def test_a_put_without_a_model_change_keeps_the_policy(policy_pipeline, provider, body, expected_key_source):
+    with TestClient(app) as client:
+        response = client.put(SETTINGS_URL, json=body)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["active_policy_version"] == POLICY_VERSION
+        assert response.json()["override"] == "none"
+        assert response.json()["providers"][0]["key_source"] == expected_key_source
+        status = client.get(PIPELINE_CONFIG_URL).json()
+        assert status["active_policy_version"] == POLICY_VERSION
+        assert status["capabilities"]["production"] is True
+
+    with TestClient(app) as client:
+        read = client.get(SETTINGS_URL)
+        assert read.status_code == 200, read.text
+        assert read.json()["active_policy_version"] == POLICY_VERSION
+        assert read.json()["providers"][0]["key_source"] == expected_key_source
+        status = client.get(PIPELINE_CONFIG_URL).json()
+        assert status["active_policy_version"] == POLICY_VERSION
+        assert status["capabilities"]["production"] is True
+
+
+def test_a_put_with_the_yaml_values_gives_the_policy_back(policy_pipeline, provider):
+    with TestClient(app) as client:
+        lost = client.put(SETTINGS_URL, json=SAVE_BOTH_BODY_CONFIRMED)
+        assert lost.status_code == 200, lost.text
+        assert lost.json()["active_policy_version"] is None
+
+        restored = client.put(SETTINGS_URL, json=KEEP_POLICY_BODY)
+
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["active_policy_version"] == POLICY_VERSION
+        assert restored.json()["override"] == "none"
+        status = client.get(PIPELINE_CONFIG_URL).json()
+        assert status["active_policy_version"] == POLICY_VERSION
+        assert status["capabilities"]["production"] is True
+
+    with TestClient(app) as client:
+        status = client.get(PIPELINE_CONFIG_URL).json()
+        assert status["active_policy_version"] == POLICY_VERSION
+        assert status["capabilities"]["production"] is True
+
+
+def edit_yaml(config_path, change):
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    change(config)
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+
+def edit_models_section(config_path):
+    edit_yaml(config_path, lambda config: config["models"]["translation"].update({"model": JUDGE_MODEL}))
+
+
+def edit_providers_section(config_path):
+    edit_yaml(config_path, lambda config: config["providers"]["openai"].update({"settings": {"openai_store": True}}))
+
+
+def edit_translation_prompt(config_path):
+    edit_yaml(config_path, lambda config: config["translation"].update({"prompt": "Translate carefully."}))
+
+
+def add_yaml_comment(config_path):
+    config_path.write_text(config_path.read_text(encoding="utf-8") + "\n# a comment\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("edit_yaml_file", "expected_roles"),
+    [
+        pytest.param(
+            edit_models_section,
+            [{"role": "translation", "model": JUDGE_MODEL, "thinking": "low"}],
+            id="models",
+        ),
+        pytest.param(
+            edit_providers_section,
+            [{"role": "translation", "model": YAML_MODEL, "thinking": "low"}],
+            id="providers",
+        ),
+    ],
+)
+def test_a_yaml_section_change_makes_the_save_stale_at_startup(pipeline, provider, edit_yaml_file, expected_roles):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_KEY_AND_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+    edit_yaml_file(pipeline)
+
+    with TestClient(app) as client:
+        response = client.get(SETTINGS_URL)
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "providers": [{"name": "openai", "base_url": None, "key_source": "saved"}],
+            "roles": expected_roles,
+            "prices": {},
+            "override": "stale",
+            "active_policy_version": None,
+        }
+        translated = client.post(TRANSLATION_URL, json=BATCH | {"pair_ids": ["a"]})
+        assert translated.status_code == 200, translated.text
+
+    assert [request["model"] for request in model_requests(provider)] == [
+        expected_roles[0]["model"].removeprefix("openai:")
+    ]
+    assert sent_keys(provider) == [SAVED_KEY]
+
+
+@pytest.mark.parametrize("edit_yaml_file", [edit_models_section, edit_providers_section], ids=["models", "providers"])
+def test_the_next_put_replaces_a_stale_save(pipeline, provider, edit_yaml_file):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_KEY_AND_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+    edit_yaml_file(pipeline)
+
+    with TestClient(app) as client:
+        assert client.get(SETTINGS_URL).json()["override"] == "stale"
+        response = client.put(SETTINGS_URL, json=SAVE_KEY_BODY)
+        assert response.status_code == 200, response.text
+        assert response.json()["override"] == "active"
+
+    with TestClient(app) as client:
+        response = client.get(SETTINGS_URL)
+        assert response.status_code == 200, response.text
+        assert response.json()["override"] == "active"
+        assert response.json()["roles"] == [{"role": "translation", "model": SAVED_MODEL, "thinking": "high"}]
+
+
+@pytest.mark.parametrize("edit_yaml_file", [edit_translation_prompt, add_yaml_comment], ids=["prompt", "comment"])
+def test_a_yaml_edit_outside_providers_and_models_keeps_the_save(pipeline, provider, edit_yaml_file):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_KEY_AND_PRICE_BODY)
+        assert saved.status_code == 200, saved.text
+    edit_yaml_file(pipeline)
+
+    with TestClient(app) as client:
+        response = client.get(SETTINGS_URL)
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "providers": [{"name": "openai", "base_url": None, "key_source": "saved"}],
+            "roles": [{"role": "translation", "model": SAVED_MODEL, "thinking": "high"}],
+            "prices": {SAVED_MODEL: {"input_price": 1.0, "output_price": 2.0}},
+            "override": "active",
+            "active_policy_version": None,
+        }
+        translated = client.post(TRANSLATION_URL, json=BATCH | {"pair_ids": ["a"]})
+        assert translated.status_code == 200, translated.text
+
+    assert [request["model"] for request in model_requests(provider)] == ["gpt-6-sol"]
+    assert sent_keys(provider) == [SAVED_KEY]

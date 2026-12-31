@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI):
             await asyncio.to_thread(reviews.start)
         app.state.reviews = reviews
         app.state.batch_gate = BatchGateService(checkpoints, datasets, reviews)
-        runtimes = PipelineRuntimes(app_config.pipeline.config_path, datasets, checkpoints, reviews)
+        runtimes = PipelineRuntimes(app_config.pipeline.config_path, config, datasets, checkpoints, reviews)
         # Push close() after the pool so the runs stop before the pool closes.
         stack.push_async_callback(runtimes.close)
         env_keys = {"openai": app_config.openai.api_key}

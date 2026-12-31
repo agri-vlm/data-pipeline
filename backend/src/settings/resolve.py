@@ -8,12 +8,23 @@ from pydantic import SecretStr
 
 from src.app_config import PipelineConfig
 from src.inference.model_factory import PROVIDER_CLASSES, ProviderConfig, RoleModelConfig
+from src.runs.policy import hash_json
 from src.settings.store import SavedApiKeys, SavedModels
 
 
+def hash_model_sections(config: PipelineConfig) -> str:
+    """Hash the parsed providers and models sections of the YAML, the parts a save can override."""
+    return hash_json(config.model_dump(mode="json", include={"providers", "models"}))
+
+
+def is_save_stale(yaml_config: PipelineConfig, saved: SavedModels | None) -> bool:
+    """A save is stale when the YAML providers or models changed since it was written."""
+    return saved is not None and saved.yaml_sha256 != hash_model_sections(yaml_config)
+
+
 def resolve_effective_config(yaml_config: PipelineConfig, saved: SavedModels | None) -> PipelineConfig:
-    """Apply the saved providers and roles over the YAML config."""
-    if saved is None:
+    """Apply the saved providers and roles over the YAML config. A stale save changes nothing."""
+    if saved is None or is_save_stale(yaml_config, saved):
         return yaml_config
     providers = dict(yaml_config.providers)
     for name, saved_provider in saved.providers.items():

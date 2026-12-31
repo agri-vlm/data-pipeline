@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from src.settings.schema import ModelsSettings, ModelsSettingsInput
-from src.settings.service import ActiveRuns, InvalidSettings, ModelCheckFailed, SettingsService
+from src.settings.service import ActiveRuns, InvalidSettings, ModelCheckFailed, PolicyLoss, SettingsService
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -32,3 +32,5 @@ async def save_models(body: ModelsSettingsInput, service: Service) -> ModelsSett
         raise HTTPException(502, str(error)) from error
     except ActiveRuns as error:
         raise HTTPException(409, f"Wait for the active runs to finish: {error}") from error
+    except PolicyLoss as error:
+        raise HTTPException(409, str(error)) from error

@@ -52,11 +52,13 @@ class PipelineRuntimes:
     def __init__(
         self,
         config_path: Path,
+        yaml_config: PipelineConfig,
         datasets: DatasetService,
         checkpoints: Checkpoints,
         reviews: ReviewService | None,
     ) -> None:
         self._config_path = config_path
+        self._yaml_config = yaml_config
         self._datasets = datasets
         self._checkpoints = checkpoints
         self._reviews = reviews
@@ -71,7 +73,10 @@ class PipelineRuntimes:
         for provider in providers.values():
             await self._stack.enter_async_context(provider)
         models = build_models(config.providers, config.models, providers)
-        policy = RunDirectory.active_policy(config, self._config_path)
+        # While the override is active, production stays off, also after a restart.
+        policy = None
+        if config.has_same_models(self._yaml_config):
+            policy = RunDirectory.active_policy(config, self._config_path)
         run_service = RunService(config, models, self._datasets, policy, self._checkpoints, self._reviews)
         self._stack.push_async_callback(run_service.close)
         translation = None

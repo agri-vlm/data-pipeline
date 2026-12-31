@@ -12,6 +12,7 @@ import pytest
 import uvicorn
 import yaml
 from openai.resources import AsyncModels
+from openai.types import Model
 from pydantic import SecretStr
 from starlette.staticfiles import StaticFiles
 from test_calibration import Workspace
@@ -110,7 +111,7 @@ def test_console_with_local_api(tmp_path, monkeypatch):
         return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
 
     async def retrieve(self, model):
-        return None
+        return Model(id=model, object="model", created=0, owned_by="openai")
 
     monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
@@ -205,7 +206,7 @@ def test_batch_gate_console(tmp_path, monkeypatch):
         return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
 
     async def retrieve(self, model):
-        return None
+        return Model(id=model, object="model", created=0, owned_by="openai")
 
     monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)

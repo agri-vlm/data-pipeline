@@ -481,7 +481,7 @@ def test_unknown_fresh_and_form_run_requests_keep_their_error_contract(tmp_path)
     assert fresh.status_code == 200
     assert fresh.json() == []
     assert form.status_code == 415
-    assert form.json() == {"detail": "Use application/json to control a run."}
+    assert form.json() == {"detail": "Use application/json for a request from another origin."}
     assert repository.calls == []
 
 

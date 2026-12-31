@@ -30,6 +30,7 @@ TARGET_MODEL = "openai:gpt-6.1-sol"
 UNKNOWN_MODEL_ID = "gpt-6-unknown"
 FAKE_KEY = "fake-test-key"
 REFUSED_KEY = "fake-refused-key"
+WEB_PAGE_HOST = "web-page.example"
 UNREACHABLE_HOST = "unreachable.example"
 BATCH = {"run_id": "run1", "batch_id": "pilot"}
 SAVE_BODY = {
@@ -74,6 +75,13 @@ KEEP_POLICY_BODY = {
 }
 KEEP_POLICY_KEY_BODY = KEEP_POLICY_BODY | {"providers": [{"name": "openai", "base_url": None, "api_key": SAVED_KEY}]}
 KEEP_POLICY_PRICE_BODY = KEEP_POLICY_BODY | {"prices": {YAML_MODEL: {"input_price": 1.0, "output_price": 2.0}}}
+CHECK_URL = f"{SETTINGS_URL}/check"
+ENTERED_KEY = "fake-entered-key"
+LISTED_MODEL_IDS = ["gpt-6-sol", "gpt-5.5", "gpt-6-luna"]
+SORTED_MODEL_IDS = ["gpt-5.5", "gpt-6-luna", "gpt-6-sol"]
+CHECK_DEFAULT_BODY = {"provider": "openai", "base_url": None}
+CHECK_NEW_BASE_URL_BODY = {"provider": "openai", "base_url": NEW_BASE_URL}
+CHECK_NEW_BASE_URL_WITH_KEY_BODY = CHECK_NEW_BASE_URL_BODY | {"api_key": ENTERED_KEY}
 
 
 def write_pipeline(tmp_path, monkeypatch, config, config_path=None):
@@ -213,6 +221,16 @@ def provider(monkeypatch, provider_gate):
         requests.append({"method": request.method, "url": str(request.url), "body": body, "headers": request.headers})
         if request.url.host == UNREACHABLE_HOST:
             raise httpx2.ConnectError("Connection refused")
+        if request.url.host == WEB_PAGE_HOST:
+            return httpx2.Response(200, html="<html>Not a provider</html>", request=request)
+        if request.method == "GET" and request.url.path == "/v1/models":
+            if request.headers.get("authorization") == f"Bearer {REFUSED_KEY}":
+                error = {"message": "Incorrect API key provided", "type": "invalid_request_error"}
+                return httpx2.Response(401, json={"error": error | {"code": "invalid_api_key"}}, request=request)
+            data = [
+                {"id": model_id, "object": "model", "created": 0, "owned_by": "openai"} for model_id in LISTED_MODEL_IDS
+            ]
+            return httpx2.Response(200, json={"object": "list", "data": data}, request=request)
         if request.method == "GET" and request.url.path.startswith("/v1/models/"):
             if request.headers.get("authorization") == f"Bearer {REFUSED_KEY}":
                 error = {"message": "Incorrect API key provided", "type": "invalid_request_error"}
@@ -552,9 +570,10 @@ def test_put_refuses_an_invalid_save_and_keeps_the_running_settings(
         assert_nothing_changed(client, provider, tmp_path, baseline)
 
 
-def test_put_returns_502_when_the_provider_cannot_be_reached(validation_pipeline, provider, tmp_path):
+@pytest.mark.parametrize("host", [UNREACHABLE_HOST, WEB_PAGE_HOST], ids=["unreachable", "web-page"])
+def test_put_returns_502_when_the_provider_gives_no_model(validation_pipeline, provider, tmp_path, host):
     body = SAVE_BODY | {
-        "providers": [{"name": "openai", "base_url": f"https://{UNREACHABLE_HOST}/v1", "api_key": SAVED_KEY}],
+        "providers": [{"name": "openai", "base_url": f"https://{host}/v1", "api_key": SAVED_KEY}],
         "roles": [{"role": "translation", "model": TARGET_MODEL, "thinking": "high"}],
     }
     with TestClient(app, raise_server_exceptions=False) as client:
@@ -847,3 +866,90 @@ def test_a_yaml_edit_outside_providers_and_models_keeps_the_save(pipeline, provi
 
     assert [request["model"] for request in model_requests(provider)] == ["gpt-6-sol"]
     assert sent_keys(provider) == [SAVED_KEY]
+
+
+def test_check_lists_the_provider_models_sorted(pipeline, provider):
+    with TestClient(app) as client:
+        response = client.post(CHECK_URL, json=CHECK_NEW_BASE_URL_WITH_KEY_BODY)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"models": SORTED_MODEL_IDS}
+    assert len(provider) == 1
+    assert provider[0]["url"] == f"{NEW_BASE_URL}/models"
+    assert provider[0]["headers"]["authorization"] == f"Bearer {ENTERED_KEY}"
+
+
+def test_check_saves_nothing(pipeline, provider, tmp_path):
+    with TestClient(app) as client:
+        before = client.get(SETTINGS_URL).json()
+        checked = client.post(CHECK_URL, json=CHECK_NEW_BASE_URL_WITH_KEY_BODY)
+
+        assert checked.status_code == 200, checked.text
+        assert client.get(SETTINGS_URL).json() == before
+        settings = tmp_path / "settings"
+        assert not settings.exists() or list(settings.iterdir()) == []
+        requests_before = len(provider)
+        next_check = client.post(CHECK_URL, json=CHECK_NEW_BASE_URL_BODY)
+
+        assert next_check.status_code == 422, next_check.text
+        assert provider[requests_before:] == []
+
+
+def test_check_without_a_key_uses_the_saved_key(pipeline, provider):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_KEY_BODY)
+        assert saved.status_code == 200, saved.text
+        requests_before = len(provider)
+        response = client.post(CHECK_URL, json=CHECK_DEFAULT_BODY)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"models": SORTED_MODEL_IDS}
+    checks = provider[requests_before:]
+    assert len(checks) == 1
+    assert checks[0]["url"] == "https://api.openai.com/v1/models"
+    assert checks[0]["headers"]["authorization"] == f"Bearer {SAVED_KEY}"
+
+
+def test_check_with_another_base_url_and_no_key_is_refused(pipeline, provider):
+    with TestClient(app) as client:
+        saved = client.put(SETTINGS_URL, json=SAVE_KEY_BODY)
+        assert saved.status_code == 200, saved.text
+        requests_before = len(provider)
+        response = client.post(CHECK_URL, json=CHECK_NEW_BASE_URL_BODY)
+
+    assert response.status_code == 422, response.text
+    assert "providers.openai" in response.text
+    assert provider[requests_before:] == []
+
+
+def test_check_returns_422_when_the_provider_refuses_the_key(pipeline, provider):
+    body = CHECK_NEW_BASE_URL_WITH_KEY_BODY | {"api_key": REFUSED_KEY}
+    with TestClient(app) as client:
+        response = client.post(CHECK_URL, json=body)
+
+    assert response.status_code == 422, response.text
+    assert "providers.openai" in response.text
+    assert REFUSED_KEY not in response.text
+
+
+@pytest.mark.parametrize("host", [UNREACHABLE_HOST, WEB_PAGE_HOST], ids=["unreachable", "web-page"])
+def test_check_returns_502_when_the_provider_gives_no_model_list(pipeline, provider, host):
+    body = CHECK_NEW_BASE_URL_WITH_KEY_BODY | {"base_url": f"https://{host}/v1"}
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post(CHECK_URL, json=body)
+
+    assert response.status_code == 502, response.text
+    assert "providers.openai" in response.text
+    assert ENTERED_KEY not in response.text
+
+
+def test_check_refuses_a_non_json_content_type(pipeline, provider):
+    with TestClient(app) as client:
+        response = client.post(
+            CHECK_URL,
+            content=json.dumps(CHECK_NEW_BASE_URL_WITH_KEY_BODY),
+            headers={"Origin": "https://example.org", "Content-Type": "text/plain"},
+        )
+
+    assert response.status_code == 415, response.text
+    assert provider == []

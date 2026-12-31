@@ -4,11 +4,12 @@ import asyncio
 from collections.abc import Mapping
 from typing import Literal
 
+from openai import AuthenticationError, OpenAIError
 from pydantic import SecretStr
 
 from src.app_config import PipelineConfig
-from src.inference.model_catalog import ModelCatalog
-from src.inference.model_factory import PROVIDER_CLASSES
+from src.inference.model_catalog import ModelCatalog, list_provider_models
+from src.inference.model_factory import PROVIDER_CLASSES, ProviderConfig
 from src.pipeline.runtime import PipelineRuntime, PipelineRuntimes
 from src.settings.resolve import (
     ResolvedKey,
@@ -17,16 +18,23 @@ from src.settings.resolve import (
     resolve_api_keys,
     resolve_effective_config,
 )
-from src.settings.schema import ModelsSettings, ModelsSettingsInput, ProviderSettings, RoleSettings
+from src.settings.schema import (
+    ModelCheckInput,
+    ModelCheckResult,
+    ModelsSettings,
+    ModelsSettingsInput,
+    ProviderSettings,
+    RoleSettings,
+)
 from src.settings.store import SavedApiKey, SavedApiKeys, SavedModels, SavedProvider, SavedRole, SettingsStore
 
 
 class InvalidSettings(Exception):
-    """A save the API refuses with 422. The message names the location."""
+    """A request the API refuses with 422. The message names the location."""
 
 
 class ModelCheckFailed(Exception):
-    """A save the API refuses with 502 because the provider gave no answer about a model."""
+    """A request the API refuses with 502 because the provider gave no usable answer."""
 
 
 class ActiveRuns(Exception):
@@ -129,6 +137,36 @@ class SettingsService:
             self._store.save_models(saved)
             self._runtimes.current = runtime
             return self.read_models()
+
+    async def check_models(self, body: ModelCheckInput) -> ModelCheckResult:
+        """Ask one provider for its model list. Saves nothing and builds no runtime."""
+        name = body.provider
+        if name not in PROVIDER_CLASSES:
+            raise InvalidSettings(f"providers.{name}: unsupported provider")
+        key = body.api_key if body.api_key is not None else self._resolve_key(name, body.base_url)
+        if key is None:
+            raise InvalidSettings(f"providers.{name}: no key fits this base URL. Enter a key and check again.")
+        provider = PROVIDER_CLASSES[name][0](base_url=body.base_url, api_key=key.get_secret_value())
+        try:
+            async with provider:
+                models = await list_provider_models(provider)
+        except AuthenticationError as error:
+            raise InvalidSettings(f"providers.{name}: the provider refused the key") from error
+        except (OpenAIError, AttributeError) as error:
+            # The SDK raises a plain AttributeError when a server answers 200 with a web page.
+            # Name only the error type; the provider's own text can repeat a part of the key.
+            raise ModelCheckFailed(
+                f"providers.{name}: no model list ({type(error).__name__}). Check the base URL and the key."
+            ) from error
+        return ModelCheckResult(models=models)
+
+    def _resolve_key(self, name: str, base_url: str | None) -> SecretStr | None:
+        """Resolve the saved or environment key that fits the entered base URL, if one exists."""
+        providers = dict(self._yaml_config.providers)
+        providers[name] = ProviderConfig(base_url=base_url)
+        config = self._yaml_config.model_copy(update={"providers": providers})
+        keys = resolve_api_keys(self._yaml_config, config, self._store.load_api_keys(), self._env_keys)
+        return keys[name].secret
 
     def _check_policy_loss(self, config: PipelineConfig, confirmed: bool) -> None:
         """Refuse a save that turns production off, unless the user confirmed the loss."""

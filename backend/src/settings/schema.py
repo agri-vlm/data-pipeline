@@ -38,6 +38,16 @@ class ModelsSettingsInput(BaseModel):
     confirm_policy_loss: bool
 
 
+class ModelCheckInput(BaseModel):
+    """One provider to ask for its models. The key never appears in a response."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    base_url: str | None
+    api_key: SecretStr | None = None
+
+
 class ProviderSettings(BaseModel):
     """One supported provider as the console shows it."""
 
@@ -54,3 +64,9 @@ class ModelsSettings(BaseModel):
     prices: dict[str, ModelPrice]
     override: Literal["none", "active", "stale"]
     active_policy_version: str | None
+
+
+class ModelCheckResult(BaseModel):
+    """The model names one provider answered with."""
+
+    models: list[str]

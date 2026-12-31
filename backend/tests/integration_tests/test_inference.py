@@ -4,6 +4,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 from openai.resources import AsyncModels
+from openai.types import Model
 from pydantic import SecretStr
 
 from src.app_config import app_config
@@ -88,6 +89,7 @@ def test_model_check_reports_each_model_once(write_config, monkeypatch):
             raise openai.NotFoundError("Unknown model", response=httpx.Response(404, request=request), body=None)
         if model == "slow":
             raise openai.APITimeoutError(request)
+        return Model(id=model, object="model", created=0, owned_by="openai")
 
     monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
     names = {"translation": "ready", "judge_a": "ready", "judge_b": "missing", "judge_c": "slow"}

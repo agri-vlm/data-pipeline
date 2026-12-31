@@ -7,8 +7,9 @@
 | `04ef9b2` refactor(settings): pick the model of each role from the YAML list | The Settings screen only picks an entry of `model_options` for each role. Removed the console fields for keys, base URLs, prices and thinking levels, `POST /settings/models/check` and the policy confirmation. |
 | `1c553d8` docs: describe the model choices on the console | Rewrote the guide and the architecture pages, with the steps to move a saved key to `.env`. |
 | `e9ff831` test(settings): cover prices that are not finite and an empty list | Added the cases that the review asked for. |
+| `614f620` fix(validation): compare the judges also when one has no model | A save now refuses a judge with the model of the translation also when the judge panel is not complete. |
 
-Check: `uv run pre-commit run --all-files`, `node --check`, and 650/650 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. A probe of the running API with a local fake provider found no wrong model after 20 saves that raced with a run start. No call reached the real OpenAI API.
+Check: `uv run pre-commit run --all-files`, `node --check`, and 651/651 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. A probe of the running API with a local fake provider found no wrong model after 20 saves that raced with a run start. No call reached the real OpenAI API.
 
 ### 2026-12-31 17:46 UTC+07:00 — Model settings on the console (#44)
 

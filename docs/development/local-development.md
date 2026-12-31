@@ -236,7 +236,14 @@ To return to the models of the YAML file while the API is stopped, delete `<app.
 
 If a policy is active, a choice that differs from the locked file turns production off. Production returns when you choose the locked models again.
 
-An earlier version saved keys, models and prices on this screen. The API no longer reads those files. If `<app.data_dir>/settings/` contains `api-keys.json`, move the key to `.env`. Then delete `api-keys.json` and `models.json`.
+#### Move the settings of an earlier version
+
+An earlier version saved the connection, keys, models and prices on this screen. The API no longer reads those files and gives no warning. If `<app.data_dir>/settings/` contains `models.json` or `api-keys.json`, do these steps before you start the API:
+
+1. If you saved another base URL, copy it from `models.json` to `providers.openai.base_url` in the YAML file. Without this step, the API sends the key to OpenAI.
+2. Copy the models that you need to `models` or `model_options`, and their prices to `prices`.
+3. Copy the key from `api-keys.json` to `OPENAI_API_KEY` in `.env`.
+4. Delete `models.json` and `api-keys.json`.
 
 ### Run translation and validation
 

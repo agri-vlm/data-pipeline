@@ -54,14 +54,14 @@ class ValidationService:
     ) -> ValidationService | None:
         """Enable validation only when all judge roles have compatible models."""
         judge_models = {role: models[role] for role in settings.judge_roles if role in models}
-        if len(judge_models) != len(settings.judge_roles):
-            return None
         translation_model = models.get("translation")
         if not settings.allow_same_model_as_translation and translation_model is not None:
             translation_key = (translation_model.system, translation_model.model_name)
             for role, judge_model in judge_models.items():
                 if (judge_model.system, judge_model.model_name) == translation_key:
                     raise ValueError(f"Judge role '{role}' cannot use the same model as translation")
+        if len(judge_models) != len(settings.judge_roles):
+            return None
 
         panel = JudgePanel(judge_models, settings.judge_prompt)
         return cls(settings, rule_settings, runs, panel, translator)

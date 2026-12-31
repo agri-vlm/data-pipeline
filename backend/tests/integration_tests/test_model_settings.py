@@ -85,6 +85,14 @@ def pipeline(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def incomplete_panel_pipeline(tmp_path, monkeypatch):
+    """A YAML file where judge_b has no model, so the judge panel is incomplete."""
+    config = base_config()
+    config["validation"]["judge_roles"] = ["judge_a", "judge_b"]
+    return write_pipeline(tmp_path, monkeypatch, config)
+
+
+@pytest.fixture
 def no_key_pipeline(tmp_path, monkeypatch):
     """A YAML file with no models, so the API starts without an environment key."""
     config = base_config()
@@ -289,6 +297,22 @@ def test_put_refuses_an_invalid_choice_and_changes_nothing(pipeline, provider, t
         for token in expected:
             assert token in response.text
         assert_nothing_changed(client, provider, tmp_path, baseline)
+
+
+def test_put_refuses_a_judge_equal_to_translation_with_an_incomplete_panel(
+    incomplete_panel_pipeline, provider, tmp_path
+):
+    """An incomplete judge panel must not hide a judge that equals the translation."""
+    with TestClient(app, raise_server_exceptions=False) as client:
+        baseline = save_baseline(client, tmp_path)
+        response = client.put(SETTINGS_URL, json={"choices": {"translation": "gpt-6-sol", "judge_a": "gpt-6-sol"}})
+
+        assert response.status_code == 422, response.text
+        assert "judge_a" in response.text
+        assert client.get(SETTINGS_URL).json() == baseline["get"]
+        choices_file = tmp_path / "settings" / "model-choices.json"
+        current = choices_file.read_bytes() if choices_file.exists() else None
+        assert current == baseline["file"]
 
 
 def test_put_without_an_api_key_is_refused_and_changes_nothing(no_key_pipeline, provider, tmp_path):

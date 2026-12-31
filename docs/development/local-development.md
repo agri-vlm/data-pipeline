@@ -239,8 +239,10 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 | `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. |
 | `GET /runs/{run_id}`, `GET /runs/{run_id}/pairs` | Read progress or verdicts. |
 | `POST /runs/{run_id}/cancel`, `POST /runs/{run_id}/resume` | Send `{}` as JSON to stop or resume. |
-| `POST /runs/{run_id}/gate` | Send `{}` as JSON to run the deterministic [batch gate](../architecture/batch-gate.md) and save its report. Returns the report; `404` for an unknown run, `409` while the run is active. |
+| `POST /runs/{run_id}/gate` | Send `{}` as JSON to run the deterministic [batch gate](../architecture/batch-gate.md) and save its report. Returns the report; `404` for an unknown run, `409` while the run is active, `503` when the review database fails. |
 | `GET /runs/{run_id}/gates` | List the saved gate reports of a run, newest first. |
+
+A run or gate POST from a browser origin without `application/json` returns 415.
 
 [Calibration](../architecture/calibration.md#commands) lists the calibration routes.
 
@@ -258,6 +260,8 @@ If PostgreSQL goes offline, the API can still answer health checks. Review reque
 After PostgreSQL recovers, select **Retry**. The API reconnects and restores missing items from saved checkpoints.
 If a run failed during a queue write, select **Resume** to finish it.
 
+The review screen has two panes. The **Main** pane shows the pair, rule flags, judge votes, the repair comparison when attempt 2 exists, and the decision buttons. The **Evidence** pane shows the image with a click-to-enlarge lightbox, glossary terms, labels, and collapsible IDs.
+
 1. Select **Review queue** on a run to see its pending pairs. Select **Queue** in the sidebar to clear filters and see all runs.
 2. Filter by run, type or priority. Select a pair or press **N**.
 3. Compare the image and both languages. Check flags, votes, glossary terms and any previous translation.
@@ -265,6 +269,8 @@ If a run failed during a queue write, select **Resume** to finish it.
 5. Choose **Accept** (**A**), **Edit** (**E**) or **Reject** (**R**). A rejection needs a note.
 6. For an edit, change the Vietnamese question or answer. Select **Save edit** or cancel with **Esc**.
 7. Correct any blocking errors. The console opens the next matching item after a successful decision.
+
+**Previous** (**P**) and **Next** (**N**) move between items and stop at the page boundaries.
 
 The first decision is final. A review makes no model calls.
 After each decision, the sidebar shows the remaining count across all runs.
@@ -282,6 +288,13 @@ Change `review_priorities` in the pipeline YAML to adjust the order. The oldest 
 An edit requires both `question_vietnamese` and `answer_vietnamese`. A rejection requires `note`.
 The default status is `pending`. Use `resolved`, `accepted` or `rejected` for past decisions.
 A stale decision returns 409. An invalid edit returns 422 and leaves the review open.
+
+### Run the batch gate
+
+1. Open **Batches** and select a completed run.
+2. Click **Run batch gate**. The API runs the deterministic [batch gate](../architecture/batch-gate.md) and saves the report.
+3. Read each check as PASS, FAIL or NOT RUN. A check is NOT RUN when check `7.1` failed first.
+4. The result is READY FOR AUDIT or BLOCKED. **Gate history** keeps each report.
 
 ### Calibrate from the console
 
@@ -310,6 +323,10 @@ uv run --with playwright python -m pytest -q tests/integration_tests/test_consol
 TEST_REVIEW_DATABASE_URL=postgresql:///pipeline_reviews_test uv run --with playwright python -m pytest -q tests/integration_tests/test_reviews.py
 ```
 
+### Screens without an API
+
+These screens hold their state only in the browser: Glossary, Activity, Relabel, Groups, Blind audit, Image pair and Quarantine. A reload loses their changes.
+
 ## Hooks
 
 - **pre-commit:** whitespace and YAML hygiene, private-key detection, Ruff fix and format.
@@ -326,5 +343,7 @@ The image holds the locked dependencies, `src/`, and `configs/`, and starts the 
 
 ```bash
 docker build -t data-pipeline .
-docker run --rm -p 8000:8000 --env-file .env -v "$PWD/data:/app/data" data-pipeline
+docker run --rm -p 127.0.0.1:8000:8000 --env-file .env -v "$PWD/data:/app/data" data-pipeline
 ```
+
+Bind to `127.0.0.1`, because the API has no login.

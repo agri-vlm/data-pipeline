@@ -1,0 +1,75 @@
+# Requirements
+
+This page lists what the system provides and what it guarantees. The owner document defines the behavior. **Implemented** means that the code does it. **Partial** names the gap. **Planned** means that no code does it.
+
+## Functional requirements
+
+| ID | Stage / Area | Requirement | Status | Owner doc |
+|---|---|---|---|---|
+| FR-ING-1 | Ingest | Stage local files (CSV, Parquet, JSON, JSONL, JPEG, PNG, WebP, ZIP) before schema selection | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-ING-2 | Ingest | Preserve original bytes, names, SHA-256 hashes and provenance in Bronze | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-ING-3 | Ingest | Profile each table separately with row counts, types, nulls and mapping suggestions | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-ING-4 | Ingest | Refuse ZIP members with unsafe paths, symlinks or encryption | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-BRZ-1 | Bronze | Store images by content hash and one snapshot per source revision | Implemented | [Ingestion](ingestion.md#bronze-layout) |
+| FR-BRZ-2 | Bronze | Commit the manifest last; retries reuse the completed snapshot | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-SLV-1 | Silver | Map source columns to canonical fields and join an optional metadata table | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-SLV-2 | Silver | Separate usable rows from quarantine with named reasons | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-CUR-1 | Curated | Validate imported Parquet files against the curated pair contract | Implemented | [Pipeline overview](pipeline-overview.md#datasets-and-selections) |
+| FR-CUR-2 | Curated | Publish eligible Silver rows through the curated importer with licence and confirmed rights | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-CUR-3 | Curated | Confirm selections with criteria, column mapping and ordered pair IDs | Implemented | [Pipeline overview](pipeline-overview.md#datasets-and-selections) |
+| FR-CUR-4 | Curated | Group images by same-leaf content and assign splits by group | Planned | [Ingestion](ingestion.md#linking) |
+| FR-CUR-5 | Curated | Generate more QA pairs from a model for new images | Planned | [Ingestion](ingestion.md#more-qa-pairs) |
+| FR-CAL-1 | Calibration | Refine prompts on tuning folds with Fleiss' kappa agreement | Implemented | [Calibration](calibration.md#prompt-refinement) |
+| FR-CAL-2 | Calibration | Run a grid search over model combinations on tuning folds | Implemented | [Calibration](calibration.md#grid-search) |
+| FR-CAL-3 | Calibration | Test the candidate on held-out data and lock the configuration | Partial | [Calibration](calibration.md#not-measured-yet) |
+| FR-TRN-1 | Translation | Load Curated English pairs and assign gate batches | Implemented | [Translation](translation.md) |
+| FR-TRN-2 | Translation | Translate each pair with glossary term matching per field | Implemented | [Translation](translation.md#glossary) |
+| FR-TRN-3 | Translation | Save each translation immediately to the full artifact | Implemented | [Translation](translation.md#full-artifact) |
+| FR-TRN-4 | Translation | Export the unique training questions to a CSV for translators | Implemented | [Translation](translation.md) |
+| FR-RUN-1 | Runs | Translate and validate a confirmed selection in resumable chunks | Implemented | [Pipeline overview](pipeline-overview.md#api-runs) |
+| FR-VAL-1 | Validation | Check each pair against seven deterministic rules | Implemented | [Validation](validation.md#rules-step-51) |
+| FR-VAL-2 | Validation | Gather votes from three independent judges | Implemented | [Validation](validation.md#steps) |
+| FR-VAL-3 | Validation | Route each pair to PASS, REPAIR or HUMAN by vote count | Implemented | [Validation](validation.md#routes-step-6) |
+| FR-VAL-4 | Validation | Repair a failed pair one time with judge feedback | Implemented | [Validation](validation.md#routes-step-6) |
+| FR-REV-1 | Human review | Queue pending pairs as review items in PostgreSQL | Implemented | [Validation](validation.md#human-review) |
+| FR-REV-2 | Human review | Accept, edit or reject a pair with reviewer ID and note | Implemented | [Validation](validation.md#human-review) |
+| FR-REV-3 | Human review | Apply saved decisions to run counts and pair lists on read | Implemented | [Validation](validation.md#human-review) |
+| FR-GAT-1 | Batch gate | Check that every pair has exactly one final result (7.1) | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
+| FR-GAT-2 | Batch gate | Check that verdicts match the Curated English source | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
+| FR-GAT-3 | Batch gate | Check that the checked text is unchanged after validation | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
+| FR-GAT-4 | Batch gate | Check for incorrect merges in Vietnamese answers | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
+| FR-AUD-1 | Blind audit | Select a sample of pairs for human grading | Planned | [Batch gate](batch-gate.md#blind-audit) |
+| FR-AUD-2 | Blind audit | Run statistical checks on the grades and the full batch | Planned | [Batch gate](batch-gate.md#statistical-checks) |
+| FR-REL-1 | Release / Gold | Check all batches together against the release conditions | Planned | [Release](release.md#conditions) |
+| FR-REL-2 | Release / Gold | Write the Gold snapshot, SHA-256 manifest and dataset card | Planned | [Release](release.md#output) |
+| FR-CON-1 | Review Console | Import Parquet files and confirm selections | Implemented | [Local development](../development/local-development.md#import-and-select-a-sample) |
+| FR-CON-2 | Review Console | Start, monitor, cancel and resume API runs | Implemented | [Local development](../development/local-development.md#run-translation-and-validation) |
+| FR-CON-3 | Review Console | Review pending translations in a two-pane layout | Implemented | [Local development](../development/local-development.md#review-translations) |
+| FR-CON-4 | Review Console | Run the batch gate and read its report | Implemented | [Local development](../development/local-development.md#run-the-batch-gate) |
+
+## Non-functional requirements
+
+| ID | Category | Requirement / Target | Current mechanism | Status |
+|---|---|---|---|---|
+| NFR-INT-1 | Integrity | Original source bytes are never modified after Bronze commit | Content-hash storage with manifest-last commit | Implemented |
+| NFR-INT-2 | Integrity | Each read verifies the file against its SHA-256 | Dataset store compares bytes on every read | Implemented |
+| NFR-INT-3 | Integrity | A run writes only to its own run folder | Per-run directory under `api-runs/<mode>/<run_id>/` | Implemented |
+| NFR-REL-1 | Reliability / Recovery | A failed or cancelled run can resume from the last checkpoint | Chunk-level checkpoints with saved translations and verdicts | Implemented |
+| NFR-REL-2 | Reliability / Recovery | A completed run cannot resume | Status check refuses resume on `completed` | Implemented |
+| NFR-REL-3 | Reliability / Recovery | Review queue recovers missing items after a crash | Startup and resume recover from saved checkpoints | Implemented |
+| NFR-CON-1 | Concurrency | Only one active execution per run | File lock beside the checkpoint | Implemented |
+| NFR-CON-2 | Concurrency | Only one API worker per data directory | Documented constraint; no multi-worker coordination | Partial |
+| NFR-REP-1 | Reproducibility | Each run pins its model, prompt, glossary and policy version | Policy files in the run folder with SHA-256 digests | Implemented |
+| NFR-REP-2 | Reproducibility | A repeated model call is not paid again | Disk cache keyed by request hash | Implemented |
+| NFR-REP-3 | Reproducibility | The same config seed gives the same split assignment | Deterministic assignment by group (design) | Planned |
+| NFR-SEC-1 | Security | The API has no login; bind to localhost only | Docker publishes to `127.0.0.1` | Implemented |
+| NFR-SEC-2 | Security | Cross-origin POST requires `application/json` | 415 for browser-origin POST without JSON content type | Implemented |
+| NFR-SEC-3 | Security | ZIP members with unsafe paths, symlinks or encryption are refused | Archive validator rejects before reading | Implemented |
+| NFR-SEC-4 | Security | API keys stay in the environment or `.env` | Never committed; loaded at startup | Implemented |
+| NFR-OBS-1 | Observability / Cost | Each run records token usage and estimated cost per model | `MeteredModel` accumulates usage in the run summary | Implemented |
+| NFR-OBS-2 | Observability / Cost | Each model call, cache hit and retry goes to a local log | Structured logging at INFO level | Partial |
+| NFR-OBS-3 | Observability / Cost | Traces export to MLflow for analysis | Not connected yet | Planned |
+| NFR-PER-1 | Performance / Latency | Translation latency per pair | TBD | Partial |
+| NFR-PER-2 | Performance / Latency | Batch gate latency for a full run | TBD | Partial |
+| NFR-USA-1 | Usability | A reviewer can decide a pair with keyboard shortcuts | A, E, R, P, N, Esc shortcuts in the review console | Implemented |
+| NFR-ACC-1 | Accessibility | Console meets a conformance level | TBD | Planned |

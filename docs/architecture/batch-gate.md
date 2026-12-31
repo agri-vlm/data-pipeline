@@ -78,7 +78,7 @@ These measures do not block a batch:
 
 The report records each gate run, also when a check stops the run early. It gives the reasons by `pair_id` and `group_id`.
 
-Each gate run saves one `BatchGateReport` atomically to `api-runs/<mode>/<run_id>/gate-reports/<gate_run_id>.json`. Its fields are `gate_run_id`, `run_id`, `batch_id`, `created_at`, `status`, `counts_by_status`, and `results`. `status` is `ready_for_audit` only when all four checks have `passed is true`; otherwise it is `blocked`. A batch where every pair was `rejected` is `blocked`, because the checks on the surviving pairs have no result.
+Each gate run saves one `BatchGateReport` atomically to `api-runs/<mode>/<run_id>/gate-reports/<gate_run_id>.json`. The `gate_run_id` is `gate_` followed by an RFC 9562 UUIDv7, for example `gate_01a2ca90-e9df-7138-bda5-02bbec074c2a`. Reports from older versions used `gate_` followed by 12 hex characters; the API still reads them. The report fields are `gate_run_id`, `run_id`, `batch_id`, `created_at`, `status`, `counts_by_status`, and `results`. `status` is `ready_for_audit` only when all four checks have `passed is true`; otherwise it is `blocked`. A batch where every pair was `rejected` is `blocked`, because the checks on the surviving pairs have no result.
 
 Each check adds one `GateResult`. Its fields are `gate_id`, `numerator`, `denominator`, `passed`, `reason`, and `findings`. `numerator` counts the offending pairs. `passed` is `null` when the check did not run. Each finding names a `pair_id`, a `group_id`, or neither, and gives a `reason`.
 

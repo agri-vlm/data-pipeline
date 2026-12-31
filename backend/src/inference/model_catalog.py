@@ -47,10 +47,3 @@ class ModelCatalog:
         if getattr(answer, "id", None) is None:
             return ModelStatus(model=model_id, roles=roles, status="unknown", error="UnexpectedAnswer")
         return ModelStatus(model=model_id, roles=roles, status="available")
-
-
-async def list_provider_models(provider: Provider[Any]) -> list[str]:
-    """Ask one provider for its model names, sorted. The list uses no tokens."""
-    client = provider.client.with_options(timeout=_TIMEOUT_SECONDS, max_retries=0)
-    response = await client.models.list()
-    return sorted(model.id for model in response.data)

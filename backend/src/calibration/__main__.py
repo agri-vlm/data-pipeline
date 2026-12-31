@@ -12,8 +12,6 @@ from src.calibration.run_directory import RunDirectory
 from src.calibration.schema import CalibrationError
 from src.calibration.service import CalibrationService
 from src.inference.model_factory import MissingApiKeyError, build_models, build_providers
-from src.settings.resolve import resolve_saved_settings
-from src.settings.store import SettingsStore
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
@@ -33,11 +31,8 @@ def main(arguments: Sequence[str] | None = None) -> None:
 async def _run_step(command: str, config: PipelineConfig, run_id: str) -> str:
     if config.calibration is None:
         raise CalibrationError("The config needs the sections: calibration")
-    # Use the saved settings when they fit this YAML, as the API does.
-    env_keys = {"openai": app_config.openai.api_key}
-    config, api_keys = resolve_saved_settings(config, SettingsStore(config.app.data_dir / "settings"), env_keys)
     candidates = config.calibration.build_roles()
-    providers = build_providers(config.providers, candidates, api_keys=api_keys)
+    providers = build_providers(config.providers, candidates, api_keys={"openai": app_config.openai.api_key})
     async with AsyncExitStack() as stack:
         for provider in providers.values():
             await stack.enter_async_context(provider)

@@ -100,7 +100,7 @@ Attempt 2 also records `repair_feedback` so an identical retry can reuse the rep
 
 ## Running a selection
 
-Set `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes to the file. Set `models.translation` in the same file, or choose the model in the [saved model settings](pipeline-overview.md#saved-model-settings). The provider receives the English QA. Each field gets only its matched glossary entries. Unmentioned labels stay local. Repair adds the previous Vietnamese text and feedback.
+Set `translation.source`, `translation.policy_version`, the prompt and the glossary in the pipeline YAML. The source path follows the same rule as the glossary path. Restart the local API after changes to the file. Set `models.translation` in the same file, or [choose the model on the console](pipeline-overview.md#model-choices). The provider receives the English QA. Each field gets only its matched glossary entries. Unmentioned labels stay local. Repair adds the previous Vietnamese text and feedback.
 
 An [API run](pipeline-overview.md#api-runs) translates a confirmed selection from its dataset snapshot. To translate pairs of the configured source without validation, send a JSON request to `POST /api/v1/translation`. The caller selects the batch and its members. Use actual QA IDs from the configured file.
 

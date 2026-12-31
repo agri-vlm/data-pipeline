@@ -60,7 +60,7 @@ def test_omitted_runtime_settings_keep_existing_environment_paths(write_config, 
     assert config.app.log_level == "WARNING"
 
 
-@pytest.mark.parametrize("config_text", ["", "{}", "models:", "models: {}"])
+@pytest.mark.parametrize("config_text", ["", "{}", "models:", "models: {}", "model_options:"])
 def test_pipeline_config_without_sections_uses_the_defaults(write_config, config_text):
     assert load_pipeline_config(write_config(config_text)) == PipelineConfig()
 
@@ -74,6 +74,7 @@ def test_pipeline_config_without_sections_uses_the_defaults(write_config, config
         pytest.param("question_table: {source_columns: {split: split}}", "question_table.table_columns", id="section"),
         pytest.param("models: {judge: null}", "models.judge", id="role"),
         pytest.param("[models]", "PipelineConfig", id="not_a_mapping"),
+        pytest.param("prices: {model: {input_price: .nan, output_price: 1.0}}", "prices", id="nan-price"),
     ],
 )
 def test_invalid_pipeline_config_names_the_location(write_config, config_text, location):

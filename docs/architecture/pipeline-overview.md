@@ -48,15 +48,17 @@ The model cache key is a hash of these items:
 
 The API and calibration CLI share `backend/configs/default.yaml`. Both use `load_pipeline_config()` in `backend/src/app_config.py` to read the file into a typed `PipelineConfig`. Paths in YAML start from the folder that contains the file.
 
-Set `PIPELINE_CONFIG_PATH` to select another file. The calibration CLI also accepts `--config` for one command. Keep API keys in the environment, in `.env` or in the [saved settings](#saved-model-settings).
+Set `PIPELINE_CONFIG_PATH` to select another file. The calibration CLI also accepts `--config` for one command. Keep API keys in the environment or in `.env`.
 
 The app validates the file at startup. The app does not start if a section is unknown or a value is not valid.
 
 | Section | Content |
 |---|---|
 | `app` | API title, log level and output directory (`app.data_dir`) |
-| `providers` | Connection and shared settings of each provider. Saved settings can replace the base URL. |
-| `models` | Model of each role, and the settings that override the provider settings. Saved settings can replace the model and its `thinking`. |
+| `providers` | Connection and shared settings of each provider |
+| `models` | Default model of each role, and the settings that override the provider settings |
+| `model_options` | Models that the console offers for each role. Each entry has the same fields as a model of a role. |
+| `prices` | Input and output price of a model in USD for one million tokens. It has priority over the price of a calibration candidate. |
 | `question_table` | Column names of the question table export |
 | `glossary` | CSV path relative to the YAML file and glossary version |
 | `translation` | Joined English Parquet path, column overrides, policy version and model instructions |
@@ -67,20 +69,20 @@ The app validates the file at startup. The app does not start if a section is un
 
 To add a section, add a model to the module that uses it and a field to `PipelineConfig`.
 
-### Saved model settings
+### Model choices
 
-The console can change the models without a restart. `SettingsService` in `backend/src/settings/service.py` does a save in this order:
+On the console, you choose a model from `model_options` for the translation role and for each judge role. A choice replaces the model of that role in `models`. It applies without a restart.
 
-1. Refuse the save if it turns the active policy off and the request does not confirm this.
-2. Build a new `PipelineRuntime`. Refuse the save if the settings are not valid.
-3. Ask the provider for each model that the save changes. Refuse the save if a model is not available.
-4. Refuse the save if a run is active.
-5. Write the files under `<app.data_dir>/settings/`.
-6. Use the new runtime for new requests. The clients of the old runtime stay open until shutdown, because a request can still use them.
+`SettingsService` in `backend/src/settings/service.py` does a save in this order:
 
-At startup, the API and the calibration CLI apply the saved settings over the YAML file. `models.json` holds a hash of the `providers` and `models` sections. If these sections change, the saved models are stale and the YAML file applies.
+1. Build a new `PipelineRuntime`. Refuse the save if the models are not valid.
+2. Refuse the save if a run is active.
+3. Write the choices to `<app.data_dir>/settings/model-choices.json`.
+4. Use the new runtime for new requests. The clients of the old runtime stay open until shutdown, because a request can still use them.
 
-A saved key belongs to one base URL, so a new base URL never receives the key of another address.
+The file holds only the name of the chosen option for each role. At startup, the API applies the choices over the YAML file. If a role or an option is no longer in the YAML file, the API logs a warning and uses the model in `models`.
+
+The calibration CLI does not read the choices.
 
 ## Infrastructure
 
@@ -148,7 +150,7 @@ The run summary contains these fields:
 | `policy_version` | Active policy at the start, or `null` |
 | `error` | Reason for a failure |
 
-The estimated cost uses the [saved price](#saved-model-settings) of the model. Without a saved price, it uses `input_price` and `output_price` of the same model in the [calibration](calibration.md) candidates. `cost_usd` is `null` when the model has no price. The estimate ignores cached-token discounts, and it does not include calibration calls.
+The estimated cost uses the price of the model in the `prices` section. Without this price, it uses `input_price` and `output_price` of the same model in the [calibration](calibration.md) candidates. `cost_usd` is `null` when the model has no price. The estimate ignores cached-token discounts, and it does not include calibration calls.
 
 ### Run folders
 
@@ -200,11 +202,11 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `validation/gate.py` | Does the deterministic batch checks (`7.1`, same English source, checked text unchanged, no incorrect merges) and saves the batch report under the run lock. | Deterministic checks done; blind audit and statistical checks planned |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the comparison without two judges, the text-only check and the reference gap |
 | `inference/metered_model.py` | Adds up the tokens and the estimated cost of each model in one API run. | Used by API runs |
-| `inference/model_catalog.py` | Asks each provider if the configured models are available. Lists the models that a provider offers. | Used by the dashboard and the settings |
+| `inference/model_catalog.py` | Asks each provider if the configured models are available. | Used by the dashboard |
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
 | `datasets/` | Imports a joined Parquet file. Previews and saves [selections](#datasets-and-selections) by group. | Done |
 | `pipeline/` | Reports available workflows and the active policy version. `runtime.py` builds a `PipelineRuntime` from the models, keeps the current one at `app.state.runtimes.current` and closes all clients at shutdown. | Done |
-| `settings/` | Reads, checks and saves the [model settings](#saved-model-settings). | Done |
+| `settings/` | Reads, checks and saves the [model choices](#model-choices). | Done |
 | `runs/` | Does translation and validation in chunks as [API runs](#api-runs). `RunService` owns the list, detail and pair reads. Stores checkpoints, counts and per-pair verdicts. | Trial run and production |
 
 `rules.py` has a known false alarm: a number in words that becomes a digit in the translation.

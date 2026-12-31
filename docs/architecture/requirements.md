@@ -49,7 +49,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-CON-2 | Review Console | Start, monitor, cancel and resume API runs | Implemented | [Local development](../development/local-development.md#run-translation-and-validation) |
 | FR-CON-3 | Review Console | Review pending translations in a two-pane layout | Implemented | [Local development](../development/local-development.md#review-translations) |
 | FR-CON-4 | Review Console | Run the batch gate and read its report | Implemented | [Local development](../development/local-development.md#run-the-batch-gate) |
-| FR-CON-5 | Review Console | Change the provider connection, models and prices without a restart | Implemented | [Local development](../development/local-development.md#change-the-models-from-the-console) |
+| FR-CON-5 | Review Console | Choose the model of each role from the configured list without a restart | Implemented | [Local development](../development/local-development.md#choose-the-models-on-the-console) |
 
 ## Non-functional requirements
 
@@ -69,7 +69,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | NFR-SEC-1 | Security | The API has no login; bind to localhost only | Image binds `0.0.0.0`; documented `docker run -p 127.0.0.1:8000:8000` limits host exposure | Partial |
 | NFR-SEC-2 | Security | Cross-origin POST requires `application/json` | 415 for browser-origin POST without JSON content type | Implemented |
 | NFR-SEC-3 | Security | ZIP members with unsafe paths, symlinks or encryption are refused | Archive validator rejects before reading | Implemented |
-| NFR-SEC-4 | Security | API keys stay in the environment, `.env` or the saved settings | Never committed or returned by the API; the saved file has mode `0600`, and each saved key is bound to one base URL | Implemented |
+| NFR-SEC-4 | Security | API keys stay in the environment or `.env` | Never committed, saved or returned by the API | Implemented |
 | NFR-OBS-1 | Observability / Cost | Each run records token usage and estimated cost per model | `MeteredModel` accumulates usage in the run summary | Implemented |
 | NFR-OBS-2 | Observability / Cost | Each model call, cache hit and retry goes to a local log | Structured logging at INFO level | Partial |
 | NFR-OBS-3 | Observability / Cost | Traces export to MLflow for analysis | Not connected yet | Planned |

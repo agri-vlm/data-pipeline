@@ -418,6 +418,11 @@ def pilot_config(workspace) -> Path:
 
 
 def test_locked_file_preserves_only_explicit_app_settings_and_uses_relative_paths(workspace, pilot_config):
+    # The source YAML lists model options; the locked file carries them so the console offers the same list.
+    config = yaml.safe_load(pilot_config.read_text(encoding="utf-8"))
+    config["model_options"] = {"opt-a": {"model": "openai:alpha", "settings": {"thinking": "low"}}}
+    pilot_config.write_text(yaml.safe_dump(config), encoding="utf-8")
+
     workspace.config = load_pipeline_config(pilot_config)
     workspace.complete("refine", "refine-round-1.csv")
     workspace.complete("grid", "grid.csv")
@@ -429,6 +434,7 @@ def test_locked_file_preserves_only_explicit_app_settings_and_uses_relative_path
     assert str(workspace.root) not in json.dumps(locked)
     assert locked["app"] == {"title": "Pilot", "data_dir": "../../outputs"}
     assert load_pipeline_config(path).app.data_dir.resolve() == workspace.root / "outputs"
+    assert locked["model_options"] == {"opt-a": {"model": "openai:alpha", "settings": {"thinking": "low"}}}
 
 
 def test_command_builds_the_models_of_every_candidate_and_reports_a_refusal(

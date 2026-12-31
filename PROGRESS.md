@@ -1,5 +1,16 @@
 # Progress
 
+### 2026-12-31 10:05 UTC+07:00 — Deterministic batch gate and batch report (#38)
+
+| Commit | Change |
+|---|---|
+| `27b7d0e` feat(validation): add deterministic batch gate and report storage | The gate runs the four deterministic checks under the run lock and saves one atomic report per gate run. |
+| `c763c66` feat(console): connect batches screen to batch gate api | Operators run the batch gate and inspect findings and gate history from the Batches screen. |
+| `a2ea26c` test(validation): cover deterministic batch gate and console flow | Unit, API and Chromium tests verify completeness, source integrity, text tampering, merge conflicts and UI state. |
+| `ff0391c` docs(validation): document deterministic batch gate and routes | Architecture and local guides record the deterministic rules, report schema and run gate endpoints. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, 509 backend tests and 11 Chromium E2E tests passed; live console UI verified.
+
 ### 2026-12-30 12:05 UTC+07:00 — Review fixes for raw source ingestion (#48)
 
 | Commit | Change |

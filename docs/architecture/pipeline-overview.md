@@ -140,7 +140,7 @@ The estimated cost uses `input_price` and `output_price` of the same model in th
 | Direct request to `/translation` or `/validation` | `<app.data_dir>/runs/<run_id>/` |
 | Calibration | `<app.data_dir>/calibration/<run_id>/`, with the [calibration files](calibration.md#commands) |
 
-The first two folders contain `translations.jsonl`, `validations.jsonl` and one policy file for each stage. Each policy file pins the settings of its stage.
+The first two folders contain `translations.jsonl`, `validations.jsonl` and one policy file for each stage. Each policy file pins the settings of its stage. An API run folder also holds `gate-reports/<gate_run_id>.json`, one atomic file per batch gate run. The batch gate and its report are described in [Batch gate](batch-gate.md#batch-report).
 
 The checkpoint of an API run is `<app.data_dir>/api-runs/<run_id>.json`. A lock file beside it permits only one active execution. A run ID is unique across the two modes.
 
@@ -175,7 +175,7 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `validation/rules.py` | Checks one translated pair (`5.1`). `check_pair()` returns a list of flags, each with the rule, its details, severity and field. | Done |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Done |
 | `reviews/` | Saves decisions and revised text in PostgreSQL. Checks translations before acceptance. | Trial and production runs |
-| `validation/gate.py` | Does the batch checks (`7`). | Planned |
+| `validation/gate.py` | Does the deterministic batch checks (`7.1`, same English source, checked text unchanged, no incorrect merges) and saves the batch report under the run lock. | Deterministic checks done; blind audit and statistical checks planned |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the text-only check and the reference gap |
 | `inference/metered_model.py` | Adds up the tokens and the estimated cost of each model in one API run. | Used by API runs |
 | `inference/model_catalog.py` | Asks each provider if the configured models are available. | Used by the dashboard |

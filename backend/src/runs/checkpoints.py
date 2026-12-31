@@ -2,14 +2,20 @@
 
 import fcntl
 import json
+import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
+from pydantic import ValidationError
+
 from src.runs.schema import RunCheckpoint, RunSummary
-from src.runs.store import RunConflict
-from src.validation.schema import PairVerdict
+from src.runs.store import RunConflict, load_translations_from_directory
+from src.translation.schema import TranslatedPair
+from src.validation.schema import BatchGateReport, PairVerdict
+
+logger = logging.getLogger(__name__)
 
 
 class Checkpoints:
@@ -111,3 +117,59 @@ class Checkpoints:
         for verdict in self.read_verdicts(summary):
             if verdict.pair_id in completed:
                 yield verdict
+
+    def read_verdicts_strict(self, summary: RunSummary) -> list[PairVerdict]:
+        """Read every verdict row, rejecting a truncated, foreign or duplicate artifact.
+
+        A missing file returns no verdicts, so the completeness check can name every missing pair.
+        """
+        path = self.root / summary.mode / summary.run_id / "validations.jsonl"
+        verdicts = []
+        seen = set()
+        try:
+            with path.open(encoding="utf-8") as rows:
+                for line in rows:
+                    if not line.endswith("\n"):
+                        raise RunConflict("Truncated validation artifact. Check the run before gating.")
+                    try:
+                        verdict = PairVerdict.model_validate_json(line)
+                    except ValidationError as error:
+                        raise RunConflict("Invalid validation artifact line.") from error
+                    if verdict.run_id != summary.run_id:
+                        raise RunConflict(f"Verdict for pair {verdict.pair_id} belongs to another run.")
+                    if verdict.batch_id != summary.selection_id:
+                        raise RunConflict(f"Verdict for pair {verdict.pair_id} belongs to another batch.")
+                    key = (verdict.pair_id, verdict.attempt)
+                    if key in seen:
+                        raise RunConflict(f"Duplicate verdict for pair {verdict.pair_id} attempt {verdict.attempt}.")
+                    seen.add(key)
+                    verdicts.append(verdict)
+        except FileNotFoundError:
+            return []
+        return verdicts
+
+    def read_translations_strict(self, summary: RunSummary) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
+        """Read the translations and the SHA-256 of their policy, rejecting a corrupt artifact."""
+        return load_translations_from_directory(self.root / summary.mode / summary.run_id, summary.run_id)
+
+    def save_gate_report(self, summary: RunSummary, report: BatchGateReport) -> None:
+        """Write one gate report atomically under the run folder, never in the api-runs root."""
+        directory = self.root / summary.mode / summary.run_id / "gate-reports"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{report.gate_run_id}.json"
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(report.model_dump_json(), encoding="utf-8")
+        temporary.replace(path)
+
+    def read_gate_reports(self, summary: RunSummary) -> list[BatchGateReport]:
+        """Read every valid saved gate report of a run, newest first."""
+        directory = self.root / summary.mode / summary.run_id / "gate-reports"
+        if not directory.is_dir():
+            return []
+        reports = []
+        for path in directory.glob("*.json"):
+            try:
+                reports.append(BatchGateReport.model_validate_json(path.read_bytes()))
+            except (OSError, ValidationError) as error:
+                logger.warning("Skipping corrupt gate report %s: %s", path.name, error)
+        return sorted(reports, key=lambda report: report.created_at, reverse=True)

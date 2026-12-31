@@ -22,6 +22,38 @@ class RunConflict(Exception):
     """The request conflicts with the run's policy, lock or saved data."""
 
 
+def load_translations_from_directory(directory: Path, run_id: str) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
+    """Read translations and policy SHA-256 strictly, iterating lines directly so Unicode separators stay intact."""
+    policy_path = directory / "translation-policy.json"
+    artifact_path = directory / "translations.jsonl"
+    if not policy_path.is_file() or not artifact_path.is_file():
+        raise RunConflict("Missing translation artifact or policy for this run")
+    policy_bytes = policy_path.read_bytes()
+    try:
+        json.loads(policy_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise RunConflict("Invalid translation policy artifact") from error
+    policy_sha256 = hashlib.sha256(policy_bytes).hexdigest()
+
+    translations: dict[tuple[str, int], TranslatedPair] = {}
+    try:
+        with artifact_path.open(encoding="utf-8") as rows:
+            for line in rows:
+                if not line.endswith("\n"):
+                    raise RunConflict("Invalid translation artifact. Check the run before validating.")
+                try:
+                    pair = TranslatedPair.model_validate_json(line)
+                except ValidationError as error:
+                    raise RunConflict("Invalid translation artifact line") from error
+                key = (pair.pair_id, pair.attempt)
+                if pair.run_id != run_id or key in translations:
+                    raise RunConflict("Invalid or duplicate translation entry in artifact")
+                translations[key] = pair
+    except UnicodeDecodeError as error:
+        raise RunConflict("Invalid translation artifact encoding") from error
+    return translations, policy_sha256
+
+
 class RunStore:
     """Manage the files that translation and validation share."""
 
@@ -91,35 +123,7 @@ class RunStore:
         return saved
 
     def load_translations(self, run_id: str) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
-        directory = self._root / run_id
-        policy_path = directory / "translation-policy.json"
-        artifact_path = directory / "translations.jsonl"
-        if not policy_path.is_file() or not artifact_path.is_file():
-            raise RunConflict("Missing translation artifact or policy for this run")
-        policy_bytes = policy_path.read_bytes()
-        try:
-            json.loads(policy_bytes.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise RunConflict("Invalid translation policy artifact") from error
-        policy_sha256 = hashlib.sha256(policy_bytes).hexdigest()
-
-        translations: dict[tuple[str, int], TranslatedPair] = {}
-        try:
-            content = artifact_path.read_text(encoding="utf-8")
-        except UnicodeDecodeError as error:
-            raise RunConflict("Invalid translation artifact encoding") from error
-        for line in content.splitlines(keepends=True):
-            if not line.endswith("\n"):
-                raise RunConflict("Invalid translation artifact. Check the run before validating.")
-            try:
-                pair = TranslatedPair.model_validate_json(line)
-            except ValidationError as error:
-                raise RunConflict("Invalid translation artifact line") from error
-            key = (pair.pair_id, pair.attempt)
-            if pair.run_id != run_id or key in translations:
-                raise RunConflict("Invalid or duplicate translation entry in artifact")
-            translations[key] = pair
-        return translations, policy_sha256
+        return load_translations_from_directory(self._root / run_id, run_id)
 
     @staticmethod
     def read_verdicts(

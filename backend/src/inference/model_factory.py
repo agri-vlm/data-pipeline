@@ -35,6 +35,10 @@ class RoleModelConfig(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
 
 
+class MissingApiKeyError(ValueError):
+    """A used provider has no key that fits its effective base URL."""
+
+
 def build_providers(
     provider_configs: Mapping[str, ProviderConfig],
     role_configs: Mapping[str, RoleModelConfig],
@@ -58,7 +62,10 @@ def build_providers(
             continue
         api_key = api_keys.get(name)
         if not api_key:
-            raise ValueError(f"providers.{name}: {name.upper()}_API_KEY is not set")
+            raise MissingApiKeyError(
+                f"providers.{name}: {name.upper()}_API_KEY is not set and no saved key fits this base URL. "
+                f"Enter a key on the console or set {name.upper()}_API_KEY."
+            )
         providers[name] = provider_class(base_url=config.base_url, api_key=api_key.get_secret_value())
     return providers
 

@@ -5,8 +5,11 @@ import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 
 import psycopg
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from psycopg_pool import ConnectionPool
 
 from src.app_config import app_config, load_pipeline_config
@@ -32,8 +35,9 @@ from src.reviews.service import ReviewService
 from src.reviews.store import ReviewRepository
 from src.runs.checkpoints import Checkpoints
 from src.runs.router import router as runs_router
+from src.settings.resolve import resolve_api_keys, resolve_effective_config
 from src.settings.router import router as settings_router
-from src.settings.service import SettingsService, resolve_effective_config
+from src.settings.service import SettingsService
 from src.settings.store import SettingsStore
 from src.translation.router import router as translation_router
 from src.validation.gate import BatchGateService
@@ -78,12 +82,14 @@ async def lifespan(app: FastAPI):
         runtimes = PipelineRuntimes(app_config.pipeline.config_path, datasets, checkpoints, reviews)
         # Push close() after the pool so the runs stop before the pool closes.
         stack.push_async_callback(runtimes.close)
-        api_keys = {"openai": app_config.openai.api_key}
+        env_keys = {"openai": app_config.openai.api_key}
         settings_store = SettingsStore(config.app.data_dir / "settings")
         effective_config = resolve_effective_config(config, settings_store.load_models())
+        resolved = resolve_api_keys(config, effective_config, settings_store.load_api_keys(), env_keys)
+        api_keys = {name: key.secret for name, key in resolved.items()}
         runtimes.current = await runtimes.build(effective_config, api_keys)
         app.state.runtimes = runtimes
-        app.state.settings = SettingsService(config, settings_store, runtimes, api_keys)
+        app.state.settings = SettingsService(config, settings_store, runtimes, env_keys)
         yield
 
 
@@ -99,8 +105,16 @@ api_v1.include_router(validation_router)
 api_v1.include_router(reviews_router)
 api_v1.include_router(settings_router)
 
+
+def validation_error_response(request: Request, error: RequestValidationError) -> JSONResponse:
+    """Answer 422 without the echoed input, so a secret in the body never leaks."""
+    errors = [{key: value for key, value in item.items() if key != "input"} for item in error.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
 app = FastAPI(title=app_config.app_title, version="0.1.0", lifespan=lifespan)
 app.add_exception_handler(psycopg.Error, database_unavailable)
+app.add_exception_handler(RequestValidationError, validation_error_response)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],

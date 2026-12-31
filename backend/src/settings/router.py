@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from src.inference.model_factory import MissingApiKeyError
 from src.settings.schema import ModelsSettings, ModelsSettingsInput
 from src.settings.service import SettingsService
 
@@ -24,6 +25,7 @@ def read_models(service: Service) -> ModelsSettings:
 
 @router.put("/models", response_model=ModelsSettings)
 async def save_models(body: ModelsSettingsInput, service: Service) -> ModelsSettings:
-    if any(provider.api_key is not None for provider in body.providers):
-        raise HTTPException(422, "Saving API keys is not supported yet.")
-    return await service.save_models(body)
+    try:
+        return await service.save_models(body)
+    except MissingApiKeyError as error:
+        raise HTTPException(422, str(error)) from error

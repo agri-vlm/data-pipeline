@@ -243,11 +243,19 @@ function renderRun() {
     `<button class="btn primary" data-act="pipeline_control" data-id="${running ? 'cancel' : 'resume'}" ${pipeline.pending ? 'disabled' : ''}>${running ? 'Cancel' : 'Resume'}</button>` : '';
   const title = run ? runName(run) : 'Run';
   const policy = run?.policy_version ? ', policy ' + esc(run.policy_version) : '';
+  const promptLinks = pipeline.runLinks
+    ? `, <a href="#/prompts?kind=translation&version=${pipeline.runLinks.translation.version}">Translation v${pipeline.runLinks.translation.version}</a>` +
+      `, <a href="#/prompts?kind=validation&version=${pipeline.runLinks.validation.version}">Validation v${pipeline.runLinks.validation.version}</a>`
+    : '';
+  if (run && pipeline.runId && !pipeline.runLinks && !pipeline.runLinksPending && run.validated > (pipeline.runLinksAttemptedValidated ?? -1)) {
+    pipeline.runLinksAttemptedValidated = run.validated;
+    loadRunPromptLinks(pipeline.runId);
+  }
   const pendingCount = run?.counts_by_status?.pending || 0;
   const reviewLink = `<a class="btn" href="#/queue?run=${encodeURIComponent(pipeline.runId)}&kind=qa_validation"><i class="ph ph-tray"></i>Review queue${pendingCount ? ` (${fmt(pendingCount)})` : ''}</a>`;
   const actions = `<div class="row"><a class="btn" href="#/dashboard">Run history</a>${reviewLink}${refreshButton('sm', 'pipeline_refresh', !!pipeline.pending)}${control}</div>`;
   const list = `<div class="pipeline-run">
-    ${head(`<span title="${esc(pipeline.runId)}">${esc(title)}</span>`, run ? describeRun(run) + policy : esc(pipeline.runId), actions)}
+    ${head(`<span title="${esc(pipeline.runId)}">${esc(title)}</span>`, run ? describeRun(run) + policy + promptLinks : esc(pipeline.runId), actions)}
     ${pipeline.pending || pipeline.error ? pipeline.notice() : ''}
     ${run ? renderRunProgress(run) + renderPairActivity(run) : ''}
   </div>`;
@@ -257,10 +265,29 @@ function renderRun() {
 }
 
 ACTIONS.trace_source = el => { const state = edaState(); Object.assign(state, { source: state.source === el.dataset.id ? '' : el.dataset.id, find: '' }); };
-ACTIONS.pipeline_refresh = () => pipeline.loadRuns();
+ACTIONS.pipeline_refresh = () => {
+  pipeline.loadRuns();
+  if (pipeline.runId && !pipeline.runLinks) loadRunPromptLinks(pipeline.runId);
+};
 ACTIONS.pipeline_control = el => pipeline.loadRuns(el.dataset.id);
 ACTIONS.run_filter = el => { pipeline.filter = el.dataset.key; pipeline.pairId = ''; };
 ACTIONS.follow_run = () => { pipeline.pairId = ''; };
+
+// The prompt versions of the open run, linked to the prompts screen.
+async function loadRunPromptLinks(runId) {
+  if (pipeline.runLinksPending) return;
+  pipeline.runLinksPending = true;
+  try {
+    const response = await fetch(`${SERVER}${API}/prompts/runs/${encodeURIComponent(runId)}`, { cache: 'no-store' });
+    if (!response.ok) return;
+    const links = await response.json();
+    if (pipeline.runId !== runId) return;
+    pipeline.runLinks = links;
+    if (route() === 'dashboard') render();
+  } catch (_) { /* A run without recorded prompts keeps no links. */ } finally {
+    pipeline.runLinksPending = false;
+  }
+}
 ACTIONS.inspect_pair = el => {
   pipeline.pairId = el.dataset.id;
   if (matchMedia('(max-width: 900px)').matches) {
@@ -276,11 +303,21 @@ SCREENS.dashboard = {
     const id = new URLSearchParams(location.hash.split('?')[1]).get('run');
     if (first || id !== pipeline.runId) {
       pipeline.runId = id;
+      pipeline.runLinks = null;
+      pipeline.runLinksPending = false;
+      pipeline.runLinksAttemptedValidated = -1;
+      if (id) loadRunPromptLinks(id);
       if (!id) ACTIONS.health_check();
       pipeline.loadRuns();
     }
   },
-  unmount() { pipeline.stop(); edaState().find = ''; },
+  unmount() {
+    pipeline.stop();
+    pipeline.runLinks = null;
+    pipeline.runLinksPending = false;
+    pipeline.runLinksAttemptedValidated = -1;
+    edaState().find = '';
+  },
   opened: () => pipeline.runId && (pipeline.run ? runName(pipeline.run) : 'Run'),
   close() { go('dashboard'); }
 };

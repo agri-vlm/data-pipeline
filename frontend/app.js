@@ -11,7 +11,7 @@ const S = {};         // per-screen UI state, kept across navigation
 // A count may be a function so the sidebar follows the data as it changes.
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four'], ['activity', 'Activity', 'ph-clock-counter-clockwise'], ['settings', 'Settings', 'ph-gear-six']] },
-  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length + pipeline.rawSources.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
+  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length + pipeline.rawSources.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['prompts', 'Prompts', 'ph-file-text'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => queueCount()], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()]] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
@@ -24,6 +24,7 @@ const STATE_TAG = {
   REJECTED: 'bad', FAILED: 'bad', 'NOT FOUND': 'bad', 'NO CREDIT': 'bad', 'LIMIT REACHED': 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
   QUEUED: 'mute', CANCELLED: 'mute', 'NOT RUN': 'mute', LOCKED: 'mute', UNSURE: 'mute', TRAIN: 'mute', VAL: 'mute', TEST: 'info', INGESTED: 'ok',
+  ACTIVE: 'ok', PRODUCTION: 'info', YAML: 'mute',
   'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', PUBLISHED: 'ok', READY: 'ok', 'READY FOR AUDIT': 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
 };
 const KIND_ICON = { link_pair: 'ph-link', quarantine: 'ph-lock-simple', qa_validation: 'ph-translate', label_conflict: 'ph-tag', leakage_audit: 'ph-eye-slash', relabel: 'ph-pencil-simple-line', unknown: 'ph-question', human_flag: 'ph-flag' };

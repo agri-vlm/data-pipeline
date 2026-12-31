@@ -80,6 +80,53 @@ ACTIONS.cal_save = () => {
   requestCalibration('Saving grades', '/grades', 'PUT', { revision, grades });
 };
 
+// The active prompt versions and the production state come from the prompts screen state.
+function loadPromptsOverview() {
+  fetch(`${SERVER}${API}/prompts`, { cache: 'no-store' })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((overview) => {
+      if (!overview) return;
+      promptsOverview = overview;
+      if (route() === 'calibration') render();
+    })
+    .catch(() => {});
+}
+
+ACTIONS.cal_activate_production = () => {
+  if (cal.busy || !cal.run) return;
+  cal.busy = 'Activating production';
+  cal.error = '';
+  render();
+  fetch(`${SERVER}${API}/prompts/production/activate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ calibration_run_id: cal.run.run_id }),
+  })
+    .then(async (response) => {
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const detail = result?.detail;
+        throw new Error(Array.isArray(detail) ? detail.map((item) => item.msg).join(' ') : detail || response.statusText);
+      }
+      promptsOverview = result;
+      refreshPipelineConfig();
+    })
+    .catch((error) => { cal.error = error.message; })
+    .finally(() => {
+      cal.busy = '';
+      if (route() === 'calibration') render();
+    });
+};
+
+// The active prompt versions, with links to the prompts screen.
+function renderActivePrompts() {
+  if (!promptsOverview) return '';
+  const link = (kind, family) => family.active_version
+    ? `<a href="#/prompts?kind=${kind}&version=${family.active_version}">${kind === 'translation' ? 'Translation' : 'Validation'} v${family.active_version}</a>`
+    : `<span class="muted">No ${kind} prompt</span>`;
+  return `<div class="cal-line">Active prompts: ${link('translation', promptsOverview.translation)}, ${link('validation', promptsOverview.validation)}</div>`;
+}
+
 function renderBlindSheet(items) {
   const index = cal.index, item = items[index], graded = items.filter((row) => row.has_error !== null).length;
   const text = (language, title) => `<section><h3>${title}</h3><p>${esc(item['question_' + language])}</p><p>${esc(item['answer_' + language])}</p></section>`;
@@ -105,9 +152,13 @@ function renderCalibrationRun(run) {
   const title = CAL_STEPS[run.step][0];
   let body;
   if (run.status === 'locked') {
-    body = `${status('LOCKED')} <b>${esc(run.policy_version)}</b><p>To use this policy, restart the API with the locked.yaml file of this run.</p>`;
+    const inProduction = promptsOverview?.production?.active && promptsOverview.production.calibration_run_id === run.run_id;
+    body = `${status('LOCKED')} <b>${esc(run.policy_version)}</b>` + (inProduction
+      ? '<p><span class="tag t-ok">ACTIVE IN PRODUCTION</span></p><p class="hint">New production runs start on this policy.</p>'
+      : `<p>To use this policy, activate it for production. New runs start on it without a restart.</p>
+         <div class="cal-line"><button class="btn primary" data-act="cal_activate_production" ${cal.busy ? 'disabled' : ''}>Activate for production</button></div>`);
   } else if (run.status === 'failed') {
-    const advice = run.step === 'refine' ? 'Update the prompts, restart the API and open this run again.' : 'Read the report before you start a new run.';
+    const advice = run.step === 'refine' ? 'Update the prompts on the Prompts screen and open this run again.' : 'Read the report before you start a new run.';
     body = `${status('FAILED')} ${advice}`;
   } else {
     body = `<div class="cal-line"><button class="btn primary" data-act="cal_step" ${cal.busy ? 'disabled' : ''}>Run ${title}</button>
@@ -135,11 +186,13 @@ SCREENS.calibration = {
         <button class="btn sm" data-act="cal_clear" ${busy ? 'disabled' : ''}>Switch run</button>
       </div>` : '<span class="hint">A new run uses the configured Parquet file. <a href="#/sources">Select a sample</a></span>'}
       <ol class="cal-steps">${steps}</ol>
+      ${renderActivePrompts()}
       ${busy ? `<div role="status" class="cal-line">${stIcon('run')} ${esc(busy)}</div>` : ''}
       ${error ? `<div role="alert" class="msg">${esc(error)}</div>` : ''}
       ${run ? renderCalibrationRun(run) : ''}`;
   },
   mount(page, first) {
+    if (first) loadPromptsOverview();
     if (!first || cal.busy) return;
     let selection;
     try { selection = sessionStorage.getItem('calibration.selection'); } catch (_) { /* Use the configured source. */ }

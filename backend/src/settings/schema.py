@@ -1,11 +1,24 @@
 """Request and response models for the model settings API."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, SecretStr, StringConstraints
 from pydantic_ai.settings import ThinkingLevel
 
 from src.inference.metered_model import ModelPrice
+
+
+def _check_url(value: str) -> str:
+    """Refuse an invalid URL but keep the text, because a key is bound to the exact base URL."""
+    HttpUrl(value)
+    # HttpUrl drops a tab or a line break, but the provider client refuses it.
+    if not value.isprintable():
+        raise ValueError("The URL has an invalid character")
+    return value
+
+
+BaseUrl = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_check_url)]
+ApiKey = Annotated[SecretStr, Field(min_length=1)]
 
 
 class ProviderInput(BaseModel):
@@ -14,8 +27,8 @@ class ProviderInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    base_url: str | None
-    api_key: SecretStr | None = None
+    base_url: BaseUrl | None
+    api_key: ApiKey | None = None
 
 
 class RoleSettings(BaseModel):
@@ -45,8 +58,8 @@ class ModelCheckInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: str
-    base_url: str | None
-    api_key: SecretStr | None = None
+    base_url: BaseUrl | None
+    api_key: ApiKey | None = None
 
 
 class ProviderSettings(BaseModel):

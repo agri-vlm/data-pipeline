@@ -209,8 +209,8 @@ Open **Settings** to change the model of each role, the provider connection and 
 1. Enter the **API key**. Change the **Base URL** only for another address that accepts OpenAI requests.
 2. Select **Check connection**. The console asks the provider for its models. This uses no tokens.
 3. Enter the full model name of each role, for example `openai:gpt-6-luna`. Choose a **Thinking** level, or keep **Model default**.
-4. Enter the **Input price** and **Output price** in USD for one million tokens. Leave both empty if you do not need a cost estimate.
-5. Select **Save settings**. The API first asks the provider for each model that you changed. It saves nothing if a model is not available.
+4. Enter the **Input price** and **Output price** in USD for one million tokens. Leave both empty if you do not need a cost estimate. A calibration candidate then uses its price from the YAML file.
+5. Select **Save settings**. The API first asks the provider for each model that you changed. It saves nothing if a model is not available. The key needs permission to read models.
 
 The new models apply to new runs. A save is refused while a run is active, and a run that you resume must have the same models as at its start.
 

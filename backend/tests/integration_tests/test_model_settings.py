@@ -35,6 +35,13 @@ REFUSED_KEY = "fake-refused-key"
 WEB_PAGE_HOST = "web-page.example"
 INVALID_JSON_HOST = "invalid-json.example"
 UNREACHABLE_HOST = "unreachable.example"
+INVALID_BASE_URLS = {
+    "port": "http://localhost:80o0/v1",
+    "ipv6": "http://[::1/v1",
+    "scheme": "localhost:8000/v1",
+    "tab": "https://other-provider.example/\tv1",
+    "space": "https://other provider.example/v1",
+}
 MALFORMED_MODEL_LISTS = {
     "empty-model-list.example": {},
     "null-model-list.example": {"data": None},
@@ -262,15 +269,19 @@ def calibration_pipeline(tmp_path, monkeypatch):
 
 @pytest.fixture
 def provider_gate():
-    """Pause a provider answer until the test releases it, and set the token counts it reports."""
+    """Pause a model answer or the check of one model, and set the token counts of an answer."""
     gate = SimpleNamespace(
         pause=False,
         entered=threading.Event(),
         release=threading.Event(),
+        paused_check=None,
+        check_entered=threading.Event(),
+        check_release=threading.Event(),
         usage={"input_tokens": 1, "output_tokens": 1},
     )
     yield gate
     gate.release.set()
+    gate.check_release.set()
 
 
 @pytest.fixture
@@ -304,6 +315,9 @@ def provider(monkeypatch, provider_gate):
                 error = {"message": "Incorrect API key provided", "type": "invalid_request_error"}
                 return httpx2.Response(401, json={"error": error | {"code": "invalid_api_key"}}, request=request)
             model_id = request.url.path.removeprefix("/v1/models/")
+            if model_id == provider_gate.paused_check:
+                provider_gate.check_entered.set()
+                assert await asyncio.to_thread(provider_gate.check_release.wait, 5)
             if model_id == UNKNOWN_MODEL_ID:
                 error = {"message": "The model does not exist", "type": "invalid_request_error"}
                 return httpx2.Response(404, json={"error": error | {"code": "model_not_found"}}, request=request)
@@ -635,6 +649,24 @@ REFUSED_SAVES = [
         id="refused-key",
     ),
     pytest.param(
+        SAVE_BODY | {"providers": [{"name": "openai", "base_url": None, "api_key": REFUSED_KEY}]},
+        ("providers.openai",),
+        id="refused-key-alone",
+    ),
+    pytest.param(
+        SAVE_BODY | {"providers": [{"name": "openai", "base_url": None, "api_key": ""}]},
+        ("api_key",),
+        id="empty-key",
+    ),
+    *(
+        pytest.param(
+            SAVE_BODY | {"providers": [{"name": "openai", "base_url": base_url, "api_key": SAVED_KEY}]},
+            ("base_url",),
+            id=f"base-url-{name}",
+        )
+        for name, base_url in INVALID_BASE_URLS.items()
+    ),
+    pytest.param(
         SAVE_BODY | {"providers": [{"name": "openai", "base_url": None}, {"name": "demo", "base_url": None}]},
         ("providers.demo",),
         id="unknown-provider",
@@ -829,6 +861,76 @@ def test_put_is_refused_while_a_run_is_starting(validation_pipeline, provider, t
         assert_saved_settings_unchanged(client, tmp_path, baseline)
 
 
+def send_in_thread(send):
+    """Send one request in a thread. `answer` holds the response after the thread ends."""
+    answer = {}
+    thread = threading.Thread(target=lambda: answer.update(response=send()))
+    thread.start()
+    return thread, answer
+
+
+def test_put_is_refused_when_a_run_starts_during_the_model_check(
+    validation_pipeline, provider, provider_gate, tmp_path
+):
+    with TestClient(app, raise_server_exceptions=False) as client:
+        baseline = save_baseline(client, tmp_path, SAVE_BOTH_BODY)
+        provider_gate.paused_check = TARGET_MODEL.removeprefix("openai:")
+        saving, saved = send_in_thread(lambda: client.put(SETTINGS_URL, json=SAVE_TARGET_BODY))
+        assert provider_gate.check_entered.wait(5)
+        provider_gate.pause = True
+        running, finished = send_in_thread(lambda: start_dry_run(client, tmp_path, "late-run"))
+        assert provider_gate.entered.wait(5)
+
+        provider_gate.check_release.set()
+        saving.join(5)
+
+        assert saved["response"].status_code == 409, saved["response"].text
+        assert "late-run" in saved["response"].text
+        assert_saved_settings_unchanged(client, tmp_path, baseline)
+        provider_gate.release.set()
+        running.join(10)
+        assert finished["response"]["status"] == "completed", finished
+
+
+def test_a_second_put_waits_and_keeps_the_key_of_the_first(validation_pipeline, provider, provider_gate):
+    key_body = SAVE_BOTH_BODY | {"providers": SAVE_KEY_BODY["providers"]}
+    with TestClient(app, raise_server_exceptions=False) as client:
+        provider_gate.paused_check = SAVED_MODEL.removeprefix("openai:")
+        first, first_answer = send_in_thread(lambda: client.put(SETTINGS_URL, json=key_body))
+        assert provider_gate.check_entered.wait(5)
+        second, second_answer = send_in_thread(lambda: client.put(SETTINGS_URL, json=SAVE_TARGET_BODY))
+        second.join(0.3)
+        assert second.is_alive()
+
+        provider_gate.check_release.set()
+        first.join(5)
+        second.join(5)
+
+        assert first_answer["response"].status_code == 200, first_answer["response"].text
+        assert second_answer["response"].status_code == 200, second_answer["response"].text
+        settings = client.get(SETTINGS_URL).json()
+    assert settings["roles"][0]["model"] == TARGET_MODEL
+    assert settings["providers"][0]["key_source"] == "saved"
+
+
+def test_a_translation_that_runs_during_a_put_finishes_with_the_old_model(validation_pipeline, provider, provider_gate):
+    with TestClient(app, raise_server_exceptions=False) as client:
+        provider_gate.pause = True
+        translating, answer = send_in_thread(
+            lambda: client.post(TRANSLATION_URL, json=BATCH | {"pair_ids": ["a", "b"]})
+        )
+        assert provider_gate.entered.wait(5)
+
+        saved = client.put(SETTINGS_URL, json=SAVE_BOTH_BODY)
+
+        assert saved.status_code == 200, saved.text
+        provider_gate.release.set()
+        translating.join(5)
+        assert answer["response"].status_code == 200, answer["response"].text
+    # The second request goes out after the save, so the old client is still open.
+    assert [request["model"] for request in model_requests(provider)] == ["gpt-6-luna", "gpt-6-luna"]
+
+
 def test_put_checks_only_the_changed_model(validation_pipeline, provider):
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.put(SETTINGS_URL, json=SAVE_BOTH_BODY)
@@ -929,6 +1031,38 @@ def test_a_put_without_a_model_change_keeps_the_policy(policy_pipeline, provider
         status = client.get(PIPELINE_CONFIG_URL).json()
         assert status["active_policy_version"] == POLICY_VERSION
         assert status["capabilities"]["production"] is True
+
+
+def test_a_key_save_never_turns_on_a_policy_that_was_off_at_startup(policy_pipeline, provider):
+    locked = policy_pipeline.read_bytes()
+    edit_translation_prompt(policy_pipeline)
+    with TestClient(app) as client:
+        assert client.get(SETTINGS_URL).json()["active_policy_version"] is None
+        # The API still runs with the edited prompt that no final test approved.
+        policy_pipeline.write_bytes(locked)
+
+        response = client.put(SETTINGS_URL, json=KEEP_POLICY_KEY_BODY)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["active_policy_version"] is None
+        assert client.get(PIPELINE_CONFIG_URL).json()["capabilities"]["production"] is False
+
+
+@pytest.mark.parametrize(
+    "change_file",
+    [
+        pytest.param(lambda path: path.write_bytes(path.read_bytes() + b"# note\n"), id="edited"),
+        pytest.param(lambda path: path.unlink(), id="deleted"),
+    ],
+)
+def test_a_key_save_keeps_the_policy_when_the_locked_file_changes(policy_pipeline, provider, change_file):
+    with TestClient(app, raise_server_exceptions=False) as client:
+        change_file(policy_pipeline)
+
+        response = client.put(SETTINGS_URL, json=KEEP_POLICY_KEY_BODY)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["active_policy_version"] == POLICY_VERSION
 
 
 def test_a_put_with_the_yaml_values_gives_the_policy_back(policy_pipeline, provider):
@@ -1152,6 +1286,25 @@ def test_check_returns_502_when_the_model_list_is_malformed(pipeline, provider, 
     assert response.json()["detail"].startswith("providers.openai:")
     assert ENTERED_KEY not in response.text
     assert "entered-key" not in response.text
+
+
+@pytest.mark.parametrize("base_url", INVALID_BASE_URLS.values(), ids=INVALID_BASE_URLS)
+def test_check_refuses_an_invalid_base_url(pipeline, provider, base_url):
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post(CHECK_URL, json=CHECK_NEW_BASE_URL_WITH_KEY_BODY | {"base_url": base_url})
+
+    assert response.status_code == 422, response.text
+    assert "base_url" in response.text
+    assert ENTERED_KEY not in response.text
+    assert provider == []
+
+
+def test_check_ignores_spaces_around_the_base_url(pipeline, provider):
+    with TestClient(app) as client:
+        response = client.post(CHECK_URL, json=CHECK_NEW_BASE_URL_WITH_KEY_BODY | {"base_url": f" {NEW_BASE_URL} "})
+
+    assert response.status_code == 200, response.text
+    assert [request["url"] for request in provider] == [f"{NEW_BASE_URL}/models"]
 
 
 def test_check_refuses_a_non_json_content_type(pipeline, provider):

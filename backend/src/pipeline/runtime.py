@@ -57,8 +57,9 @@ class PipelineRuntimes:
         checkpoints: Checkpoints,
         reviews: ReviewService | None,
     ) -> None:
-        self._config_path = config_path
         self._yaml_config = yaml_config
+        # Read the locked file only at startup. A later edit of the file must not turn production on or off.
+        self._yaml_policy = RunDirectory.active_policy(yaml_config, config_path)
         self._datasets = datasets
         self._checkpoints = checkpoints
         self._reviews = reviews
@@ -74,9 +75,7 @@ class PipelineRuntimes:
             await self._stack.enter_async_context(provider)
         models = build_models(config.providers, config.models, providers)
         # While the override is active, production stays off, also after a restart.
-        policy = None
-        if config.has_same_models(self._yaml_config):
-            policy = RunDirectory.active_policy(config, self._config_path)
+        policy = self._yaml_policy if config.has_same_models(self._yaml_config) else None
         run_service = RunService(config, models, self._datasets, policy, self._checkpoints, self._reviews)
         self._stack.push_async_callback(run_service.close)
         translation = None

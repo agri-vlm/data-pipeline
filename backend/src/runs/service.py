@@ -188,6 +188,10 @@ class RunService:
             return self._reviews.apply_decisions(summary, pairs)
         return pairs
 
+    def active_run_ids(self) -> list[str]:
+        """The IDs of the runs this worker is still executing."""
+        return list(self._tasks)
+
     def _meter_models(self, summary: RunSummary) -> dict[str, Model]:
         if summary.usage is None:
             # The first part of this run has no token counts, so a total would be wrong.

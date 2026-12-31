@@ -27,6 +27,10 @@ class ModelPrice:
     input_price: float
     output_price: float
 
+    def __post_init__(self) -> None:
+        if self.input_price < 0 or self.output_price < 0:
+            raise ValueError("Prices cannot be negative")
+
 
 class MeteredModel(WrapperModel):
     """A model that adds each response to `totals`, which all models of one run share."""

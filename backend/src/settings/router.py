@@ -4,9 +4,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from src.inference.model_factory import MissingApiKeyError
 from src.settings.schema import ModelsSettings, ModelsSettingsInput
-from src.settings.service import SettingsService
+from src.settings.service import ActiveRuns, InvalidSettings, ModelCheckFailed, SettingsService
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -27,5 +26,9 @@ def read_models(service: Service) -> ModelsSettings:
 async def save_models(body: ModelsSettingsInput, service: Service) -> ModelsSettings:
     try:
         return await service.save_models(body)
-    except MissingApiKeyError as error:
+    except InvalidSettings as error:
         raise HTTPException(422, str(error)) from error
+    except ModelCheckFailed as error:
+        raise HTTPException(502, str(error)) from error
+    except ActiveRuns as error:
+        raise HTTPException(409, f"Wait for the active runs to finish: {error}") from error

@@ -265,6 +265,8 @@ function renderSample() {
 // The viewer stays outside the page, so a new render of the page does not close it.
 class SourceViewer {
   size = 10;
+  mode = 'reader';
+  cache = {};
   dialog = document.createElement('dialog');
 
   constructor() {
@@ -279,8 +281,14 @@ class SourceViewer {
   open(dataset) {
     this.dataset = dataset;
     this.pages = Math.ceil(dataset.total_pairs / this.size);
+    this.cache = {};
     this.dialog.innerHTML = `<div class="viewer-w">
-      <header><h2 id="viewer-title">${esc(sourceName(dataset.dataset_id))}</h2>${idText(dataset.dataset_id, 'dataset ID')}<button class="ib" data-act="viewer_close" aria-label="Close"><i class="ph ph-x"></i></button></header>
+      <header><h2 id="viewer-title">${esc(sourceName(dataset.dataset_id))}</h2>${idText(dataset.dataset_id, 'dataset ID')}
+        <div class="viewer-toggle" role="group" aria-label="View mode">
+          <button class="ib" data-act="viewer_mode" data-mode="reader" aria-label="Reader view" aria-pressed="${this.mode === 'reader'}" title="Reader view"><i class="ph ph-text-align-left"></i></button>
+          <button class="ib" data-act="viewer_mode" data-mode="table" aria-label="Table view" aria-pressed="${this.mode === 'table'}" title="Table view"><i class="ph ph-table"></i></button>
+        </div>
+        <button class="ib" data-act="viewer_close" aria-label="Close"><i class="ph ph-x"></i></button></header>
       <div class="viewer-b" tabindex="0"></div>
       <footer><span>${fmt(dataset.total_pairs)} samples</span><button class="ib" data-act="viewer_turn" data-step="-1" aria-label="Previous page"><i class="ph ph-caret-left"></i></button>
         <span role="status"></span><button class="ib" data-act="viewer_turn" data-step="1" aria-label="Next page"><i class="ph ph-caret-right"></i></button></footer></div>`;
@@ -289,25 +297,63 @@ class SourceViewer {
   }
 
   async show(page) {
-    const { dataset, dialog } = this;
+    const { dataset, dialog, cache } = this;
     this.page = page;
     dialog.querySelector('[role="status"]').textContent = `Page ${fmt(page + 1)} of ${fmt(this.pages)}`;
     const [previous, next] = dialog.querySelectorAll('[data-act="viewer_turn"]');
     previous.disabled = page === 0;
     next.disabled = page + 1 >= this.pages;
-    let content;
-    try {
-      const pairs = await pipeline.request(`/datasets/${dataset.dataset_id}/pairs?offset=${page * this.size}&limit=${this.size}`);
-      content = pairs.map((pair, i) => `<article><small><b>${fmt(page * this.size + i + 1)}</b><span>${esc(pair.pair_id)}</span></small><h3>${esc(pair.question_english)}</h3><p>${esc(pair.answer_english)}</p>
-        <small>${[`${pair.crop}, ${pair.disease}`, pair.question_type, pair.split].map(text => `<span>${esc(sentence(text))}</span>`).join('')}</small></article>`).join('');
-    } catch (error) {
-      content = `<p role="alert" class="msg">${esc(error.message)}</p>`;
+    let pairs = cache[page];
+    if (!pairs) {
+      try {
+        pairs = await pipeline.request(`/datasets/${dataset.dataset_id}/pairs?offset=${page * this.size}&limit=${this.size}`);
+      } catch (error) {
+        // A slow error must not replace a page that the user opened later.
+        if (this.dataset !== dataset || this.page !== page) return;
+        const body = dialog.querySelector('.viewer-b');
+        body.innerHTML = `<p role="alert" class="msg">${esc(error.message)}</p>`;
+        return;
+      }
+      // A slow answer must not replace a page or dataset that the user opened later.
+      if (this.dataset !== dataset || this.page !== page) return;
+      cache[page] = pairs;
     }
-    // A slow answer must not replace a page that the user opened later.
-    if (this.dataset !== dataset || this.page !== page) return;
-    const body = dialog.querySelector('.viewer-b');
-    body.innerHTML = content;
+    this.render(pairs, page);
+  }
+
+  render(pairs, page) {
+    const body = this.dialog.querySelector('.viewer-b');
+    if (this.mode === 'table') {
+      body.innerHTML = this.renderTable(pairs, page);
+    } else {
+      body.innerHTML = pairs.map((pair, i) => `<article><small><b>${fmt(page * this.size + i + 1)}</b><span>${esc(pair.pair_id)}</span></small><h3>${esc(pair.question_english)}</h3><p>${esc(pair.answer_english)}</p>
+        <small>${[`${pair.crop}, ${pair.disease}`, pair.question_type, pair.split].map(text => `<span>${esc(sentence(text))}</span>`).join('')}</small></article>`).join('');
+    }
     body.scrollTop = 0;
+  }
+
+  renderTable(pairs, page) {
+    const heads = [['#', 'num'], 'Pair ID', 'Question', 'Answer', 'Crop', 'Disease', 'Question type', 'Split'];
+    const rows = pairs.map((pair, i) => `<tr>
+      <td class="num muted">${fmt(page * this.size + i + 1)}</td>
+      <td class="id" title="${esc(pair.pair_id)}">${esc(compactId(pair.pair_id))}</td>
+      <td>${esc(pair.question_english)}</td>
+      <td>${esc(pair.answer_english)}</td>
+      <td>${esc(sentence(pair.crop))}</td>
+      <td>${esc(sentence(pair.disease))}</td>
+      <td>${esc(sentence(pair.question_type))}</td>
+      <td class="one-line">${esc(sentence(pair.split))}</td>
+    </tr>`).join('');
+    return table(heads, rows, { cls: 'viewer-table', empty: 'No pairs on this page.' });
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    this.dialog.querySelectorAll('[data-act="viewer_mode"]').forEach(btn => {
+      btn.setAttribute('aria-pressed', btn.dataset.mode === mode);
+    });
+    const pairs = this.cache[this.page];
+    if (pairs) this.render(pairs, this.page);
   }
 }
 const viewer = new SourceViewer();
@@ -388,6 +434,7 @@ ACTIONS.sample_source = el => {
 };
 ACTIONS.viewer_close = () => viewer.dialog.close();
 ACTIONS.viewer_turn = el => viewer.show(viewer.page + Number(el.dataset.step));
+ACTIONS.viewer_mode = el => viewer.setMode(el.dataset.mode);
 ACTIONS.sample_filter = el => {
   const { key, id } = el.dataset;
   const values = pipeline.options[key];

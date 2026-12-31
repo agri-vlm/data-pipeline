@@ -129,7 +129,21 @@ def test_console_with_local_api(tmp_path, monkeypatch):
                 page.locator(".p-side").get_by_text("Samples by split").wait_for()
                 page.locator('.sq[aria-pressed="true"]').click()
                 page.locator(".viewer article").first.wait_for()
+                # Switch to table view.
+                page.get_by_role("button", name="Table view").click()
+                page.locator(".viewer-table").wait_for()
+                page.locator(".viewer-table thead th").first.wait_for()
+                # Verify table columns.
+                page.locator(".viewer-table thead").get_by_text("Pair ID", exact=True).wait_for()
+                page.locator(".viewer-table thead").get_by_text("Question", exact=True).wait_for()
+                page.locator(".viewer-table thead").get_by_text("Answer", exact=True).wait_for()
+                # Navigate to page 2 in table mode.
                 page.get_by_role("button", name="Next page").click()
+                page.locator(".viewer").get_by_text("Page 2 of").wait_for()
+                page.locator(".viewer-table tbody tr").first.get_by_text("11", exact=True).wait_for()
+                # Switch back to reader view, should stay on page 2.
+                page.get_by_role("button", name="Reader view").click()
+                page.locator(".viewer article").first.wait_for()
                 page.locator(".viewer").get_by_text("Page 2 of").wait_for()
                 page.locator(".viewer article b").get_by_text("11", exact=True).wait_for()
                 page.keyboard.press("Escape")

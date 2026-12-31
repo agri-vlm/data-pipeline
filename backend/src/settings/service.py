@@ -133,8 +133,8 @@ class SettingsService:
             active = self._runtimes.current.run_service.active_run_ids()
             if active:
                 raise ActiveRuns(active)
-            # Write the keys first. A crash between the writes leaves the new key unused,
-            # so the next startup keeps the old consistent state.
+            # Write the keys first. After a crash between the writes, a new key still fits the old models.
+            # Only a save that also changes the base URL then needs the key again.
             self._store.save_api_keys(saved_keys)
             self._store.save_models(saved)
             self._runtimes.current = runtime
@@ -151,16 +151,15 @@ class SettingsService:
         provider = PROVIDER_CLASSES[name][0](base_url=body.base_url, api_key=key.get_secret_value())
         try:
             async with provider:
-                models = await list_provider_models(provider)
+                return ModelCheckResult(models=await list_provider_models(provider))
         except AuthenticationError as error:
             raise InvalidSettings(f"providers.{name}: the provider refused the key") from error
-        except (OpenAIError, AttributeError) as error:
-            # The SDK raises a plain AttributeError when a server answers 200 with a web page.
+        except (OpenAIError, AttributeError, TypeError, ValueError) as error:
+            # The SDK does not check a 200 answer, so a web page or another JSON shape fails with a plain error.
             # Name only the error type; the provider's own text can repeat a part of the key.
             raise ModelCheckFailed(
                 f"providers.{name}: no model list ({type(error).__name__}). Check the base URL and the key."
             ) from error
-        return ModelCheckResult(models=models)
 
     def _resolve_key(self, name: str, base_url: str | None) -> SecretStr | None:
         """Resolve the saved or environment key that fits the entered base URL, if one exists."""

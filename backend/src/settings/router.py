@@ -19,7 +19,8 @@ Service = Annotated[SettingsService, Depends(get_service)]
 
 
 @router.get("/models", response_model=ModelsSettings)
-def read_models(service: Service) -> ModelsSettings:
+async def read_models(service: Service) -> ModelsSettings:
+    # On the event loop, so a save cannot change the files and the runtime in the middle of the read.
     return service.read_models()
 
 

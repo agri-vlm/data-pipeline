@@ -920,8 +920,10 @@ def test_settings_half_filled_price_blocks_the_save(settings_console):
     }""")
 
     save = page.get_by_role("button", name="Save settings")
-    if save.is_enabled():
-        save.click()
+    assert save.is_enabled()
+    save.click()
+    alert = page.get_by_role("alert")
+    alert.get_by_text("Enter both prices of openai:gpt-6-luna, or leave both empty.").wait_for()
     sent = page.evaluate("() => window.__settingsRequests")
     saved = [request for request in sent if request["method"] == "PUT" and request["url"].endswith("/settings/models")]
     assert not saved

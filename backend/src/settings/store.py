@@ -50,7 +50,8 @@ class SavedApiKey(BaseModel):
 class SavedApiKeys(BaseModel):
     """The content of api-keys.json."""
 
-    model_config = ConfigDict(extra="forbid")
+    # A broken file stops the startup, and the error text must not repeat a key.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     providers: dict[str, SavedApiKey]
 

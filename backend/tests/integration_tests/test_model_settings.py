@@ -7,6 +7,7 @@ import logging
 import stat
 import threading
 import time
+import traceback
 from types import SimpleNamespace
 
 import duckdb
@@ -33,6 +34,11 @@ FAKE_KEY = "fake-test-key"
 REFUSED_KEY = "fake-refused-key"
 WEB_PAGE_HOST = "web-page.example"
 UNREACHABLE_HOST = "unreachable.example"
+MALFORMED_MODEL_LISTS = {
+    "empty-model-list.example": {},
+    "null-model-list.example": {"data": None},
+    "model-without-id.example": {"data": [{"object": "model"}]},
+}
 BATCH = {"run_id": "run1", "batch_id": "pilot"}
 SAVE_BODY = {
     "providers": [{"name": "openai", "base_url": None}],
@@ -280,6 +286,8 @@ def provider(monkeypatch, provider_gate):
         if request.url.host == WEB_PAGE_HOST:
             return httpx2.Response(200, html="<html>Not a provider</html>", request=request)
         if request.method == "GET" and request.url.path == "/v1/models":
+            if request.url.host in MALFORMED_MODEL_LISTS:
+                return httpx2.Response(200, json=MALFORMED_MODEL_LISTS[request.url.host], request=request)
             if request.headers.get("authorization") == f"Bearer {REFUSED_KEY}":
                 error = {"message": "Incorrect API key provided", "type": "invalid_request_error"}
                 return httpx2.Response(401, json={"error": error | {"code": "invalid_api_key"}}, request=request)
@@ -507,6 +515,26 @@ def test_a_saved_key_never_appears_in_a_response_or_a_log(pipeline, provider, ca
     assert SAVED_KEY not in caplog.text
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param('{"openai": "fake-secret-tail-12345"}', id="wrong-shape"),
+        pytest.param('{"providers": {"openai": {"key": "fake-secret-tail-12345"', id="cut-off"),
+    ],
+)
+def test_a_broken_key_file_never_shows_a_key_at_startup(pipeline, tmp_path, content):
+    settings = tmp_path / "settings"
+    settings.mkdir(parents=True, exist_ok=True)
+    (settings / "api-keys.json").write_text(content, encoding="utf-8")
+
+    with pytest.raises(Exception) as raised:
+        with TestClient(app):
+            pass
+
+    formatted = "".join(traceback.format_exception(raised.value))
+    assert "fake-secret-tail-12345" not in formatted
+
+
 def test_a_wrong_shape_request_with_a_key_hides_the_key(pipeline, provider):
     body = {name: value for name, value in SAVE_KEY_BODY.items() if name != "roles"}
     with TestClient(app) as client:
@@ -718,6 +746,68 @@ def test_put_returns_409_while_a_run_is_active(validation_pipeline, provider, pr
         retried = client.put(SETTINGS_URL, json=SAVE_TARGET_BODY)
         assert retried.status_code == 200, retried.text
         assert retried.json()["roles"][0] == {"role": "translation", "model": TARGET_MODEL, "thinking": "high"}
+
+
+def test_put_is_refused_while_a_run_is_starting(validation_pipeline, provider, tmp_path):
+    with TestClient(app, raise_server_exceptions=False) as client:
+        baseline = save_baseline(client, tmp_path, SAVE_BOTH_BODY)
+        imported = client.post(
+            "/api/v1/datasets/import",
+            content=(tmp_path / "pairs.parquet").read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        assert imported.status_code == 200, imported.text
+        selection = client.post(
+            "/api/v1/selections",
+            json={"dataset_id": imported.json()["dataset_id"], "sample_size": 2, "seed": 1, "method": "all"},
+        )
+        assert selection.status_code == 200, selection.text
+
+        started = {}
+
+        def start_run():
+            started["response"] = client.post(
+                RUNS_URL,
+                json={
+                    "run_id": "starting-run",
+                    "selection_id": selection.json()["selection_id"],
+                    "mode": "dry_run",
+                    "processing_size": 1,
+                    "auto_repair": False,
+                },
+            )
+
+        thread = threading.Thread(target=start_run)
+        lock = app.state.datasets.store.lock(exclusive=True)
+        lock.__enter__()
+        try:
+            thread.start()
+            lock_file = tmp_path / "api-runs" / "starting-run.lock"
+            deadline = time.monotonic() + 5
+            while not lock_file.exists():
+                if time.monotonic() >= deadline:
+                    pytest.fail("The run did not create its lock file")
+                time.sleep(0.01)
+
+            response = client.put(SETTINGS_URL, json=SAVE_TARGET_BODY)
+
+            assert response.status_code == 409, response.text
+            assert "starting-run" in response.text
+            assert_saved_settings_unchanged(client, tmp_path, baseline)
+        finally:
+            lock.__exit__(None, None, None)
+            thread.join(timeout=5)
+
+        assert not thread.is_alive()
+        assert started["response"].status_code == 200, started["response"].text
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            summary = client.get(f"{RUNS_URL}/starting-run").json()
+            if summary["status"] != "running":
+                break
+            time.sleep(0.01)
+        assert summary["status"] == "completed", summary
+        assert_saved_settings_unchanged(client, tmp_path, baseline)
 
 
 def test_put_checks_only_the_changed_model(validation_pipeline, provider):
@@ -1022,6 +1112,25 @@ def test_check_returns_502_when_the_provider_gives_no_model_list(pipeline, provi
     assert response.status_code == 502, response.text
     assert "providers.openai" in response.text
     assert ENTERED_KEY not in response.text
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        pytest.param("empty-model-list.example", id="empty-object"),
+        pytest.param("null-model-list.example", id="null-data"),
+        pytest.param("model-without-id.example", id="model-without-id"),
+    ],
+)
+def test_check_returns_502_when_the_model_list_is_malformed(pipeline, provider, host):
+    body = CHECK_NEW_BASE_URL_WITH_KEY_BODY | {"base_url": f"https://{host}/v1"}
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post(CHECK_URL, json=body)
+
+    assert response.status_code == 502, response.text
+    assert response.json()["detail"].startswith("providers.openai:")
+    assert ENTERED_KEY not in response.text
+    assert "entered-key" not in response.text
 
 
 def test_check_refuses_a_non_json_content_type(pipeline, provider):

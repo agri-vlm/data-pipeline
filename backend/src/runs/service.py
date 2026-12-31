@@ -40,11 +40,14 @@ class RunService:
         self._policy = policy
         self._checkpoints = checkpoints
         self._reviews = reviews
+        self._starting: set[str] = set()
         self._tasks: dict[str, asyncio.Task] = {}
         self._cancelled: set[str] = set()
 
     async def start(self, run_id: str, request: RunRequest | None = None) -> RunSummary:
         lock = self._checkpoints.acquire(run_id)
+        # The start awaits before its task exists. A settings save must already see the run.
+        self._starting.add(run_id)
         try:
             version = self._policy.version if self._policy else None
             checkpoint = self._checkpoints.load(run_id)
@@ -98,6 +101,8 @@ class RunService:
         except BaseException:
             lock.close()
             raise
+        finally:
+            self._starting.discard(run_id)
 
     def _save_with_selection(self, checkpoint: RunCheckpoint) -> None:
         """Save the checkpoint only while its dataset exists, so a delete always sees the reference."""
@@ -189,8 +194,8 @@ class RunService:
         return pairs
 
     def active_run_ids(self) -> list[str]:
-        """The IDs of the runs this worker is still executing."""
-        return list(self._tasks)
+        """The IDs of the runs that this worker starts or executes."""
+        return [*self._starting, *self._tasks]
 
     def _meter_models(self, summary: RunSummary) -> dict[str, Model]:
         if summary.usage is None:

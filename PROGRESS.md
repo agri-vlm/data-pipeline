@@ -1,5 +1,16 @@
 # Progress
 
+### 2026-12-31 12:55 UTC+07:00 — Standardize system IDs and review display keys (#53)
+
+| Commit | Change |
+|---|---|
+| `c6cf44c` feat(ids): standardize system ids on uuidv7 and review display_id | Added RFC 9562 `generate_uuid7()`, wired system-generated IDs (`review_id`, `silver_run_id`, `Source.run_id`, `gate_run_id`, default `run_id`), and added PostgreSQL `seq` + `REV-0001` `display_id` on `ReviewItem`. |
+| `45321f9` feat(console): render compact ids, display keys and copy actions | Rendered `REV-` display keys, head+tail `compactId`, and one-click copy buttons across Queue, Review, Batches, Sources and Silver tables; moved default `run_id` generation to the server. |
+| `c68f5af` test(ids): cover uuidv7 generator, review seq migration and console copy | Added unit, PostgreSQL migration, Runs API and Playwright clipboard tests. |
+| `6b3a608` docs(ids): document uuidv7 ids and review display keys | Documented `display_id`, `gate_<uuid7>` and automatic `run_<uuid7>` formats. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, and 565/565 pytest tests (including PostgreSQL and Playwright Chromium, 0 skipped) passed; independent review found 0 blocking issues.
+
 ### 2026-12-31 12:54 UTC+07:00 — System requirements (FR/NFR) and architecture docs alignment
 
 | Commit | Change |

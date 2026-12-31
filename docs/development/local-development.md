@@ -260,7 +260,7 @@ If PostgreSQL goes offline, the API can still answer health checks. Review reque
 After PostgreSQL recovers, select **Retry**. The API reconnects and restores missing items from saved checkpoints.
 If a run failed during a queue write, select **Resume** to finish it.
 
-The review screen has two panes. The **Main** pane shows the pair, rule flags, judge votes, the repair comparison when attempt 2 exists, and the decision buttons. The **Evidence** pane shows the image with a click-to-enlarge lightbox, glossary terms, labels, and collapsible IDs.
+The review screen has two panes. The **Translation review** pane shows the pair, rule flags, judge votes, the repair comparison when attempt 2 exists, and the decision buttons. The **Evidence** pane shows the image with a click-to-enlarge lightbox, glossary terms, labels, and collapsible IDs.
 
 1. Select **Review queue** on a run to see its pending pairs. Select **Queue** in the sidebar to clear filters and see all runs.
 2. Filter by run, type or priority. Select a pair or press **N**.
@@ -291,9 +291,9 @@ A stale decision returns 409. An invalid edit returns 422 and leaves the review 
 
 ### Run the batch gate
 
-1. Open **Batches** and select a completed run.
+1. Open **Batches** and select a run that is not running (typically a completed run).
 2. Click **Run batch gate**. The API runs the deterministic [batch gate](../architecture/batch-gate.md) and saves the report.
-3. Read each check as PASS, FAIL or NOT RUN. A check is NOT RUN when check `7.1` failed first.
+3. Read each check as PASS, FAIL or NOT RUN. A check is NOT RUN when check `7.1` failed first or when no pairs survived.
 4. The result is READY FOR AUDIT or BLOCKED. **Gate history** keeps each report.
 
 ### Calibrate from the console

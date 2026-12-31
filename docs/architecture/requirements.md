@@ -53,7 +53,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 |---|---|---|---|---|
 | NFR-INT-1 | Integrity | Original source bytes are never modified after Bronze commit | Content-hash storage with manifest-last commit | Implemented |
 | NFR-INT-2 | Integrity | Each read verifies the file against its SHA-256 | Dataset store compares bytes on every read | Implemented |
-| NFR-INT-3 | Integrity | A run writes only to its own run folder | Per-run directory under `api-runs/<mode>/<run_id>/` | Implemented |
+| NFR-INT-3 | Integrity | A run keeps its artifacts isolated from other runs | Artifacts under `api-runs/<mode>/<run_id>/`; checkpoint and lock at `api-runs/<run_id>.{json,lock}` | Implemented |
 | NFR-REL-1 | Reliability / Recovery | A failed or cancelled run can resume from the last checkpoint | Chunk-level checkpoints with saved translations and verdicts | Implemented |
 | NFR-REL-2 | Reliability / Recovery | A completed run cannot resume | Status check refuses resume on `completed` | Implemented |
 | NFR-REL-3 | Reliability / Recovery | Review queue recovers missing items after a crash | Startup and resume recover from saved checkpoints | Implemented |
@@ -62,7 +62,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | NFR-REP-1 | Reproducibility | Each run pins its model, prompt, glossary and policy version | Policy files in the run folder with SHA-256 digests | Implemented |
 | NFR-REP-2 | Reproducibility | A repeated model call is not paid again | Disk cache keyed by request hash | Implemented |
 | NFR-REP-3 | Reproducibility | The same config seed gives the same split assignment | Deterministic assignment by group (design) | Planned |
-| NFR-SEC-1 | Security | The API has no login; bind to localhost only | Docker publishes to `127.0.0.1` | Implemented |
+| NFR-SEC-1 | Security | The API has no login; bind to localhost only | Image binds `0.0.0.0`; documented `docker run -p 127.0.0.1:8000:8000` limits host exposure | Partial |
 | NFR-SEC-2 | Security | Cross-origin POST requires `application/json` | 415 for browser-origin POST without JSON content type | Implemented |
 | NFR-SEC-3 | Security | ZIP members with unsafe paths, symlinks or encryption are refused | Archive validator rejects before reading | Implemented |
 | NFR-SEC-4 | Security | API keys stay in the environment or `.env` | Never committed; loaded at startup | Implemented |

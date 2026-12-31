@@ -1,5 +1,6 @@
 """Adds up the tokens and the estimated cost of the model calls in one run."""
 
+import math
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -30,6 +31,9 @@ class ModelPrice:
     def __post_init__(self) -> None:
         if self.input_price < 0 or self.output_price < 0:
             raise ValueError("Prices cannot be negative")
+        # JSON has no NaN or infinity, so a saved one stops the next API start.
+        if not (math.isfinite(self.input_price) and math.isfinite(self.output_price)):
+            raise ValueError("Prices must be finite numbers")
 
 
 class MeteredModel(WrapperModel):

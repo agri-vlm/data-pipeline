@@ -40,7 +40,8 @@ class ModelCatalog:
             answer = await client.models.retrieve(model_id)
         except NotFoundError:
             return ModelStatus(model=model_id, roles=roles, status="not_found")
-        except OpenAIError as error:
+        # The SDK raises a plain ValueError for an answer that is not valid JSON.
+        except (OpenAIError, ValueError) as error:
             return ModelStatus(model=model_id, roles=roles, status="unknown", error=type(error).__name__)
         # The SDK returns the text of a web page, so a wrong base URL raises nothing.
         if getattr(answer, "id", None) is None:

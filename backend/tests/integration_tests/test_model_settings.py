@@ -33,6 +33,7 @@ UNKNOWN_MODEL_ID = "gpt-6-unknown"
 FAKE_KEY = "fake-test-key"
 REFUSED_KEY = "fake-refused-key"
 WEB_PAGE_HOST = "web-page.example"
+INVALID_JSON_HOST = "invalid-json.example"
 UNREACHABLE_HOST = "unreachable.example"
 MALFORMED_MODEL_LISTS = {
     "empty-model-list.example": {},
@@ -285,6 +286,9 @@ def provider(monkeypatch, provider_gate):
             raise httpx2.ConnectError("Connection refused")
         if request.url.host == WEB_PAGE_HOST:
             return httpx2.Response(200, html="<html>Not a provider</html>", request=request)
+        if request.url.host == INVALID_JSON_HOST:
+            headers = {"content-type": "application/json"}
+            return httpx2.Response(200, content=b"{not json", headers=headers, request=request)
         if request.method == "GET" and request.url.path == "/v1/models":
             if request.url.host in MALFORMED_MODEL_LISTS:
                 return httpx2.Response(200, json=MALFORMED_MODEL_LISTS[request.url.host], request=request)
@@ -679,7 +683,22 @@ def test_put_refuses_an_invalid_save_and_keeps_the_running_settings(
         assert_nothing_changed(client, provider, tmp_path, baseline)
 
 
-@pytest.mark.parametrize("host", [UNREACHABLE_HOST, WEB_PAGE_HOST], ids=["unreachable", "web-page"])
+@pytest.mark.parametrize("price", ["NaN", "Infinity", "1e400"])
+def test_put_refuses_a_price_that_is_not_finite(validation_pipeline, provider, tmp_path, price):
+    prices = {SAVED_MODEL: {"input_price": 0, "output_price": 2.0}}
+    content = json.dumps(SAVE_BODY | {"prices": prices}).replace('"input_price": 0', f'"input_price": {price}')
+    with TestClient(app, raise_server_exceptions=False) as client:
+        baseline = save_baseline(client, tmp_path)
+        response = client.put(SETTINGS_URL, content=content, headers={"content-type": "application/json"})
+
+        assert response.status_code == 422, response.text
+        assert SAVED_MODEL in response.text
+        assert_nothing_changed(client, provider, tmp_path, baseline)
+
+
+@pytest.mark.parametrize(
+    "host", [UNREACHABLE_HOST, WEB_PAGE_HOST, INVALID_JSON_HOST], ids=["unreachable", "web-page", "invalid-json"]
+)
 def test_put_returns_502_when_the_provider_gives_no_model(validation_pipeline, provider, tmp_path, host):
     body = SAVE_BODY | {
         "providers": [{"name": "openai", "base_url": f"https://{host}/v1", "api_key": SAVED_KEY}],
@@ -1103,7 +1122,9 @@ def test_check_returns_422_when_the_provider_refuses_the_key(pipeline, provider)
     assert REFUSED_KEY not in response.text
 
 
-@pytest.mark.parametrize("host", [UNREACHABLE_HOST, WEB_PAGE_HOST], ids=["unreachable", "web-page"])
+@pytest.mark.parametrize(
+    "host", [UNREACHABLE_HOST, WEB_PAGE_HOST, INVALID_JSON_HOST], ids=["unreachable", "web-page", "invalid-json"]
+)
 def test_check_returns_502_when_the_provider_gives_no_model_list(pipeline, provider, host):
     body = CHECK_NEW_BASE_URL_WITH_KEY_BODY | {"base_url": f"https://{host}/v1"}
     with TestClient(app, raise_server_exceptions=False) as client:

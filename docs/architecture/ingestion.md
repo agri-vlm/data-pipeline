@@ -164,7 +164,7 @@ An image is `held` (assigned to no split) when:
 - it bridges groups that already sit in different splits, or
 - its licence or rights basis is unclear.
 
-All manual work goes through one shared review queue. `HumanReviewItem.kind` selects the view:
+All manual work goes through one shared review queue. `ReviewItem.kind` selects the view. The code creates only `qa_validation` items.
 
 | `kind` | Use |
 |---|---|
@@ -175,7 +175,7 @@ All manual work goes through one shared review queue. `HumanReviewItem.kind` sel
 | `qa_audit` | Blind audit sample for the [batch gate](batch-gate.md#blind-audit) |
 | `leakage_audit` | Blind audit sample for the [release condition `7.8`](release.md#conditions). The grader does not see scores, splits, or IDs. |
 
-The other fields of a `HumanReviewItem` are `review_id`, `run_id`, `target_ids`, `evidence`, `label`, `note`, `reviewer`, and `labeled_at`.
+The fields of a `ReviewItem` are `review_id`, `run_id`, `kind`, `target_ids`, `priority`, `created_at`, `evidence`, `label`, `note`, `reviewer`, `labeled_at`, `edited_pair`, and `rule_flags`.
 
 **Example of a quarantined bridge:** suppose image `a` is in `train` and released image `b` is in `test`. New image `c` matches both `a` and `b`. Neither `a` nor `b` changes split (`b` is frozen), and `c` stays held. A reviewer inspects the pair:
 
@@ -191,12 +191,13 @@ The other fields of a `HumanReviewItem` are `review_id`, `run_id`, `target_ids`,
 
 ## Data layers and storage
 
-Status: proposed. Technology choices are not yet finalized in an ADR.
+Bronze, Silver and Curated import exist. The split ledger and Gold are planned.
 
 | Layer | Content | When written |
 |---|---|---|
 | **Bronze** | Original source records, QA pairs from a model, and images stored once by content hash; never modified | Ingest |
-| **Silver** | Per-`run_id` cleaned tables, embeddings, candidate pairs, groups, splits, and translations | Each run |
+| **Silver** | Per-`run_id` cleaned tables, embeddings, candidate pairs, groups, and splits | Each run |
+| **Run folder** | Translations and validation verdicts of one API run | Each run |
 | **Curated English** | Selected English QA pairs with their splits, and a SHA-256 manifest. This is the input of Phase 2, not a release. | After the English QA check |
 | **Gold** | Released snapshots of the Vietnamese dataset, SHA-256 manifest, and dataset card | Only after the [release check](release.md) |
 

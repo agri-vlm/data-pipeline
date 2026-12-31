@@ -18,9 +18,9 @@ The batch gate checks a full [gate batch](translation.md#batches) and audits a s
 3. Select a sample. People grade it in the [blind audit](#blind-audit). Not implemented yet.
 4. Do the statistical checks with the grades and the full batch. Not implemented yet.
 5. Write the batch report.
-6. If a blocking check fails or has no result, [block the batch](#blocked-batch). If not, start the [release check](release.md).
+6. If a blocking check fails or has no result, [block the batch](#blocked-batch). If not, set the status to `ready_for_audit`. Step 6 starts no release check, and `ready_for_audit` does not mean released.
 
-The implemented gate runs steps 1, 2, 5 and 6. `POST /api/v1/runs/{run_id}/gate` runs it and saves the report. `GET /api/v1/runs/{run_id}/gates` lists the saved reports, newest first. One API run is one gate batch: the `batch_id` is the run's `selection_id`.
+The implemented gate runs steps 1, 2, 5 and 6. `POST /api/v1/runs/{run_id}/gate` runs it and saves the report. `GET /api/v1/runs/{run_id}/gates` lists the saved reports, newest first. One API run is one gate batch: the `batch_id` is the run's `selection_id`. The gate returns HTTP 503 when the review database fails.
 
 ## Deterministic checks
 
@@ -28,9 +28,9 @@ Each check blocks the batch if it fails. A check reports its offending pairs as 
 
 | ID | Check | Pass rule |
 |---|---|---|
-| `7.1` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` or `repair` pair fails. A verdict with a human status but no matching review decision fails. |
+| `7.1` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` or `repair` pair fails. Check `7.1` catches a `rejected` pair without a matching review decision. |
 | `same_english_source` | Same English source | The selection still names the run's dataset and pairs, and every verdict matches its Curated English pair on all fields. The selection and Parquet SHA-256 are verified on read. The Phase 1 blind image audit record is not checked yet, because the Phase 1 curation and release ledger does not exist. See [release](release.md) open decision 2. |
-| `checked_text_unchanged` | Checked text not changed | The text of each surviving (`pass` and `accepted`) pair is the text that validation checked: the verdict matches its saved translation, the `policy_version` matches the validation policy, and the validation policy names the same translation policy SHA-256. An `accepted` pair also keeps the exact verdict that the reviewer decided on. The gate does not run the pair rules again. |
+| `checked_text_unchanged` | Checked text not changed | The text of each surviving (`pass` and `accepted`) pair is the text that validation checked: the verdict matches its saved translation, the `policy_version` matches the validation policy, and the validation policy names the same translation policy SHA-256. An `accepted` pair without a matching review decision fails this check. An `accepted` pair also keeps the exact verdict that the reviewer decided on. The gate does not run the pair rules again. |
 | `no_incorrect_merges` | No incorrect merges | Sub-rule A: the same normalized Vietnamese question on the same image does not have conflicting normalized Vietnamese answers. Sub-rule B: among closed pairs whose normalized English answer is one of their labels, distinct normalized English label answers do not collapse into one normalized Vietnamese answer. Long closed descriptions are not labels, so they never trigger sub-rule B. The effective text includes a human edit. |
 
 `7.2` and `7.3` are not in use. Do not give these IDs to a new check. The answer leak rule, which was `7.2`, is a [pair rule](validation.md#rules-step-51).
@@ -84,7 +84,9 @@ Each check adds one `GateResult`. Its fields are `gate_id`, `numerator`, `denomi
 
 ## Blocked batch
 
-The previous release stays in place.
+The previous release stays in place. A completed run cannot resume, and the first review decision is final. A corrected batch needs a new run.
+
+The design for a corrected batch:
 
 1. Correct or reject the pairs with errors. If the fault is in the input, correct it in calibration or in Phase 1.
 2. Send the corrected pairs through [validation](validation.md) again.

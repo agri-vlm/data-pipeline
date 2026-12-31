@@ -34,7 +34,7 @@ Fix these items:
 | `C3` | Compare two rules for `PASS`: all three votes, and two of three votes. | Upper confidence bound of missed errors ≤ missed error ceiling |
 | `C3` | Remove two judges and compare the results with a paired bootstrap. | Changes in recall and missed errors are within the margin |
 | `C3` | From the combinations that pass, select the one with the lowest cost. This is the candidate. Record why it was selected: recall, missed errors, cost, and confidence intervals. | — |
-| `C4` | Open the held-out set one time. Compare the candidate with the baseline in a paired bootstrap by leaf group. | Confidence intervals of the changes in recall and missed errors meet the criterion that was fixed before the test |
+| `C4` | Open the held-out set one time. Measure recall and missed errors. Compare the candidate with the baseline in a paired bootstrap by leaf group. | The recall floor and the missed error ceiling apply as in `C3`. Confidence intervals of the changes in recall and missed errors meet the criterion that was fixed before the test |
 | `C4` | Give planted errors to the text-only check, which does not see the image. | Share of the planted errors that the check finds ≥ detection floor |
 | `C4` | Measure the reference gap: text-only accuracy in Vietnamese minus English, on clean pairs. | — |
 
@@ -106,8 +106,9 @@ Direct requests to `/translation` and `/validation` do not check the active poli
 
 ## Not measured yet
 
-1. Text-only check, which does not see the image
-2. Reference gap
+1. Comparison without two of the judges (`C3`)
+2. Text-only check, which does not see the image
+3. Reference gap
 
 ## Prompt refinement
 
@@ -146,7 +147,6 @@ The Calibration Report records each round of prompt refinement, the sample sizes
 ## Open decisions
 
 1. What is the baseline?
-2. Do the recall floor and the missed error ceiling also apply to the held-out set? LLD v10 tests only the change from the baseline there.
-3. Who plants the errors, and how many? What happens if two judges are not necessary?
-4. Which models refine the prompts, before the grid search selects the models?
-5. What is the agreement floor, and how many pairs are in one sample?
+2. Who plants the errors, and how many? What happens if two judges are not necessary?
+3. Which models refine the prompts, before the grid search selects the models?
+4. What is the agreement floor, and how many pairs are in one sample?

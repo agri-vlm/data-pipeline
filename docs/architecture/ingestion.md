@@ -44,6 +44,7 @@ data/bronze/sources/<name>/<revision>/records.parquet  # YAML
 The console stores the exact bytes of each uploaded file. YAML snapshots store mapped values as text.
 Both paths use a shared image store and commit the manifest last.
 An unreadable ZIP stops ingestion. Changed inputs require a new revision.
+A Bronze revision stays immutable until the operator deletes it through the console or API.
 
 The console joins a QA table to one metadata table from the same revision or another published revision.
 Select one key column per table. The default uses the two mapped image IDs.

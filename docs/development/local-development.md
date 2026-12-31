@@ -169,6 +169,10 @@ For example, join `image_id` in the QA table to `filename` in the metadata table
 Each key must identify at most one metadata row. Several questions can refer to the same image.
 To try newer labels, select `plantdoc_metadata/v2` and build Silver again. The earlier result still refers to `v1`.
 
+Select **Edit** on a raw source to change its licence, provenance or notes after publication.
+The Bronze manifest keeps the original values. Select **Delete** to remove the source, its Bronze snapshot and its Silver results.
+The API refuses the delete when a published dataset, a cross-source Silver join or another source's image reference blocks it.
+
 Publication requires QA and image IDs, question categories, labels, split groups and splits.
 Map `split_group_id` to an existing split group. A leaf identifier alone does not establish a split group.
 For photos alone, stop after step 4. You can select **Verify** in **Sources** to check image headers and hashes.
@@ -193,7 +197,7 @@ The **Statistics** pane follows the filters. It shows the splits, crops, disease
 The API keeps the matching pairs of each group together. The last group can exceed the sample size.
 A sample size above the eligible count selects all eligible pairs.
 
-The console names a source after its file, without the `.parquet` extension. To rename a source, import the same content from a file with the new name.
+The console names a source after its file, without the `.parquet` extension. Select **Rename** on a dataset card to change its name. Select **Delete** to remove the dataset and its saved selections. The API refuses the delete when a run or calibration run references the dataset.
 The API stores the snapshot, name, criteria, column mapping and ordered pair IDs under `<app.data_dir>/datasets/`.
 
 ### Run translation and validation
@@ -234,6 +238,8 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 | `GET /pipeline/models` | Ask the provider if each configured model is available. The check uses no tokens. |
 | `POST /datasets/import?name=` | Upload Parquet bytes as `application/octet-stream`. The optional `name` has 1 to 120 characters. A new import of the same content with a `name` renames the source. |
 | `GET /datasets` | List the sources with their names and sample counts. |
+| `PATCH /datasets/{dataset_id}` | Send `{"name": "..."}` to rename a dataset. Returns the updated summary; `404` for an unknown ID, `409` when the snapshot changed on disk. |
+| `DELETE /datasets/{dataset_id}` | Delete a dataset and its saved selections. Returns the deleted IDs; `404` for an unknown ID, `409` when a run or calibration run references the dataset. |
 | `GET /datasets/{dataset_id}/pairs?offset=&limit=` | Read one page of the pairs in a source, in the order of their IDs. The maximum `limit` is 100. |
 | `POST /selections/preview`, `POST /selections` | Preview or confirm the same selection request. |
 | `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. |

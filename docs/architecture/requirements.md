@@ -10,6 +10,8 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-ING-2 | Ingest | Preserve original bytes, names, SHA-256 hashes and provenance in Bronze | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
 | FR-ING-3 | Ingest | Profile each table separately with row counts, types, nulls and mapping suggestions | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
 | FR-ING-4 | Ingest | Refuse ZIP members with unsafe paths, symlinks or encryption | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
+| FR-ING-5 | Ingest | Edit licence, provenance and notes on a published raw source | Implemented | [Raw data ingestion](raw-data-ingestion.md#workflow-and-api) |
+| FR-ING-6 | Ingest | Delete a raw source when no dataset, Silver join or image reference blocks it | Implemented | [Raw data ingestion](raw-data-ingestion.md#source-deletion) |
 | FR-BRZ-1 | Bronze | Store images by content hash and one snapshot per source revision | Implemented | [Ingestion](ingestion.md#bronze-layout) |
 | FR-BRZ-2 | Bronze | Commit the manifest last; retries reuse the completed snapshot | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
 | FR-SLV-1 | Silver | Map source columns to canonical fields and join an optional metadata table | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
@@ -19,6 +21,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-CUR-3 | Curated | Confirm selections with criteria, column mapping and ordered pair IDs | Implemented | [Pipeline overview](pipeline-overview.md#datasets-and-selections) |
 | FR-CUR-4 | Curated | Group images by same-leaf content and assign splits by group | Planned | [Ingestion](ingestion.md#linking) |
 | FR-CUR-5 | Curated | Generate more QA pairs from a model for new images | Planned | [Ingestion](ingestion.md#more-qa-pairs) |
+| FR-CUR-6 | Curated | Rename a dataset or delete it when no run or calibration references it | Implemented | [Pipeline overview](pipeline-overview.md#datasets-and-selections) |
 | FR-CAL-1 | Calibration | Refine prompts on tuning folds with Fleiss' kappa agreement | Implemented | [Calibration](calibration.md#prompt-refinement) |
 | FR-CAL-2 | Calibration | Run a grid search over model combinations on tuning folds | Implemented | [Calibration](calibration.md#grid-search) |
 | FR-CAL-3 | Calibration | Test the candidate on held-out data and lock the configuration | Partial | [Calibration](calibration.md#not-measured-yet) |
@@ -51,7 +54,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 
 | ID | Category | Requirement / Target | Current mechanism | Status |
 |---|---|---|---|---|
-| NFR-INT-1 | Integrity | Original source bytes are never modified after Bronze commit | Content-hash storage with manifest-last commit | Implemented |
+| NFR-INT-1 | Integrity | Original source bytes are never modified after Bronze commit; only an explicit operator delete removes them | Content-hash storage with manifest-last commit; delete requires exclusive locks and reference checks | Implemented |
 | NFR-INT-2 | Integrity | Each read verifies the file against its SHA-256 | Dataset store compares bytes on every read | Implemented |
 | NFR-INT-3 | Integrity | A run keeps its artifacts isolated from other runs | Artifacts under `api-runs/<mode>/<run_id>/`; checkpoint and lock at `api-runs/<run_id>.{json,lock}` | Implemented |
 | NFR-REL-1 | Reliability / Recovery | A failed or cancelled run can resume from the last checkpoint | Chunk-level checkpoints with saved translations and verdicts | Implemented |

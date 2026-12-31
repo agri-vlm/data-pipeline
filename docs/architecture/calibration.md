@@ -79,11 +79,12 @@ Calibration writes each run to `<app.data_dir>/calibration/<run_id>/`.
 
 ### Active policy
 
-The `locked` status identifies a tested policy. The running API keeps its startup configuration.
+The `locked` status identifies a tested policy. The running API does not load a new `locked.yaml`.
 Final records the SHA-256 digest of `locked.yaml` in the run state.
 Production requires a restart with that exact file in its original run directory.
 Older locks without a digest and tests with repeated models do not enable production.
 The API verifies the glossary at startup. A different glossary leaves production off.
+[Saved model settings](pipeline-overview.md#saved-model-settings) that differ from `providers` or `models` in the locked file also turn production off.
 While a policy is active, each [API run](pipeline-overview.md#api-runs) verifies the glossary again before each stage of a chunk. This includes trial runs.
 Direct requests to `/translation` and `/validation` do not check the active policy.
 
@@ -102,7 +103,7 @@ Direct requests to `/translation` and `/validation` do not check the active poli
 - The judge metrics show each judge alone on the first translations that it voted on. A pair that a blocking rule stopped has no vote. The system metrics count it as caught.
 - Latency is the sum of the call latencies. Parallel judge calls count one after the other.
 - Paths in `locked.yaml` are relative to its folder. Change them when you move the file.
-- The lock includes only the `app` fields set in the input YAML. Environment values stay local.
+- The lock includes only the `app` fields set in the input YAML. Environment values and saved prices stay local.
 
 ## Not measured yet
 

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic_ai.settings import ThinkingLevel
 
 from src.inference.metered_model import ModelPrice
 
@@ -23,7 +24,7 @@ class SavedRole(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str | None = None
-    thinking: str | None = None
+    thinking: ThinkingLevel | None = None
 
 
 class SavedModels(BaseModel):

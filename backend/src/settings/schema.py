@@ -3,6 +3,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, SecretStr
+from pydantic_ai.settings import ThinkingLevel
 
 from src.inference.metered_model import ModelPrice
 
@@ -24,7 +25,7 @@ class RoleSettings(BaseModel):
 
     role: str
     model: str | None
-    thinking: str | None
+    thinking: ThinkingLevel | None
 
 
 class ModelsSettingsInput(BaseModel):

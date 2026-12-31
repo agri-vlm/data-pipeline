@@ -370,6 +370,31 @@ def test_get_shows_the_yaml_translation_model(pipeline, provider):
     }
 
 
+@pytest.mark.parametrize("thinking", [True, False, None])
+def test_every_yaml_thinking_value_survives_a_save(pipeline, provider, thinking):
+    """The YAML turns thinking on or off with a boolean, or leaves it to the model."""
+    settings = {} if thinking is None else {"thinking": thinking}
+    edit_yaml(pipeline, lambda config: config["models"]["translation"].update({"settings": settings}))
+    with TestClient(app, raise_server_exceptions=False) as client:
+        shown = client.get(SETTINGS_URL)
+        assert shown.status_code == 200, shown.text
+        assert shown.json()["roles"] == [{"role": "translation", "model": YAML_MODEL, "thinking": thinking}]
+
+        saved = client.put(SETTINGS_URL, json=KEEP_POLICY_BODY | {"roles": shown.json()["roles"]})
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["override"] == "none"
+
+
+def test_put_refuses_an_unknown_thinking_value(pipeline, provider):
+    roles = [{"role": "translation", "model": YAML_MODEL, "thinking": "a lot"}]
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.put(SETTINGS_URL, json=KEEP_POLICY_BODY | {"roles": roles})
+
+    assert response.status_code == 422, response.text
+    assert "thinking" in response.text
+
+
 def test_put_changes_the_translation_model_without_a_restart(pipeline, provider):
     yaml_before = pipeline.read_bytes()
     with TestClient(app) as client:

@@ -55,6 +55,12 @@ class ReviewRepository:
             )
             cursor.execute(
                 """
+                ALTER TABLE review_queue
+                ADD COLUMN IF NOT EXISTS seq BIGINT GENERATED ALWAYS AS IDENTITY
+                """
+            )
+            cursor.execute(
+                """
                 CREATE TABLE IF NOT EXISTS review_revisions (
                     review_id UUID PRIMARY KEY REFERENCES review_queue (review_id) ON DELETE CASCADE,
                     edited_pair JSONB NOT NULL,

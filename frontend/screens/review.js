@@ -247,7 +247,7 @@ class ReviewStore {
         body: JSON.stringify(payload)
       });
       delete this.drafts[review.review_id];
-      const pairLabel = review.target_ids?.[0] || review.review_id;
+      const pairLabel = review.display_id || review.target_ids?.[0] || review.review_id;
       const actionLabel = action === 'accept' ? 'Accepted' : action === 'edit' ? 'Edited and accepted' : 'Rejected';
       toast(`${pairLabel}: ${actionLabel}`);
 
@@ -314,9 +314,9 @@ function reviewCard(item) {
   const summary = reason || pair.repair_feedback || 'Check the judge votes';
   const preview = pair.answer_vietnamese || pair.question_vietnamese || '';
   return square(
-    esc(pairId),
+    esc(item.display_id || pairId),
     `<span class="reason">${esc(summary)}</span>
-      <dl class="props"><dt>Type</dt><dd>${esc(kindName(item.kind))}</dd><dt>Run</dt><dd>${esc(item.run_id)}</dd></dl>
+      <dl class="props"><dt>Type</dt><dd>${esc(kindName(item.kind))}</dd><dt>Run</dt><dd>${esc(item.run_id)}</dd>${item.display_id ? `<dt>Pair</dt><dd title="${esc(pairId)}">${esc(compactId(pairId))}</dd>` : ''}</dl>
       ${preview ? `<span class="quote">${esc(preview)}</span>` : ''}`,
     `<span class="${item.priority === 'P0' ? 'urgent' : ''}">${esc(item.priority)}</span>${blocking ? tag('BLOCKED') : ''}<span class="spacer"></span>${Math.max(0, Math.floor((Date.now() - Date.parse(item.created_at)) / 60000))} min in queue`,
     `data-act="q_open_review" data-id="${esc(item.review_id)}"`
@@ -378,7 +378,7 @@ SCREENS.queue = {
       ${reviews.recent.length ? card('Recent decisions', `<div class="timeline">${reviews.recent.map((d) => {
         const pairId = d.target_ids?.[0] || d.review_id;
         const verdict = (d.label || 'RESOLVED').toUpperCase();
-        return `<div class="ev"><i class="ph ph-check"></i><span><button class="linkbtn" data-act="q_open_review" data-id="${esc(d.review_id)}">${esc(pairId)}</button> ${tag(verdict)}${d.edited_pair ? ` ${tag('EDITED')}` : ''}<div class="small muted">${esc(formatIsoTime(d.labeled_at))}${d.reviewer ? `, ${esc(d.reviewer)}` : ''}${d.note ? ` — ${esc(d.note)}` : ''}</div></span></div>`;
+        return `<div class="ev"><i class="ph ph-check"></i><span><button class="linkbtn" data-act="q_open_review" data-id="${esc(d.review_id)}">${esc(pairId)}</button>${d.display_id ? ` <span class="muted small">${esc(d.display_id)}</span>` : ''} ${tag(verdict)}${d.edited_pair ? ` ${tag('EDITED')}` : ''}<div class="small muted">${esc(formatIsoTime(d.labeled_at))}${d.reviewer ? `, ${esc(d.reviewer)}` : ''}${d.note ? ` — ${esc(d.note)}` : ''}</div></span></div>`;
       }).join('')}</div>`) : ''}
       `}`;
   }
@@ -631,7 +631,7 @@ SCREENS.qa_validation = {
     if (review.label) {
       const original = review.evidence.pair;
       const edited = review.edited_pair;
-      return pane('Translation review', head(esc(original.pair_id), 'Review complete') +
+      return pane('Translation review', head(`<span title="${esc(original.pair_id)}">${esc(compactId(original.pair_id))}</span>`, `Review complete${review.display_id ? ` · ${esc(review.display_id)}` : ''}`) +
         card('Decision', `${status(review.label.toUpperCase())} ${esc(review.reviewer)} · ${esc(formatIsoTime(review.labeled_at))}
           <p>${esc(review.note || '')}</p>`) +
         card('Translation', table(['Version', 'Question', 'Answer'], `
@@ -665,7 +665,7 @@ SCREENS.qa_validation = {
     </span>`;
 
     const mainBody = `
-      ${head(esc(pairId), `<span class="row tight">${kind(review.kind)}${prio(review.priority)}</span>`, nav)}
+      ${head(`<span title="${esc(pairId)}">${esc(compactId(pairId))}</span>`, `<span class="row tight">${kind(review.kind)}${prio(review.priority)}</span>${review.display_id ? ` <span class="muted small">${esc(review.display_id)}</span>` : ''}`, nav)}
       ${renderFieldErrors(reviews.submitError, reviews.fieldErrors)}
       ${card('QA pair', `${table(['Field', 'English', 'Vietnamese'], `
         <tr>
@@ -733,9 +733,10 @@ SCREENS.qa_validation = {
           <summary>IDs &amp; metadata</summary>
           <dl class="kv" style="grid-template-columns:92px minmax(0, 1fr)">
             <dt>Run ID</dt><dd><a href="#/dashboard?run=${encodeURIComponent(review.run_id)}">${esc(review.run_id)}</a></dd>
-            <dt>Pair ID</dt><dd>${esc(pairId)}</dd>
-            <dt>Review ID</dt><dd>${esc(review.review_id)}</dd>
-            <dt>Batch ID</dt><dd>${esc(pair.batch_id)}</dd>
+            ${review.display_id ? `<dt>Review</dt><dd>${esc(review.display_id)}</dd>` : ''}
+            <dt>Pair ID</dt><dd>${idText(pairId, 'pair ID')}</dd>
+            <dt>Review ID</dt><dd>${idText(review.review_id, 'review ID')}</dd>
+            <dt>Batch ID</dt><dd>${idText(pair.batch_id, 'batch ID')}</dd>
             <dt>Attempt</dt><dd>${pair.attempt}</dd>
             ${pair.image_id ? `<dt>Image ID</dt><dd>${esc(pair.image_id)}</dd>` : ''}
             ${pair.status ? `<dt>Pair status</dt><dd>${status(String(pair.status).toUpperCase())}</dd>` : ''}

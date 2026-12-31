@@ -595,7 +595,7 @@ function renderSilverResults(st) {
   if (!st.silverRuns.length) return '';
   const active = st.silverRuns.find((r) => r.run_id === st.activeRunId) || st.silverRuns[0];
   const runRows = st.silverRuns.map((r) => `<tr class="${r.run_id === active.run_id ? 'sel' : ''}" data-silver-run="${esc(r.run_id)}">
-    <td><button type="button" class="linkbtn" data-act="ex_select_run" data-id="${esc(r.run_id)}">${esc(r.run_id)}</button></td>
+    <td><button type="button" class="linkbtn" data-act="ex_select_run" data-id="${esc(r.run_id)}"><span title="${esc(r.run_id)}">${esc(compactId(r.run_id))}</span></button></td>
     <td>${esc(r.source)} · ${esc(r.table)}${r.metadata_table ? `<br>${esc(r.metadata_source || r.source)} · ${esc(r.metadata_table)}
       <div class="muted">${esc(r.qa_key)} = ${esc(r.metadata_key)}</div>` : ''}</td>
     <td class="num">${fmt(r.accepted_count ?? 0)}</td>

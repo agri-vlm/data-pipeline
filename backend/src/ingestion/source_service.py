@@ -2,11 +2,12 @@
 
 from datetime import datetime
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 from zipfile import BadZipFile
 
 import duckdb
 
+from src.identifiers import generate_uuid7
 from src.ingestion.bronze_store import BronzeStore
 from src.ingestion.profiler import TABLE_EXTENSIONS, SourceProfiler
 from src.ingestion.schema import Profile, Source, SourceSettings
@@ -119,7 +120,7 @@ class SourceService:
                 self._bronze.raw_files(source.key)
             else:
                 source.status = "INGESTING"
-                source.run_id = source.run_id or uuid4()
+                source.run_id = source.run_id or generate_uuid7()
                 source.issues = []
                 self.store.save(source)
                 try:

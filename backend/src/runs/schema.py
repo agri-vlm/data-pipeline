@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.identifiers import generate_uuid7
 from src.inference.metered_model import ModelUsage
 
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$", max_length=128)]
@@ -19,6 +20,7 @@ class RunIdentity(BaseModel):
 
 
 class RunRequest(RunIdentity):
+    run_id: Identifier = Field(default_factory=lambda: f"run_{generate_uuid7()}")
     processing_size: int = Field(gt=0, strict=True)
     auto_repair: bool = Field(strict=True)
 

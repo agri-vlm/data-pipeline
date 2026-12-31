@@ -55,6 +55,7 @@ The three judges check text. The reviewer can also inspect the image, the glossa
 
 The API saves the automated verdicts and the chunk checkpoint before it queues work.
 PostgreSQL identifies a translation review by its run, kind, target pair and attempt.
+Each row also has a `seq` identity column. The API exposes it as `display_id`, for example `REV-0001`, so a reviewer can name an item without reading a UUID. Gaps in the sequence are expected: a rolled-back insert or a duplicate skipped by `ON CONFLICT DO NOTHING` still consumes a number.
 Startup and resume recover missing items only from chunks with a saved checkpoint.
 An interrupted chunk can leave verdicts on disk. Those pairs enter the queue after the run saves the chunk checkpoint.
 If a queue insert fails, the run stops. The next queue read or read of a run with pending pairs retries recovery.

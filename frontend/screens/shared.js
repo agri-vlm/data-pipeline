@@ -65,6 +65,15 @@ function wilson(k, n, z = 1.96) {
 const noData = (text) => `<p class="muted">${text}</p>`;
 // For a button whose endpoint does not exist yet.
 const NO_API = 'The backend cannot do this yet.';
+// Shorten long hex IDs to head…tail; short readable IDs like pair_p0 stay untouched.
+const compactId = (id) => String(id ?? '').replace(/[0-9a-f][0-9a-f-]{31,}/g, (hex) => `${hex.slice(0, 8)}…${hex.slice(-4)}`);
+function idText(id, label) {
+  return `<span title="${esc(id)}">${esc(compactId(id))}</span><button type="button" class="ib copy" data-act="copy_id" data-id="${esc(id)}" aria-label="Copy ${esc(label)}" title="Copy ${esc(label)}"><i class="ph ph-copy"></i></button>`;
+}
+ACTIONS.copy_id = async (el) => {
+  try { await navigator.clipboard.writeText(el.dataset.id); toast('Copied'); }
+  catch (_) { toast('Cannot copy. Select the ID and copy it.'); }
+};
 function isTyping() { return /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName); }
 function emptyState(text) {
   return `<div class="card card-b" style="text-align:center;padding:48px 16px"><i class="ph ph-check-circle" style="font-size:32px;color:var(--faint)"></i><p>${text}</p><button class="btn" data-go="queue"><i class="ph ph-tray"></i>Back to queue</button></div>`;

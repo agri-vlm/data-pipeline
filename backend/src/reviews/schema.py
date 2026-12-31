@@ -2,10 +2,11 @@
 
 from datetime import UTC, datetime
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
+from src.identifiers import generate_uuid7
 from src.translation.schema import Text, VietnamesePair
 from src.validation.schema import PairVerdict, PersistedRuleFlag
 
@@ -28,7 +29,7 @@ class ReviewEvidence(BaseModel):
 
 
 class ReviewItem(BaseModel):
-    review_id: UUID = Field(default_factory=uuid4)
+    review_id: UUID = Field(default_factory=generate_uuid7)
     run_id: Text
     kind: Literal["qa_validation"] = "qa_validation"
     target_ids: list[Text] = Field(min_length=1, max_length=1)
@@ -41,6 +42,12 @@ class ReviewItem(BaseModel):
     labeled_at: datetime | None = None
     edited_pair: VietnamesePair | None = None
     rule_flags: list[PersistedRuleFlag] | None = None
+    seq: int | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def display_id(self) -> str | None:
+        return f"REV-{self.seq:04d}" if self.seq is not None else None
 
 
 class ReviewPage(BaseModel):

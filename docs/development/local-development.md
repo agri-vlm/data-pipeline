@@ -239,6 +239,8 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 | `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. |
 | `GET /runs/{run_id}`, `GET /runs/{run_id}/pairs` | Read progress or verdicts. |
 | `POST /runs/{run_id}/cancel`, `POST /runs/{run_id}/resume` | Send `{}` as JSON to stop or resume. |
+| `POST /runs/{run_id}/gate` | Send `{}` as JSON to run the deterministic [batch gate](../architecture/batch-gate.md) and save its report. Returns the report; `404` for an unknown run, `409` while the run is active. |
+| `GET /runs/{run_id}/gates` | List the saved gate reports of a run, newest first. |
 
 [Calibration](../architecture/calibration.md#commands) lists the calibration routes.
 

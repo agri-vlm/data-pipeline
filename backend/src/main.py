@@ -37,6 +37,7 @@ from src.runs.store import RunStore
 from src.translation.router import router as translation_router
 from src.translation.service import TranslationService
 from src.translation.translator import Translator
+from src.validation.gate import BatchGateService
 from src.validation.router import router as validation_router
 from src.validation.service import ValidationService
 
@@ -91,6 +92,7 @@ async def lifespan(app: FastAPI):
             config, app.state.models, app.state.datasets, policy, checkpoints, app.state.reviews
         )
         stack.push_async_callback(app.state.run_service.close)
+        app.state.batch_gate = BatchGateService(checkpoints, app.state.datasets, app.state.reviews)
         app.state.translation = None
         app.state.validation = None
         if config.glossary:

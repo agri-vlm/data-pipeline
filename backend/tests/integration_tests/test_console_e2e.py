@@ -1,5 +1,6 @@
 """Drive the local console and API together with only the model provider replaced."""
 
+import json
 import os
 import socket
 import time
@@ -165,6 +166,76 @@ def test_console_with_local_api(tmp_path, monkeypatch):
             locked.write_text(locked.read_text() + "\n# modified after Final\n")
             with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
                 assert app.state.active_policy_version is None
+        except Exception:
+            print(errors, page.locator("body").inner_text()[-1600:])
+            raise
+        finally:
+            browser.close()
+
+
+def test_batch_gate_console(tmp_path, monkeypatch):
+    """The Batches screen runs the gate on a completed run and shows the report."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    workspace = Workspace(tmp_path)
+    config = workspace.config.model_dump(mode="json", exclude_none=True)
+    config["app"]["data_dir"] = str(tmp_path)
+    config["translation"]["source"] = "unselected.parquet"
+    config["models"] = {"translation": {"model": "openai:alpha"}, "a": {"model": "openai:beta"}}
+    path = tmp_path / "pilot.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", path)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+
+    def build_fakes(providers, roles, clients):
+        models = workspace.world.build_models(workspace.config)
+        return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
+
+    async def retrieve(self, model):
+        return None
+
+    monkeypatch.setattr("src.main.build_models", build_fakes)
+    monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
+    frontend = Path(__file__).resolve().parents[3] / "frontend"
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+        page = browser.new_page()
+        page.set_default_timeout(15000)
+        page.route("https://**/*", lambda route: route.abort())
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
+                page.goto("http://127.0.0.1:5173/#/sources")
+                page.locator('input[type="file"]:enabled').set_input_files(tmp_path / "curated.parquet")
+                page.locator(".p-side").get_by_text("Samples by split").wait_for()
+                select_sample(page, 4)
+                page.get_by_role("button", name="Trial run", exact=True).click()
+                run_batch(page, "trial run")
+
+                page.get_by_role("link", name="Batches").click()
+                page.locator('tr[data-act="report_open"]').first.wait_for()
+                page.locator('tr[data-act="report_open"]').first.click()
+                page.get_by_role("button", name="Run batch gate").wait_for()
+                page.get_by_text("Not run", exact=True).first.wait_for()
+                page.get_by_role("button", name="Run batch gate").click()
+                page.get_by_text("Ready for audit", exact=True).first.wait_for()
+                checks = page.locator('section.card:has-text("Deterministic checks") tbody tr')
+                assert checks.count() == 4
+                assert page.get_by_text("Pass", exact=True).count() >= 4
+                page.get_by_text("Every pair has a final outcome").wait_for()
+                page.get_by_text("No incorrect merges").wait_for()
+
+                # A verdict changed after the run blocks the next gate run at check 7.1.
+                artifact = tmp_path / "api-runs" / "dry_run" / "e2e_trial-run" / "validations.jsonl"
+                lines = [json.loads(line) for line in artifact.read_text(encoding="utf-8").splitlines()]
+                for line in lines:
+                    line["status"] = "pending"
+                artifact.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+                page.get_by_role("button", name="Run batch gate").click()
+                page.get_by_text("Blocked", exact=True).first.wait_for()
+                page.get_by_text("pending human review").first.wait_for()
+                assert page.locator(".timeline .ev").count() == 2
+            assert not errors
         except Exception:
             print(errors, page.locator("body").inner_text()[-1600:])
             raise

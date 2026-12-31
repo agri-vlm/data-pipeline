@@ -1,5 +1,6 @@
 """Request, response, settings and persisted verdict models for validation."""
 
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
@@ -125,3 +126,42 @@ class ValidationSummary(BaseModel):
     total_pairs: int
     counts_by_status: dict[VerdictStatus, int]
     verdicts: list[PairVerdict]
+
+
+GateCheckId = Literal["7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges"]
+BatchGateStatus = Literal["ready_for_audit", "blocked"]
+
+
+class GateFinding(BaseModel):
+    """One offending pair, or a batch-level reason when no pair is named."""
+
+    pair_id: str | None = None
+    group_id: str | None = None
+    reason: str
+
+
+class GateResult(BaseModel):
+    """The outcome of one deterministic check.
+
+    `numerator` counts the offending pairs, so `0/N` passes and `N/N` means batch-level corruption.
+    `passed` is None when the check did not run: check `7.1` failed first, or there was nothing to check.
+    """
+
+    gate_id: GateCheckId
+    numerator: int | None
+    denominator: int | None
+    passed: bool | None
+    reason: str | None = None
+    findings: list[GateFinding] = Field(default_factory=list)
+
+
+class BatchGateReport(BaseModel):
+    """The persisted report of one gate run over a whole batch."""
+
+    gate_run_id: str
+    run_id: str
+    batch_id: str
+    created_at: datetime
+    status: BatchGateStatus
+    counts_by_status: dict[VerdictStatus, int]
+    results: list[GateResult]

@@ -5,8 +5,9 @@
 | Commit | Change |
 |---|---|
 | `1f857e2` fix(runs): report a translation that writes the same run | Validation takes a shared lock before it reads the translations, and returns 409 while translation writes the same run. A policy file is written to a temporary file and then replaced. |
+| `4c8d076` fix(validation): take the validation lock before the translations | A second validation of the same run is refused before it reads the translations, so it cannot stop a repair of the first one. |
 
-Check: `uv run pre-commit run --all-files` and 655/655 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. The process was stopped 60 times during the policy write: no policy file was damaged and each retry passed. The same probe damaged the file 60 times before the fix.
+Check: `uv run pre-commit run --all-files` and 656/656 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. The process was stopped 60 times during the policy write: no policy file was damaged and each retry passed. The same probe damaged the file 60 times before the fix. Repeated duplicate requests did not stop a validation that repairs pairs in 8 trials.
 
 ### 2026-12-31 23:10 UTC+07:00 — Pick the model of each role from the YAML list (#62)
 

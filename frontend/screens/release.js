@@ -121,7 +121,7 @@ function batchReport() {
   const reports = st.loadedRun === st.sel ? st.reports : [];
   const report = reports[0] || null;
   const counts = report ? report.counts_by_status : run.counts_by_status;
-  const note = report ? `Gate report ${esc(report.gate_run_id)} from ${esc(reportTime(report.created_at))}.` : st.busy ? 'Loading gate reports…' : 'No gate report yet.';
+  const note = report ? `Gate report ${idText(report.gate_run_id, 'gate run ID')} from ${esc(reportTime(report.created_at))}.` : st.busy ? 'Loading gate reports…' : 'No gate report yet.';
   const actions = `<div class="row"><button class="btn primary" data-act="report_run_gate" ${st.running || st.busy || run.status === 'running' ? 'disabled' : ''}><i class="ph ph-shield-check"></i>Run batch gate</button>${refreshButton('sm', 'report_refresh', st.busy)}</div>`;
   return `
     ${backTo('Batches')}
@@ -129,7 +129,7 @@ function batchReport() {
     ${st.error ? `<p role="alert" class="msg">${esc(st.error)}</p>` : ''}
     ${hero(status(report ? reportTag(report) : 'NOT RUN'), reportBar(counts), note)}
     ${report ? gateChecks(report) : ''}
-    ${card('Gate history', reports.length ? `<div class="timeline">${reports.map((item) => `<div class="ev"><span>${status(reportTag(item))}<div class="small muted">${esc(item.gate_run_id)}, ${esc(reportTime(item.created_at))}</div></span></div>`).join('')}</div>` : '<span class="muted">No gate runs yet</span>', '', false)}`;
+    ${card('Gate history', reports.length ? `<div class="timeline">${reports.map((item) => `<div class="ev"><span>${status(reportTag(item))}<div class="small muted">${idText(item.gate_run_id, 'gate run ID')}, ${esc(reportTime(item.created_at))}</div></span></div>`).join('')}</div>` : '<span class="muted">No gate runs yet</span>', '', false)}`;
 }
 SCREENS.report = {
   title: 'Batches',

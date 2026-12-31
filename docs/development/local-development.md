@@ -201,7 +201,7 @@ The API stores the snapshot, name, criteria, column mapping and ordered pair IDs
 1. Configure `models.translation`, the roles in `validation.judge_roles`, and the glossary. Restart the API.
 2. Choose **Trial run** to try translation and validation before calibration. Use **New batch** for production after activation.
 3. Import and confirm a sample in **Sources**, or confirm one on the page of the run mode.
-4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. Use at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
+4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. The automatic ID is `run_` followed by an RFC 9562 UUIDv7, for example `run_01a2ca90-e9df-7138-bda5-02bbec074c2a`. A custom ID uses at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
 5. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
 6. Read the **Estimated cost**. It uses the average cost for each pair of the newest run that has a cost.
 7. Start the run. The run page shows the progress, the tokens and estimated cost of each model, the verdict of each pair and the vote of each judge.

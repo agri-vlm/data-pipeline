@@ -2,10 +2,10 @@
 
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
-from uuid import uuid4
 
 from src.datasets.service import DatasetService
 from src.datasets.store import Selection
+from src.identifiers import generate_uuid7
 from src.ingestion.curated_pair import CuratedPair
 from src.reviews.schema import ReviewItem
 from src.reviews.service import ReviewService
@@ -390,7 +390,7 @@ class BatchGateService:
     def _save(self, summary: RunSummary, counts: Counter[VerdictStatus], results: list[GateResult]) -> BatchGateReport:
         """Build the report and save it before the caller releases the run lock."""
         report = BatchGateReport(
-            gate_run_id=f"gate_{uuid4().hex[:12]}",
+            gate_run_id=f"gate_{generate_uuid7()}",
             run_id=summary.run_id,
             batch_id=summary.selection_id,
             created_at=datetime.now(UTC),

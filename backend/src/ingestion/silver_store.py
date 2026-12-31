@@ -3,10 +3,11 @@
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import duckdb
 
+from src.identifiers import generate_uuid7
 from src.ingestion.curated_pair import CuratedColumns
 from src.ingestion.schema import SilverRequest, SilverResult
 from src.ingestion.store import SourceConflict
@@ -21,7 +22,7 @@ class SilverStore:
     ) -> SilverResult:
         folder = self._root / key
         folder.mkdir(parents=True, exist_ok=True)
-        run_id = uuid4()
+        run_id = generate_uuid7()
         with TemporaryDirectory(dir=folder, prefix=".pending-") as temporary:
             pending = Path(temporary)
             accepted.write_parquet(str(pending / "records.parquet"))

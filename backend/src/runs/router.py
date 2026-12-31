@@ -48,29 +48,23 @@ async def create_run(body: RunRequest, service: Service):
 
 @router.get("", response_model=list[RunSummary])
 def list_runs(service: Service):
-    summaries = service.checkpoints.list_runs()
-    service.apply_counts(summaries)
-    return summaries
+    return service.list_runs()
 
 
 @router.get("/{run_id}", response_model=RunSummary)
 def get_run(run_id: Identifier, service: Service):
-    summary = service.checkpoints.get_summary(run_id)
+    summary = service.get_run(run_id)
     if summary is None:
         raise HTTPException(404, "Unknown run")
-    service.apply_counts([summary])
     return summary
 
 
 @router.get("/{run_id}/pairs", response_model=list[PairVerdict])
 def list_pairs(run_id: Identifier, service: Service):
-    summary = service.checkpoints.get_summary(run_id)
-    if not summary:
-        raise HTTPException(404, "Unknown run")
-    pairs = service.checkpoints.read_pairs(summary)
-    if service.reviews and summary.counts_by_status.get("pending"):
-        return service.reviews.apply_decisions(summary, pairs)
-    return pairs
+    try:
+        return service.list_pairs(run_id)
+    except KeyError as error:
+        raise HTTPException(404, "Unknown run") from error
 
 
 @router.post("/{run_id}/resume", response_model=RunSummary)
@@ -104,8 +98,8 @@ def run_gate(run_id: Identifier, gate: BatchGate) -> BatchGateReport:
 
 
 @router.get("/{run_id}/gates", response_model=list[BatchGateReport])
-def list_gate_reports(run_id: Identifier, service: Service) -> list[BatchGateReport]:
-    summary = service.checkpoints.get_summary(run_id)
-    if summary is None:
-        raise HTTPException(404, "Unknown run")
-    return service.checkpoints.read_gate_reports(summary)
+def list_gate_reports(run_id: Identifier, gate: BatchGate) -> list[BatchGateReport]:
+    try:
+        return gate.list_reports(run_id)
+    except KeyError as error:
+        raise HTTPException(404, "Unknown run") from error

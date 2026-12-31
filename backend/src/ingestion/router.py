@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from src.datasets.schema import DatasetSummary
 from src.ingestion.schema import (
     CurationRequest,
+    DeletedSource,
     Identifier,
     Profile,
     ProfileRequest,
@@ -75,6 +76,11 @@ def profile_source(body: ProfileRequest, service: Service) -> Profile:
 @router.put("/sources/{name}/{revision}")
 def register_source(name: Identifier, revision: Identifier, body: SourceSettings, service: Service) -> Source:
     return service.register(name, revision, body)
+
+
+@router.delete("/sources/{name}/{revision}", response_model=DeletedSource)
+def delete_source(name: Identifier, revision: Identifier, service: Service) -> DeletedSource:
+    return service.delete(name, revision)
 
 
 @router.get("/sources")

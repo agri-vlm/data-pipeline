@@ -260,3 +260,16 @@ def test_qa_only_repeat_ingest_returns_same_manifest_and_writes_nothing(tmp_path
 
     assert service.ingest(definition) == manifest_path
     assert modification_times(bronze_root) == before
+
+
+def test_a_source_delete_cannot_sweep_images_during_ingestion(tmp_path, bronze_root, monkeypatch):
+    bronze = BronzeStore(bronze_root)
+    write_snapshot = bronze.write_snapshot
+
+    def write_under_lock(*arguments):
+        with pytest.raises(BlockingIOError), bronze.lock(exclusive=True):
+            pass
+        return write_snapshot(*arguments)
+
+    monkeypatch.setattr(bronze, "write_snapshot", write_under_lock)
+    assert IngestionService(bronze).ingest(published_qa(tmp_path / "source")).is_file()

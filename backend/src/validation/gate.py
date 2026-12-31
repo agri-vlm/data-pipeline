@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
 from src.datasets.service import DatasetService
-from src.datasets.store import Selection
+from src.datasets.store import DatasetConflict, Selection
 from src.identifiers import generate_uuid7
 from src.ingestion.curated_pair import CuratedPair
 from src.reviews.schema import ReviewItem
@@ -58,7 +58,7 @@ class BatchGateService:
             try:
                 selection, pairs = self._datasets.load_selection_pairs(summary.selection_id)
                 curated_by_id = {pair.pair_id: pair for pair in pairs}
-            except (RunConflict, ValueError, OSError) as error:
+            except (RunConflict, ValueError, DatasetConflict, OSError) as error:
                 source_error = str(error)
 
             verdicts: list[PairVerdict] = []

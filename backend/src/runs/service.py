@@ -10,6 +10,7 @@ from pydantic_ai.models import Model
 
 from src.app_config import PipelineConfig
 from src.datasets.service import DatasetService
+from src.datasets.store import DatasetConflict
 from src.inference.metered_model import MeteredModel, ModelPrice
 from src.reviews.service import ReviewService
 from src.runs.checkpoints import Checkpoints
@@ -90,12 +91,22 @@ class RunService:
             response = checkpoint.summary.model_copy(deep=True)
             if self._reviews and response.counts_by_status.get("pending"):
                 await asyncio.to_thread(self._reviews.apply_counts, [response])
-            self._checkpoints.save(checkpoint)
+            # The dataset lock can wait for a delete, so it must not block the event loop.
+            await asyncio.to_thread(self._save_with_selection, checkpoint)
             self._tasks[run_id] = asyncio.create_task(self._execute(checkpoint, lock))
             return response
         except BaseException:
             lock.close()
             raise
+
+    def _save_with_selection(self, checkpoint: RunCheckpoint) -> None:
+        """Save the checkpoint only while its dataset exists, so a delete always sees the reference."""
+        with self._datasets.store.lock():
+            try:
+                self._datasets.get_selection(checkpoint.request.selection_id)
+            except (ValueError, DatasetConflict) as error:
+                raise RunConflict("The selection changed or was deleted before the run started.") from error
+            self._checkpoints.save(checkpoint)
 
     async def _execute(self, checkpoint: RunCheckpoint, lock: TextIO) -> None:
         summary = checkpoint.summary

@@ -8,8 +8,10 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
+from src.calibration.calibration_runs import CalibrationRuns
 from src.datasets.schema import SelectionRequest
 from src.datasets.service import DatasetService
+from src.datasets.store import DatasetStore
 from src.ingestion.curated_pair import CuratedColumns
 from src.reviews.schema import ReviewEvidence, ReviewItem
 from src.runs.checkpoints import Checkpoints
@@ -67,7 +69,10 @@ def row(pair_id, **overrides):
 def make_env(tmp_path, rows):
     source = tmp_path / "source.parquet"
     write_source(source, rows)
-    datasets = DatasetService(tmp_path / "datasets", CuratedColumns())
+    checkpoints = Checkpoints(tmp_path / "api-runs")
+    datasets = DatasetService(
+        DatasetStore(tmp_path / "datasets", CuratedColumns()), checkpoints, CalibrationRuns(tmp_path / "calibration")
+    )
     dataset = datasets.import_dataset(source.read_bytes())
     summary = datasets.select_pairs(
         SelectionRequest(dataset_id=dataset.dataset_id, sample_size=len(rows), seed=1, method="all"), save=True
@@ -82,7 +87,7 @@ def make_env(tmp_path, rows):
         selection=selection,
         selection_id=summary.selection_id,
         curated={pair.pair_id: pair for pair in pairs},
-        checkpoints=Checkpoints(tmp_path / "api-runs"),
+        checkpoints=checkpoints,
     )
 
 
@@ -302,7 +307,11 @@ def test_tampered_parquet_fails_english_source_with_the_exact_error(env):
 
 def test_changed_column_mapping_fails_english_source_with_the_exact_error(env):
     write_run(env, passing_verdicts(env))
-    other = DatasetService(env.tmp_path / "datasets", CuratedColumns(pair_id="id"))
+    other = DatasetService(
+        DatasetStore(env.tmp_path / "datasets", CuratedColumns(pair_id="id")),
+        env.checkpoints,
+        CalibrationRuns(env.tmp_path / "calibration"),
+    )
 
     report = BatchGateService(env.checkpoints, other).run_gate(RUN_ID)
 

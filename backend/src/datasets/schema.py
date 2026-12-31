@@ -1,8 +1,8 @@
 """Dataset and selection HTTP contracts."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
 class SampleCount(BaseModel):
@@ -38,6 +38,17 @@ class DatasetSummary(BaseModel):
     question_types: list[str]
     sample_pairs: list[DatasetPair]
     distribution: list[SampleCount]
+
+
+class DatasetUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class DeletedDataset(BaseModel):
+    dataset_id: str
+    selection_ids: list[str]
 
 
 class SelectionRequest(BaseModel):

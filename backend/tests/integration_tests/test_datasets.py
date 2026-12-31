@@ -1,5 +1,6 @@
 """Exercise curated uploads and selection persistence through HTTP."""
 
+import fcntl
 from pathlib import Path
 
 import duckdb
@@ -7,15 +8,22 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.calibration.calibration_runs import CalibrationRuns
 from src.datasets.router import router
 from src.datasets.service import DatasetService
+from src.datasets.store import DatasetStore
 from src.ingestion.curated_pair import CuratedColumns
+from src.runs.checkpoints import Checkpoints
 
 
 @pytest.fixture
 def client(tmp_path: Path):
     app = FastAPI()
-    app.state.datasets = DatasetService(tmp_path / "datasets", CuratedColumns())
+    app.state.datasets = DatasetService(
+        DatasetStore(tmp_path / "datasets", CuratedColumns()),
+        Checkpoints(tmp_path / "api-runs"),
+        CalibrationRuns(tmp_path / "calibration"),
+    )
     app.include_router(router, prefix="/api/v1")
     with TestClient(app, base_url="http://testserver/api/v1/") as client:
         yield client
@@ -148,3 +156,122 @@ def test_repeat_sampling_across_groups(client: TestClient, tmp_path: Path, metho
     assert client.post("selections/preview", json=payload).json()["eligible_pairs"] == 1
     payload.update(crops=["rice"])
     assert client.post("selections", json=payload).status_code == 422
+
+
+def test_rename_dataset_trims_and_keeps_id(client: TestClient, tmp_path: Path):
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    response = client.patch(f"datasets/{dataset_id}", json={"name": "  lúa tháng 12  "})
+    assert response.status_code == 200, response.text
+    renamed = response.json()
+    assert renamed["dataset_id"] == dataset_id
+    assert renamed["name"] == "lúa tháng 12"
+    assert [d["name"] for d in client.get("datasets").json()] == ["lúa tháng 12"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"name": None},
+        {"name": ""},
+        {"name": "   "},
+        {"name": "x" * 121},
+        {"name": "ok", "extra": "field"},
+    ],
+)
+def test_rename_dataset_rejects_invalid_body(client: TestClient, tmp_path: Path, body: dict):
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    assert client.patch(f"datasets/{dataset['dataset_id']}", json=body).status_code == 422
+
+
+def test_rename_dataset_unknown_id_returns_404(client: TestClient):
+    assert client.patch(f"datasets/{'a' * 64}", json={"name": "x"}).status_code == 404
+    assert client.patch("datasets/not-hex", json={"name": "x"}).status_code == 404
+
+
+def test_delete_dataset_removes_files_and_selections(client: TestClient, tmp_path: Path):
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    payload = dict(dataset_id=dataset_id, method="all", seed=1, sample_size=1)
+    selection = client.post("selections", json=payload).json()
+    data_dir = tmp_path / "datasets"
+    assert (data_dir / f"{dataset_id}.parquet").is_file()
+    assert (data_dir / f"{selection['selection_id']}.json").is_file()
+
+    response = client.delete(f"datasets/{dataset_id}")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"dataset_id": dataset_id, "selection_ids": [selection["selection_id"]]}
+    assert not (data_dir / f"{dataset_id}.parquet").exists()
+    assert not (data_dir / f"{selection['selection_id']}.json").exists()
+    assert client.get("datasets").json() == []
+
+
+def test_delete_dataset_unknown_id_returns_404(client: TestClient):
+    assert client.delete(f"datasets/{'a' * 64}").status_code == 404
+    assert client.delete("datasets/not-hex").status_code == 404
+
+
+def test_delete_corrupt_snapshot_repairs_listing(client: TestClient, tmp_path: Path):
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    snapshot = tmp_path / "datasets" / f"{dataset_id}.parquet"
+    snapshot.write_bytes(snapshot.read_bytes() + b" ")
+    # The listing reports a corrupt snapshot. A delete still accepts it as the repair.
+    assert client.get("datasets").status_code == 409
+    response = client.delete(f"datasets/{dataset_id}")
+    assert response.status_code == 200, response.text
+    assert client.get("datasets").json() == []
+
+
+def test_interrupted_delete_stays_listed_and_retries(client: TestClient, tmp_path: Path):
+    dataset = upload(
+        client,
+        make_parquet(tmp_path),
+    ).json()
+    dataset_id = dataset["dataset_id"]
+    client.patch(f"datasets/{dataset_id}", json={"name": "named"})
+    # Simulate an interrupted delete: the name file is gone but the snapshot remains.
+    (tmp_path / "datasets" / f"{dataset_id}.name").unlink()
+    assert len(client.get("datasets").json()) == 1
+    response = client.delete(f"datasets/{dataset_id}")
+    assert response.status_code == 200, response.text
+    assert client.get("datasets").json() == []
+
+
+def test_delete_with_held_shared_lock_returns_409(client: TestClient, tmp_path: Path):
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    lock_path = tmp_path / "datasets" / ".lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        response = client.delete(f"datasets/{dataset['dataset_id']}")
+        assert response.status_code == 409
+        assert "busy" in response.json()["detail"].lower()
+
+
+@pytest.mark.parametrize(
+    "record", ["api-runs/run.json", "calibration/pilot/state.json", "calibration/pilot/locked.yaml"]
+)
+def test_unreadable_run_record_blocks_delete(client: TestClient, tmp_path: Path, record: str):
+    """A record that cannot be read can still reference the dataset."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    path = tmp_path / record
+    path.parent.mkdir(parents=True)
+    path.write_text("{", encoding="utf-8")
+    response = client.delete(f"datasets/{dataset['dataset_id']}")
+    assert response.status_code == 409
+    assert "not readable" in response.json()["detail"]
+    assert client.get("datasets").json() == [dataset]
+
+
+@pytest.mark.parametrize(
+    "record", ["api-runs/run.json", "calibration/pilot/state.json", "calibration/pilot/locked.yaml"]
+)
+def test_run_record_with_a_read_error_blocks_delete(client: TestClient, tmp_path: Path, record: str):
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    # A folder in place of the file gives an OSError for every user, unlike file permissions.
+    (tmp_path / record).mkdir(parents=True)
+    response = client.delete(f"datasets/{dataset['dataset_id']}")
+    assert response.status_code == 409
+    assert "not readable" in response.json()["detail"]

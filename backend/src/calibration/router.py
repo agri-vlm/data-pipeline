@@ -11,6 +11,7 @@ from src.calibration.combination_runner import ProviderFailure
 from src.calibration.run_directory import RunDirectory
 from src.calibration.schema import CalibrationError, CalibrationRun, CalibrationStep, GradeSubmission
 from src.calibration.service import CalibrationService
+from src.datasets.store import DatasetConflict
 
 router = APIRouter(prefix="/calibration", tags=["calibration"])
 
@@ -31,23 +32,34 @@ def get_service(
                 raise CalibrationError("This run already has a sample. Choose a new run ID.")
             selection_id = pinned
         if selection_id and config.translation:
-            selection = state.datasets.get_selection(selection_id)
-            translation = config.translation.model_copy(update={"source": selection.source})
-            config = config.model_copy(update={"translation": translation})
-            directory = RunDirectory(
-                state.calibration_root, run_id, selection_id=selection_id, pair_ids=selection.pair_ids
-            )
-        try:
-            service = CalibrationService(config, state.calibration_models, directory)
-        except CalibrationError as error:
-            raise HTTPException(503, str(error)) from error
-        yield service
+            # Hold the shared dataset lock for the whole request so a concurrent
+            # dataset delete cannot remove the selection mid-step.
+            with state.datasets.store.lock():
+                selection = state.datasets.get_selection(selection_id)
+                translation = config.translation.model_copy(update={"source": selection.source})
+                config = config.model_copy(update={"translation": translation})
+                directory = RunDirectory(
+                    state.calibration_root, run_id, selection_id=selection_id, pair_ids=selection.pair_ids
+                )
+                try:
+                    service = CalibrationService(config, state.calibration_models, directory)
+                except CalibrationError as error:
+                    raise HTTPException(503, str(error)) from error
+                yield service
+        else:
+            try:
+                service = CalibrationService(config, state.calibration_models, directory)
+            except CalibrationError as error:
+                raise HTTPException(503, str(error)) from error
+            yield service
     except CalibrationError as error:
         if isinstance(error.__cause__, (ProviderFailure, ModelAPIError)):
             raise HTTPException(502, "A provider call failed. Retry this step.") from error
         raise HTTPException(409, str(error)) from error
     except (OSError, duckdb.Error) as error:
         raise HTTPException(503, "Check the configured inputs and calibration directory.") from error
+    except DatasetConflict as error:
+        raise HTTPException(409, str(error)) from error
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

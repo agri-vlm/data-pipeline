@@ -2,6 +2,7 @@
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from threading import Event, Timer
@@ -16,8 +17,11 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from src.app_config import PipelineConfig
+from src.calibration.calibration_runs import CalibrationRuns
 from src.datasets.schema import SelectionRequest
 from src.datasets.service import DatasetService
+from src.datasets.store import DatasetStore
+from src.file_lock import hold_lock
 from src.runs.checkpoints import Checkpoints
 from src.runs.policy import ActivePolicy, hash_json
 from src.runs.router import router
@@ -47,7 +51,11 @@ def pipeline(tmp_path):
             "glossary": {"path": glossary, "version": "v1"},
         }
     )
-    datasets = DatasetService(tmp_path / "datasets", config.translation.columns)
+    datasets = DatasetService(
+        DatasetStore(tmp_path / "datasets", config.translation.columns),
+        Checkpoints(tmp_path / "api-runs"),
+        CalibrationRuns(tmp_path / "calibration"),
+    )
     dataset = datasets.import_dataset(source.read_bytes())
     selection = datasets.select_pairs(
         SelectionRequest(dataset_id=dataset.dataset_id, sample_size=3, seed=1, method="all"), save=True
@@ -280,3 +288,99 @@ def test_reject_form_resume(pipeline):
     app, *_ = pipeline
     with TestClient(app) as client:
         assert client.post(URL + "/pilot/resume", headers={"Origin": "https://example.org"}).status_code == 415
+
+
+@pytest.mark.parametrize("status", ["running", "completed", "failed", "cancelled"])
+def test_run_referencing_dataset_blocks_its_deletion(tmp_path, monkeypatch, status):
+    """A run in any state that references a dataset blocks its delete with 409."""
+    from src.app_config import app_config
+    from src.main import app
+    from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
+
+    config_path = tmp_path / "pipeline.yaml"
+    config_path.write_text(f"app: {{data_dir: {tmp_path / 'data'}}}\n", encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", config_path)
+    monkeypatch.setattr(app_config.openai, "api_key", None)
+
+    with TestClient(app) as client:
+        source = tmp_path / "source.parquet"
+        with duckdb.connect() as connection:
+            connection.sql("""
+                SELECT 'a' AS qa_id, 'img' AS image_id, 'grp' AS split_group_id, 'train' AS split,
+                       'diagnosis' AS question_category, 'What?' AS question, 'Answer' AS answer,
+                       'tea' AS crop, 'rust' AS disease, 'disease' AS category, 'mild' AS severity
+            """).write_parquet(str(source))
+        response = client.post(
+            "/api/v1/datasets/import",
+            content=source.read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        )
+        dataset_id = response.json()["dataset_id"]
+        selection = client.post(
+            "/api/v1/selections",
+            json={"dataset_id": dataset_id, "sample_size": 1, "seed": 1, "method": "all"},
+        ).json()
+
+        # Write a checkpoint directly to simulate a run in the given state.
+        checkpoints = Checkpoints(tmp_path / "data" / "api-runs")
+        checkpoints.root.mkdir(parents=True, exist_ok=True)
+        summary = RunSummary(
+            run_id="blocking-run",
+            selection_id=selection["selection_id"],
+            mode="dry_run",
+            status=status,
+            dataset_id=dataset_id,
+            total_pairs=1,
+            processing_size=1,
+            policy_version=None,
+        )
+        request = RunRequest(
+            run_id="blocking-run",
+            selection_id=selection["selection_id"],
+            mode="dry_run",
+            processing_size=1,
+            auto_repair=False,
+        )
+        checkpoint = RunCheckpoint(
+            request=request,
+            summary=summary,
+            dataset_id=dataset_id,
+            source=tmp_path / "data" / "datasets" / f"{dataset_id}.parquet",
+            pair_ids=["a"],
+        )
+        checkpoints.save(checkpoint)
+
+        response = client.delete(f"/api/v1/datasets/{dataset_id}")
+        assert response.status_code == 409
+        assert "blocking-run" in response.json()["detail"]
+
+
+def test_dataset_deleted_during_start_leaves_no_run(pipeline, tmp_path, monkeypatch):
+    app, body, calls, _, _ = pipeline
+    get_selection = DatasetService.get_selection
+
+    def get_then_delete(self, selection_id):
+        selection = get_selection(self, selection_id)
+        self.delete_dataset(selection.dataset_id)
+        return selection
+
+    monkeypatch.setattr(DatasetService, "get_selection", get_then_delete)
+    with TestClient(app) as client:
+        response = client.post(URL, json=body)
+        assert response.status_code == 409
+        assert "deleted before the run started" in response.json()["detail"]
+        assert client.get(URL).json() == []
+    assert not list((tmp_path / "api-runs").glob("*.json"))
+    assert not calls
+
+
+def test_run_start_waits_for_a_delete_without_blocking_the_api(pipeline, tmp_path):
+    app, body, *_ = pipeline
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=2) as executor:
+        with hold_lock(tmp_path / "datasets" / ".lock", exclusive=True):
+            start = executor.submit(client.post, URL, json=body)
+            with pytest.raises(TimeoutError):
+                start.result(timeout=0.5)
+            assert executor.submit(client.get, URL).result(timeout=5).json() == []
+        assert start.result(timeout=5).status_code == 200
+        assert wait_for_run(client)["status"] == "completed"

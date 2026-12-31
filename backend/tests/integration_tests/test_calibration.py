@@ -610,3 +610,55 @@ def test_console_pins_only_the_confirmed_pairs(workspace, monkeypatch):
         used = set(division["held_out"]).union(*division["folds"])
         assert len(used) == 20
         assert used == set(app.state.datasets.get_selection(selection_id).pair_ids)
+
+
+def test_calibration_run_from_selection_blocks_dataset_delete(workspace, monkeypatch):
+    """A calibration run pinned to a selection blocks deleting its dataset with 409."""
+    config = workspace.root / "pilot.yaml"
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+    monkeypatch.setattr("src.main.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    with TestClient(app) as client:
+        dataset = client.post(
+            "/api/v1/datasets/import",
+            content=(workspace.root / "curated.parquet").read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        ).json()
+        selection = client.post(
+            "/api/v1/selections",
+            json={"dataset_id": dataset["dataset_id"], "sample_size": 20, "seed": 7, "method": "random"},
+        ).json()
+        url = "/api/v1/calibration/run1"
+        response = client.post(f"{url}/refine", params={"selection_id": selection["selection_id"]}, json={})
+        assert response.status_code == 200, response.text
+
+        response = client.delete(f"/api/v1/datasets/{dataset['dataset_id']}")
+        assert response.status_code == 409
+        assert "run1" in response.json()["detail"]
+        assert "Calibration runs use it" in response.json()["detail"]
+
+
+def test_calibration_run_on_configured_file_does_not_block_dataset_delete(workspace, monkeypatch):
+    """A calibration run on a configured file (not a dataset selection) does not block delete."""
+    config = workspace.root / "pilot.yaml"
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+    monkeypatch.setattr("src.main.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    with TestClient(app) as client:
+        # Start a calibration run without a selection_id (uses the configured source file).
+        url = "/api/v1/calibration/run1"
+        response = client.post(f"{url}/refine", json={})
+        assert response.status_code == 200, response.text
+
+        # Import a separate dataset that no calibration run references.
+        dataset = client.post(
+            "/api/v1/datasets/import",
+            content=(workspace.root / "curated.parquet").read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        ).json()
+        response = client.delete(f"/api/v1/datasets/{dataset['dataset_id']}")
+        assert response.status_code == 200, response.text

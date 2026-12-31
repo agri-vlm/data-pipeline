@@ -11,7 +11,7 @@ This pipeline builds an English–Vietnamese visual question answering (VQA) dat
 
 Phase 2 has these stages. The code and the reports use the step numbers. The [diagram](hld.excalidraw.svg) has its own numbers.
 
-Each stage page describes the design, not the code. `TBD` marks an open decision. The pages tell what each check compares. The threshold values go in the [configuration](#configuration), not in the pages.
+Each stage page describes the design and states what the code does now. [Requirements](requirements.md) lists the status of each capability. `TBD` marks an open decision. The pages tell what each check compares. The threshold values go in the [configuration](#configuration), not in the pages.
 
 | Diagram | Stage | Steps | Output |
 |---|---|---|---|
@@ -168,30 +168,28 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `ingestion/service.py` | Ingests one declared source into Bronze. | Done |
 | `ingestion/source_service.py` | Registers staged files, publishes Bronze revisions and runs optional image checks. | Local API |
 | `ingestion/profiler.py` | Inspects one table and suggests mappings. | Local API |
+| `ingestion/silver.py` | Maps, normalizes and joins QA and metadata tables; separates usable and quarantine rows. | Local API |
+| `ingestion/silver_store.py` | Saves completed Silver runs and their publication records. | Local API |
+| `ingestion/store.py` | Stages local source files and persists the console's revision state. | Local API |
+| `ingestion/archive.py` | Validates ZIP members before reading source images. | Local API |
 | `ingestion/silver_service.py` | Applies mappings, joins metadata, stores quarantine results and publishes eligible rows through the curated importer. | Local API |
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
 | `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt to the full artifact. | Batch and repair endpoint |
 | `validation/service.py` | Checks translations, gathers judge votes, and runs optional repair. | Pair validation |
 | `validation/rules.py` | Checks one translated pair (`5.1`). `check_pair()` returns a list of flags, each with the rule, its details, severity and field. | Done |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Done |
-| `reviews/` | Saves decisions and revised text in PostgreSQL. Checks translations before acceptance. | Trial and production runs |
+| `reviews/` | Saves decisions and revised text in PostgreSQL. Checks translations before acceptance. `ReviewService` applies saved decisions to counts and pairs on read. Checkpoints keep the automated counts. | Trial and production runs |
 | `validation/gate.py` | Does the deterministic batch checks (`7.1`, same English source, checked text unchanged, no incorrect merges) and saves the batch report under the run lock. | Deterministic checks done; blind audit and statistical checks planned |
-| `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the text-only check and the reference gap |
+| `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the comparison without two judges, the text-only check and the reference gap |
 | `inference/metered_model.py` | Adds up the tokens and the estimated cost of each model in one API run. | Used by API runs |
 | `inference/model_catalog.py` | Asks each provider if the configured models are available. | Used by the dashboard |
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
 | `datasets/` | Imports a joined Parquet file. Previews and saves [selections](#datasets-and-selections) by group. | Done |
 | `pipeline/` | Reports available workflows and the active policy version. | Done |
-| `runs/` | Does translation and validation in chunks as [API runs](#api-runs). Stores checkpoints, counts and per-pair verdicts. | Trial run and production |
+| `runs/` | Does translation and validation in chunks as [API runs](#api-runs). `RunService` owns the list, detail and pair reads. Stores checkpoints, counts and per-pair verdicts. | Trial run and production |
 
 `rules.py` has a known false alarm: a number in words that becomes a digit in the translation.
 
-These parts have no module yet:
-
-1. Linker, split ledger and image reviews
-2. Phase 1 curation jobs
-3. Generation of [more QA pairs](ingestion.md#more-qa-pairs)
-4. Blind audit, text-only check, and monitoring in the batch gate
-5. Release (step `8`)
+[Requirements](requirements.md) lists the planned parts.
 
 `backend/notebooks/` will import from `backend/src/` for data exploration and prompt trials.

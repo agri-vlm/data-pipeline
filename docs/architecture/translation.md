@@ -87,6 +87,7 @@ Other columns keep the defaults below. The reader still requires image, group, s
 | `split` | `split` | `train`, `validation`, `test`, or `held` |
 | `question_type` | `question_category` | Preserved verbatim |
 | `question_english`, `answer_english` | `question`, `answer` | English source text |
+| `answer_type` | `answer_type` | Optional: `open`, `closed`, or empty. Validation uses it for the answer type rule. |
 | `labels` | `crop`, `disease`, `category`, `severity` | Metadata retained for validation |
 
 ## Output record

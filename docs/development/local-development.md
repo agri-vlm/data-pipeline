@@ -234,7 +234,32 @@ A run that you resume must have the same models as at its start.
 
 To return to the models of the YAML file while the API is stopped, delete `<app.data_dir>/settings/model-choices.json`. Do this if a change of the YAML file makes a saved choice invalid, because the API then does not start.
 
-If a policy is active, a choice that differs from the locked file turns production off. Production returns when you choose the locked models again.
+If console production is active, saving model choices turns production off immediately. If the API started directly from a `locked.yaml`, choosing models that differ from the lock turns production off until you choose the locked models again.
+
+### Manage prompts and production
+
+Use the **Prompts** screen to version translation and validation prompts, compare revisions, inspect separated metrics, and activate a verified production policy without a restart.
+
+1. Open [Prompts](http://127.0.0.1:5173/#/prompts) and choose the **Translation** or **Validation** tab. Existing prompts from the YAML file, past runs, and calibration runs appear as numbered versions (`v1`, `v2`, ...).
+2. To create a revision, enter the prompt text and an optional note, then select **Create** or **Create & activate**.
+3. Select **Open** on any version to view its full text, its separated calibration metrics (`refine`, `grid`, and held-out `final`), and the API runs that used it. Validation versions also show per-judge and planted-error metrics.
+4. Use **Compare from** and **Compare to** to view a line diff between two versions in the same family.
+5. Select **Pick active** to switch the active prompt for that family without restarting. The other family keeps its active prompt.
+6. After a calibration run reaches `locked`, select **Activate for production** in the **Calibrated production policies** panel (or on the **Calibration** screen). The runtime swaps immediately to the locked models and prompts. Select **Deactivate** to turn console production off and restore your saved model choices and YAML prompts.
+
+The API refuses a prompt switch or production toggle while an API run is active (`409`).
+Each run page on **Dashboard** links to the exact prompt versions that the run used (`Translation vX`, `Validation vY`), and the **Calibration** screen links to the currently active prompts.
+
+| Route under `/api/v1/prompts` | Purpose |
+|---|---|
+| `GET` on the collection | List discovered translation and validation versions, active versions, production policy status, and locked calibration policies. |
+| `GET /{kind}/{version}` | Read full prompt content, separated calibration metrics (`refine`, `grid`, `final`), and API runs (newest first). |
+| `GET /{kind}/diff?from_version=&to_version=` | Compute a line diff between two versions of one family. |
+| `POST /{kind}` | Create an immutable version (`content`, optional `note`, optional `activate`). Returns `201`, `409` on duplicate content or active runs, `415` on non-JSON browser POST, `422` on blank content. |
+| `PUT /active` | Switch `translation_version`, `validation_version`, or both without restarting. Returns `409` while a run is active. |
+| `POST /production/activate` | Verify and activate `calibration_run_id`'s `locked.yaml` live. Returns `409` when ineligible or a run is active, `422` when a required API key is missing. |
+| `POST /production/deactivate` | Turn off console-activated production and restore saved model choices and YAML prompts. Returns `409` for a startup `locked.yaml` or an active run. |
+| `GET /runs/{run_id}` | Return the exact translation and validation prompt versions pinned by an API run. |
 
 #### Move the settings of an earlier version
 
@@ -253,7 +278,7 @@ An earlier version saved the connection, keys, models and prices on this screen.
 4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. The automatic ID is `run_` followed by an RFC 9562 UUIDv7, for example `run_01a2ca90-e9df-7138-bda5-02bbec074c2a`. A custom ID uses at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
 5. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
 6. Read the **Estimated cost**. It uses the average cost for each pair of the newest run that has a cost.
-7. Start the run. The run page shows the progress, the tokens and estimated cost of each model, the verdict of each pair and the vote of each judge.
+7. Start the run. The run page shows the progress, links to the exact translation and validation prompt versions used, the tokens and estimated cost of each model, the verdict of each pair and the vote of each judge.
 8. Open **Dashboard** to compare batches, validated samples, verdicts and estimated costs across sources.
 
 The top of the dashboard shows the status of the API and of each configured model:
@@ -359,9 +384,9 @@ Choose **Open Calibration** on a confirmed sample. Opening Calibration directly 
 4. Select **Save grades**, then run the same step again. This completes the step using the saved model responses.
 5. Repeat for **Grid** and **Final**. Open **Calibration report** to inspect the results.
 
-If the prompts need changes, edit the configuration before Grid starts. Restart the API and reopen the run.
+If the prompts need changes before Grid starts, create and activate a new version on the [Prompts screen](#manage-prompts-and-production) without restarting the API, then run the next Refine round.
 After an interruption, reopen the same run ID. Use the console for runs with an imported sample.
-A successful Final writes `locked.yaml`. To activate it, restart the API with `PIPELINE_CONFIG_PATH` set to that file.
+A successful Final writes `locked.yaml`. Select **Activate for production** on the Calibration or Prompts screen to enable production live without a restart, or start the API with `PIPELINE_CONFIG_PATH` set to that file.
 
 ### Test the console offline
 

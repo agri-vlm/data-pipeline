@@ -29,7 +29,7 @@ The linker thresholds have a separate calibration. See [Linking](ingestion.md#li
 |---|---|---|
 | Records | Translation and validation, without the raw output | Each step records its model, prompt, glossary version, and raw output. |
 | Run isolation | Done | Each run writes to its own [run folder](#run-folders). |
-| Prompts | Design | Git is the source of truth for prompts. |
+| Prompts | Implemented | Base prompts start from YAML in git; the console versions, compares, and activates prompt revisions in `<app.data_dir>/prompts/` without a restart. |
 | Model cache | Calibration only | `inference/cached_model.py` keeps each response on disk, so a repeated call is not paid again. A cache hit keeps the tokens and latency of the paid call. |
 | Image cache | Planned | Silver keeps image embeddings and match results in a separate cache. |
 | Traces | Planned | Each call, cache hit, retry, review, and gate event goes to a local log. Each event has a `run_id`, `batch_id`, `pair_id`, and `call_id`. |
@@ -75,14 +75,33 @@ On the console, you choose a model from `model_options` for the translation role
 
 `SettingsService` in `backend/src/settings/service.py` does a save in this order:
 
-1. Build a new `PipelineRuntime`. Refuse the save if the models are not valid.
+1. Build a new `PipelineRuntime` with the active prompt overrides. Refuse the save if the models are not valid.
 2. Refuse the save if a run is active.
-3. Write the choices to `<app.data_dir>/settings/model-choices.json`.
+3. Write the choices to `<app.data_dir>/settings/model-choices.json` and clear any console-activated production policy in `<app.data_dir>/prompts/active.json`.
 4. Use the new runtime for new requests. The clients of the old runtime stay open until shutdown, because a request can still use them.
 
 The file holds only the name of the chosen option for each role. At startup, the API applies the choices over the YAML file. If a role or an option is no longer in the YAML file, the API logs a warning and uses the model in `models`.
 
 The calibration CLI does not read the choices.
+
+### Prompts and production policy
+
+The console versions translation and validation prompts independently and activates them without a restart.
+Files live under `<app.data_dir>/prompts/`:
+
+- `registry.json` stores immutable numbered versions (`v1`, `v2`, ...) keyed by prompt family (`translation` or `validation`) and the SHA-256 of the stripped prompt text. Discovery automatically registers prompts from the YAML file, past API run policies, calibration runs, and `locked.yaml` files. Version numbers stay stable while `registry.json` stays intact.
+- `active.json` stores the active prompt hashes and any console-activated `active_locked_run_id`.
+
+`backend/src/prompts/resolve.py` resolves the runtime configuration in this precedence order:
+
+1. A verified console-activated `locked.yaml` (wins over both `model-choices.json` and prompt overrides).
+2. Active prompt overrides in `prompts/active.json` combined with `settings/model-choices.json`.
+3. The defaults in the pipeline YAML file.
+
+Switching to a prompt other than the locked prompt, or saving model choices in Settings, turns console production off immediately. To return to the YAML prompts, select the version marked `YAML` on the **Prompts** screen, or delete `prompts/active.json` while the API is stopped.
+If `registry.json` or `active.json` is corrupt on disk, the API moves the file aside to `<name>.corrupt-<timestamp>` instead of silently overwriting saved prompts.
+
+Calibration metrics are attributed separately per prompt family across `refine`, `grid`, and held-out `final` phases, alongside per-run API metrics.
 
 ## Infrastructure
 
@@ -97,7 +116,7 @@ Status: proposed. The app runs locally with Uvicorn or in one Docker container. 
 | Review queue and planned split ledger | Local PostgreSQL | Neon | API runs share the [queue](validation.md#human-review). |
 | Tracking (traces, metrics) | Local MLflow or Databricks Free | Self-hosted MLflow | Change `MLFLOW_TRACKING_URI` to switch. The code does not change. |
 
-Databricks Free is only a view of the data. Prompts stay in git. `metrics.json` and the linker metrics stay in the [run folder](#run-folders) and in the release manifest.
+Databricks Free is only a view of the data. Base prompts stay in git; console revisions and activation state stay in `<app.data_dir>/prompts/`. `metrics.json` and the linker metrics stay in the [run folder](#run-folders) and in the release manifest.
 
 Open questions from the [Databricks Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations):
 
@@ -206,7 +225,8 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
 | `datasets/` | Imports a joined Parquet file. Previews and saves [selections](#datasets-and-selections) by group. | Done |
 | `pipeline/` | Reports available workflows and the active policy version. `runtime.py` builds a `PipelineRuntime` from the models, keeps the current one at `app.state.runtimes.current` and closes all clients at shutdown. | Done |
-| `settings/` | Reads, checks and saves the [model choices](#model-choices). | Done |
+| `prompts/` | Versions translation and validation prompts, attributes separated calibration and API run metrics, and activates verified production policies live. | Done |
+| `settings/` | Reads and saves the [model choices](#model-choices). | Done |
 | `runs/` | Does translation and validation in chunks as [API runs](#api-runs). `RunService` owns the list, detail and pair reads. Stores checkpoints, counts and per-pair verdicts. | Trial run and production |
 
 `rules.py` has a known false alarm: a number in words that becomes a digit in the translation.

@@ -33,7 +33,8 @@ class IngestionService:
         if manifest_path := self._bronze.find_snapshot(snapshot):
             return manifest_path
 
-        with duckdb.connect() as connection:
+        # The lock keeps a source delete from sweeping images that this snapshot does not list yet.
+        with self._bronze.lock(), duckdb.connect() as connection:
             records = reader.read_records(connection)
             if definition.qa_only:
                 return self._bronze.write_snapshot(snapshot, records, {}, connection)

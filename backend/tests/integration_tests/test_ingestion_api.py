@@ -96,7 +96,17 @@ def test_bronze_preserves_mixed_files_and_replays_without_staging(client, tmp_pa
     settings = {"upload_ids": source["upload_ids"], "provenance": "Field survey"}
     staged = client.post("/api/v1/ingestion/sources/profile", json={"upload_ids": source["upload_ids"]}).json()
     assert client.put(SOURCE, json=settings).json() == source
-    assert client.put(SOURCE, json=settings | {"license": "MIT"}).status_code == 409
+    manifest_before = client.get(SOURCE + "/manifest").json()
+    # Metadata-only edits on a published revision return 200 and leave the manifest unchanged.
+    edited = client.put(SOURCE, json=settings | {"license": "MIT", "notes": "Keep this batch."})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["license"] == "MIT"
+    assert edited.json()["notes"] == "Keep this batch."
+    assert client.get(SOURCE + "/manifest").json() == manifest_before
+    source = edited.json()
+    # Structural changes on a published revision still return 409.
+    assert client.put(SOURCE, json=settings | {"train_only": True}).status_code == 409
+    assert client.put(SOURCE, json={"upload_ids": ["a94a8fe4-f2c1-484b-a3fb-283059012c4c"]}).status_code == 409
     manifest = client.get(SOURCE + "/manifest").json()
     assert manifest["provenance"]["provenance"] == "Field survey"
     data = tmp_path / "data"
@@ -426,3 +436,174 @@ def test_unsupported_answer_type_quarantined_without_blocking_curation(client):
     response = client.post(SOURCE + "/curate", json=publish)
     assert response.status_code == 200, response.text
     assert response.json()["total_pairs"] == 1
+
+
+def test_delete_source_unknown_revision_returns_404_without_lock_file(client, tmp_path):
+    response = client.delete("/api/v1/ingestion/sources/unknown/v1")
+    assert response.status_code == 404
+    assert not (tmp_path / "data/sources/registry/unknown").exists()
+
+
+def test_delete_source_malformed_path_returns_422(client):
+    # Identifiers must start with a letter or digit.
+    assert client.delete("/api/v1/ingestion/sources/-bad/v1").status_code == 422
+    assert client.delete("/api/v1/ingestion/sources/name/-v1").status_code == 422
+
+
+def test_delete_source_removes_bronze_silver_registry_and_lock(client, tmp_path):
+    ingest(client, {"data.csv": b"question,answer\nCrop?,Rice\n"})
+    data = tmp_path / "data"
+    assert (data / "bronze/sources/qa/v1/manifest.json").is_file()
+    assert (data / "sources/registry/qa/v1.json").is_file()
+
+    response = client.delete(SOURCE)
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == "qa"
+    assert response.json()["revision"] == "v1"
+    assert not (data / "bronze/sources/qa/v1").exists()
+    assert not (data / "sources/registry/qa/v1.json").exists()
+    assert not (data / "sources/registry/qa/v1.lock").exists()
+    assert client.get("/api/v1/ingestion/sources").json() == []
+
+
+def test_delete_source_blocked_by_published_dataset(client, tmp_path):
+    rows = (
+        b"qa_id,question,answer,question_category,image_id,crop,disease,category,severity,split_group_id,split\n"
+        b"q1,Crop?,Rice,Plant,a.png,Rice,Blast,Fungal,Mild,g1,train\n"
+    )
+    ingest(client, {"pairs.csv": rows})
+    columns = client.get(SOURCE + "/profile").json()["tables"][0]["suggestions"]
+    run = client.post(SOURCE + "/silver", json={"table": "pairs.csv", "columns": columns}).json()
+    publish = {"run_id": run["run_id"], "license": "CC BY 4.0", "rights_confirmed": True}
+    dataset = client.post(SOURCE + "/curate", json=publish).json()
+
+    response = client.delete(SOURCE)
+    assert response.status_code == 409
+    assert dataset["dataset_id"] in response.json()["detail"]
+    assert "Published datasets use it" in response.json()["detail"]
+
+
+def test_delete_published_dataset_frees_raw_source(client, tmp_path):
+    """Deleting the curated dataset clears the stale publication and frees the raw source."""
+    rows = (
+        b"qa_id,question,answer,question_category,image_id,crop,disease,category,severity,split_group_id,split\n"
+        b"q1,Crop?,Rice,Plant,a.png,Rice,Blast,Fungal,Mild,g1,train\n"
+    )
+    ingest(client, {"pairs.csv": rows})
+    columns = client.get(SOURCE + "/profile").json()["tables"][0]["suggestions"]
+    run = client.post(SOURCE + "/silver", json={"table": "pairs.csv", "columns": columns}).json()
+    publish = {"run_id": run["run_id"], "license": "CC BY 4.0", "rights_confirmed": True}
+    dataset = client.post(SOURCE + "/curate", json=publish).json()
+
+    # The published dataset blocks source deletion.
+    assert client.delete(SOURCE).status_code == 409
+
+    # Delete the dataset first.
+    assert client.delete(f"/api/v1/datasets/{dataset['dataset_id']}").status_code == 200
+
+    # The Silver result now shows no stale publication.
+    results = client.get(SOURCE + "/silver").json()
+    assert results[0]["dataset_id"] is None
+    assert results[0]["license"] is None
+
+    # The raw source can now be deleted.
+    response = client.delete(SOURCE)
+    assert response.status_code == 200, response.text
+
+
+def test_delete_source_blocked_by_cross_source_silver_join(client, tmp_path):
+    ingest(client, {"data.csv": b"image_id,ref,question,answer\nleaf.png,001,Crop?,Rice\n"})
+    ingest(client, {"data.csv": b"code,disease\n001,Rust\n"}, name="labels", revision="v1")
+    request = {
+        "table": "data.csv",
+        "columns": client.get(SOURCE + "/profile").json()["tables"][0]["suggestions"],
+        "metadata_table": "data.csv",
+        "metadata_source": "labels/v1",
+        "metadata_columns": {"disease": "disease"},
+        "qa_key": "ref",
+        "metadata_key": "code",
+    }
+    run = client.post(SOURCE + "/silver", json=request).json()
+
+    response = client.delete("/api/v1/ingestion/sources/labels/v1")
+    assert response.status_code == 409
+    assert "qa/v1" in response.json()["detail"]
+    assert run["run_id"] in response.json()["detail"]
+
+
+def test_delete_source_blocked_by_image_source_reference(client, tmp_path):
+    ingest(client, {"photos.zip": make_zip({"leaf.png": PNG_BYTES})}, name="photos", revision="v1")
+    table = stage(client, "data.csv", b"question,answer\nCrop?,Rice\n")
+    client.put(
+        "/api/v1/ingestion/sources/qa/v2",
+        json={"upload_ids": [table["upload_id"]], "image_source": "photos/v1"},
+    )
+
+    response = client.delete("/api/v1/ingestion/sources/photos/v1")
+    assert response.status_code == 409
+    assert "qa/v2" in response.json()["detail"]
+    assert "reference its images" in response.json()["detail"]
+
+
+def test_delete_source_blocked_by_legacy_bronze_manifest(client, tmp_path):
+    """A Bronze manifest without provenance is not a console raw source."""
+    ingest(client, {"data.csv": b"question,answer\nCrop?,Rice\n"})
+    manifest_path = tmp_path / "data/bronze/sources/qa/v1/manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    del manifest["provenance"]
+    manifest_path.write_text(json.dumps(manifest))
+
+    response = client.delete(SOURCE)
+    assert response.status_code == 409
+    assert "not a console raw source" in response.json()["detail"]
+
+
+def test_delete_source_shared_staging_survives(client, tmp_path):
+    """Staging uploads shared with another source are not deleted."""
+    table = stage(client, "data.csv", b"question,answer\nCrop?,Rice\n")
+    upload_id = table["upload_id"]
+    client.put(SOURCE, json={"upload_ids": [upload_id]})
+    client.put("/api/v1/ingestion/sources/other/v1", json={"upload_ids": [upload_id]})
+
+    response = client.delete(SOURCE)
+    assert response.status_code == 200, response.text
+    # The shared staging directory survives for the other source.
+    assert (tmp_path / "data/staging" / upload_id).is_dir()
+
+
+def test_retry_after_interrupted_delete_leaves_no_files(client, tmp_path, monkeypatch):
+    ingest(client, {"photos.zip": make_zip({"leaf.png": PNG_BYTES})})
+    bronze = tmp_path / "data/bronze"
+    assert [path for path in bronze.glob("images/*/*")]
+
+    def fail(_path):
+        raise OSError("Disk error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("src.ingestion.bronze_store.shutil.rmtree", fail)
+        with pytest.raises(OSError, match="Disk error"):
+            client.delete(SOURCE)
+    # The manifest is gone, but the revision stays listed for the retry.
+    assert not (bronze / "sources/qa/v1/manifest.json").exists()
+    assert (bronze / "sources/qa/v1").is_dir()
+    assert [source["status"] for source in client.get("/api/v1/ingestion/sources").json()] == ["FAILED"]
+
+    response = client.delete(SOURCE)
+    assert response.status_code == 200, response.text
+    assert not (bronze / "sources/qa/v1").exists()
+    assert not list(bronze.glob("images/*/*"))
+    assert not list((tmp_path / "data/staging").glob("*/*"))
+    assert client.get("/api/v1/ingestion/sources").json() == []
+
+
+@pytest.mark.parametrize("owner", ["qa", "other"])
+def test_unreadable_silver_result_blocks_source_delete(client, tmp_path, owner):
+    """The result can hide a published dataset of this source or a join from another source."""
+    ingest(client, {"data.csv": b"question,answer\nCrop?,Rice\n"})
+    result = tmp_path / f"data/silver/{owner}/v1/01a2ca90-e9df-7138-bda5-02b0c0d0e0f0/result.json"
+    result.parent.mkdir(parents=True)
+    result.write_text("{", encoding="utf-8")
+    response = client.delete(SOURCE)
+    assert response.status_code == 409
+    assert "not readable" in response.json()["detail"]
+    assert (tmp_path / "data/bronze/sources/qa/v1/manifest.json").is_file()

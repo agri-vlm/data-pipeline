@@ -13,6 +13,7 @@ from zipfile import ZipFile
 
 import duckdb
 
+from src.file_lock import hold_lock
 from src.ingestion.archive import IMAGE_SUFFIXES, iter_zip_entries
 from src.validation.rules import image_media_type
 
@@ -65,6 +66,46 @@ class BronzeStore:
 
     def __init__(self, root: Path) -> None:
         self._root = root
+
+    def lock(self, *, exclusive: bool = False):
+        """Coordinate Bronze writers through one lock file at the root."""
+        return hold_lock(self._root / ".lock", exclusive=exclusive)
+
+    def delete(self, key: str) -> None:
+        """Remove one revision snapshot and sweep images no other snapshot references.
+
+        Reads the image hashes of every other snapshot first. If any is unreadable,
+        nothing is deleted. Removes `manifest.json` first so an interrupted delete
+        leaves the revision visibly incomplete rather than silently corrupt.
+        """
+        directory = self._directory(key)
+        if directory.is_symlink():
+            raise ValueError(f"Unsafe source key {key!r}.")
+        # Collect image hashes referenced by all other snapshots before deleting anything.
+        referenced_hashes: set[str] = set()
+        sources_root = self._root / "sources"
+        for images_path in sorted(sources_root.glob("*/*/images.parquet")):
+            if images_path.parent == directory:
+                continue
+            with duckdb.connect() as connection:
+                rows = connection.read_parquet(str(images_path)).fetchall()
+            referenced_hashes.update(digest for _, digest in rows if digest)
+        manifest_path = directory / "manifest.json"
+        manifest_path.unlink(missing_ok=True)
+        if directory.exists():
+            shutil.rmtree(directory)
+        self._sweep_images(referenced_hashes)
+
+    def _sweep_images(self, referenced_hashes: set[str]) -> None:
+        for shard in (self._root / "images").glob("[0-9a-f][0-9a-f]"):
+            # A linked folder can hold files that Bronze does not own.
+            if shard.is_symlink() or not shard.is_dir():
+                continue
+            for image_path in shard.iterdir():
+                if re.fullmatch("[0-9a-f]{64}", image_path.name) and image_path.name not in referenced_hashes:
+                    image_path.unlink()
+            if not any(shard.iterdir()):
+                shard.rmdir()
 
     def find_snapshot(self, snapshot: Snapshot) -> Path | None:
         """Looks up a complete snapshot of the same revision.
@@ -119,6 +160,10 @@ class BronzeStore:
 
     def publish_raw(self, key: str, paths: list[Path], provenance: dict) -> dict:
         """Store unmodified staged files, index raw images, and commit an immutable manifest."""
+        with self.lock():
+            return self._publish_raw_locked(key, paths, provenance)
+
+    def _publish_raw_locked(self, key: str, paths: list[Path], provenance: dict) -> dict:
         if not paths:
             raise ValueError("At least one file is required.")
         directory = self._directory(key)

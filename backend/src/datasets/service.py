@@ -2,30 +2,72 @@
 
 from collections import Counter, defaultdict
 from itertools import zip_longest
-from pathlib import Path
 from random import Random
 
+from src.calibration.calibration_runs import CalibrationRuns
 from src.datasets.schema import (
     DatasetPair,
     DatasetSummary,
+    DeletedDataset,
     PreviewPair,
     SampleCount,
     SelectionRequest,
     SelectionSummary,
 )
-from src.datasets.store import DatasetStore, Selection
-from src.ingestion.curated_pair import CuratedColumns, CuratedPair, load_pairs
+from src.datasets.store import DatasetConflict, DatasetNotFound, DatasetStore, Selection
+from src.ingestion.curated_pair import CuratedPair, load_pairs
+from src.runs.checkpoints import Checkpoints
 
 
 class DatasetService:
-    def __init__(self, root: Path, columns: CuratedColumns):
-        self.store = DatasetStore(root, columns)
+    def __init__(self, store: DatasetStore, checkpoints: Checkpoints, calibration_runs: CalibrationRuns):
+        self.store = store
+        self._checkpoints = checkpoints
+        self._calibration_runs = calibration_runs
 
     def import_dataset(self, data: bytes, name: str | None = None) -> DatasetSummary:
-        dataset_id, pairs = self.store.import_snapshot(data)
-        if name:
+        with self.store.lock():
+            dataset_id, pairs = self.store.import_snapshot(data)
+            if name:
+                self.store.save_name(dataset_id, name)
+            return self._summarize(dataset_id, pairs)
+
+    def rename_dataset(self, dataset_id: str, name: str) -> DatasetSummary:
+        with self.store.lock():
+            pairs = self.store.load_dataset(dataset_id)
             self.store.save_name(dataset_id, name)
-        return self._summarize(dataset_id, pairs)
+            return self._summarize(dataset_id, pairs)
+
+    def delete_dataset(self, dataset_id: str) -> DeletedDataset:
+        """Delete a dataset and its selections when no run or calibration uses them."""
+        try:
+            with self.store.lock(exclusive=True):
+                if not self.store.has_dataset(dataset_id):
+                    raise DatasetNotFound("Snapshot or selection not found")
+                selection_ids = sorted(self.store.list_selection_ids(dataset_id))
+                self._check_references(dataset_id, set(selection_ids))
+                self.store.delete(dataset_id, selection_ids)
+        except BlockingIOError as error:
+            raise DatasetConflict("Datasets are busy. Try again.") from error
+        return DeletedDataset(dataset_id=dataset_id, selection_ids=selection_ids)
+
+    def _check_references(self, dataset_id: str, selection_ids: set[str]) -> None:
+        """Runs and calibrations are files, so no foreign key blocks the delete."""
+        try:
+            runs = self._checkpoints.find_referencing_runs(dataset_id, selection_ids)
+            calibration_runs = self._calibration_runs.find_referencing_runs(
+                selection_ids, self.store.dataset_path(dataset_id)
+            )
+        except ValueError as error:
+            raise DatasetConflict(f"Cannot delete this dataset. {error}") from error
+        parts = []
+        if runs:
+            labels = [f"{run_id} (has batch gate reports)" if has_reports else run_id for run_id, has_reports in runs]
+            parts.append(f"Runs use it: {', '.join(labels)}.")
+        if calibration_runs:
+            parts.append(f"Calibration runs use it: {', '.join(calibration_runs)}.")
+        if parts:
+            raise DatasetConflict(" ".join(["Cannot delete this dataset.", *parts]))
 
     def _summarize(self, dataset_id: str, pairs: list[CuratedPair]) -> DatasetSummary:
         eligible = [pair for pair in pairs if pair.split != "held"]
@@ -48,7 +90,14 @@ class DatasetService:
         )
 
     def list_datasets(self) -> list[DatasetSummary]:
-        return [self._summarize(key, self.store.load_dataset(key)) for key in self.store.list_ids()]
+        summaries = []
+        for key in self.store.list_ids():
+            try:
+                summaries.append(self._summarize(key, self.store.load_dataset(key)))
+            except (FileNotFoundError, DatasetNotFound):
+                # A concurrent delete removed the snapshot after the directory scan.
+                continue
+        return summaries
 
     def list_pairs(self, dataset_id: str, offset: int, limit: int) -> list[DatasetPair]:
         return self._describe_pairs(self.store.load_page(dataset_id, offset, limit))
@@ -61,31 +110,32 @@ class DatasetService:
         ]
 
     def select_pairs(self, request: SelectionRequest, *, save: bool) -> SelectionSummary:
-        groups = defaultdict(list)
-        for pair in self.store.load_dataset(request.dataset_id):
-            if pair.split == "held" or (request.splits and pair.split not in request.splits):
-                continue
-            if request.crops and pair.labels.crop not in request.crops:
-                continue
-            if request.question_types and pair.question_type not in request.question_types:
-                continue
-            groups[pair.group_id].append(pair)
-        if not groups:
-            raise ValueError("No eligible pairs match the filters")
-        selected = []
-        for group in self._order_groups(list(groups.values()), request):
-            selected.extend(group)
-            if request.method != "all" and len(selected) >= request.sample_size:
-                break
-        selection_id = self.store.identify_selection(request, [pair.pair_id for pair in selected], save=save)
-        return SelectionSummary(
-            selection_id=selection_id,
-            dataset_id=request.dataset_id,
-            eligible_pairs=sum(map(len, groups.values())),
-            selected_pairs=len(selected),
-            groups=len({pair.group_id for pair in selected}),
-            preview=[PreviewPair.model_validate(pair, from_attributes=True) for pair in selected[:10]],
-        )
+        with self.store.lock():
+            groups = defaultdict(list)
+            for pair in self.store.load_dataset(request.dataset_id):
+                if pair.split == "held" or (request.splits and pair.split not in request.splits):
+                    continue
+                if request.crops and pair.labels.crop not in request.crops:
+                    continue
+                if request.question_types and pair.question_type not in request.question_types:
+                    continue
+                groups[pair.group_id].append(pair)
+            if not groups:
+                raise ValueError("No eligible pairs match the filters")
+            selected = []
+            for group in self._order_groups(list(groups.values()), request):
+                selected.extend(group)
+                if request.method != "all" and len(selected) >= request.sample_size:
+                    break
+            selection_id = self.store.identify_selection(request, [pair.pair_id for pair in selected], save=save)
+            return SelectionSummary(
+                selection_id=selection_id,
+                dataset_id=request.dataset_id,
+                eligible_pairs=sum(map(len, groups.values())),
+                selected_pairs=len(selected),
+                groups=len({pair.group_id for pair in selected}),
+                preview=[PreviewPair.model_validate(pair, from_attributes=True) for pair in selected[:10]],
+            )
 
     @staticmethod
     def _order_groups(groups: list[list[CuratedPair]], request: SelectionRequest) -> list[list[CuratedPair]]:

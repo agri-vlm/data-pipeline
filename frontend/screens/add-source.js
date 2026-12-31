@@ -9,6 +9,7 @@ function newRawDraft() {
     revision: 'v1',
     license: '',
     provenance: '',
+    notes: '',
     train_only: false,
     pendingFiles: [],
     uploads: [],
@@ -78,6 +79,7 @@ async function ingestToBronze() {
       train_only: !!d.train_only
     };
     if (d.provenance.trim()) payload.provenance = d.provenance.trim();
+    if (d.notes.trim()) payload.notes = d.notes.trim();
 
     d.busy = 'Registering source';
     render();
@@ -184,6 +186,12 @@ SCREENS.addsource = {
             </label>
             <label class="field"><span>Provenance (optional)</span>
               <input class="input" name="provenance" data-input="as_text" data-live data-key="provenance" value="${esc(d.provenance)}" placeholder="Field survey 2026 or URL">
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="field"><span>Notes (optional)</span>
+              <textarea class="input" name="notes" rows="2" maxlength="2000" data-input="as_text" data-live data-key="notes" placeholder="Context for the operator">${esc(d.notes)}</textarea>
             </label>
           </div>
 

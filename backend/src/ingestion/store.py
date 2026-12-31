@@ -2,6 +2,8 @@
 
 import fcntl
 import hashlib
+import os
+import shutil
 from collections.abc import AsyncIterable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -22,16 +24,21 @@ class SourceStore:
         self.staging = data_dir / "staging"
         self._sources = data_dir / "sources" / "registry"
 
-    def acquire(self, name: str, revision: str) -> TextIO:
+    def acquire(self, name: str, revision: str, *, shared: bool = False) -> TextIO:
         """Keep registration, publication and verification exclusive per revision."""
         folder = self._sources / name
         folder.mkdir(parents=True, exist_ok=True)
         lock = (folder / f"{revision}.lock").open("a")
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            operation = fcntl.LOCK_SH | fcntl.LOCK_NB if shared else fcntl.LOCK_EX | fcntl.LOCK_NB
+            fcntl.flock(lock, operation)
         except BlockingIOError as error:
             lock.close()
             raise SourceConflict("This revision is busy. Refresh its status.") from error
+        if os.fstat(lock.fileno()).st_nlink == 0:
+            # A concurrent delete unlinked the lock file after we opened it.
+            lock.close()
+            raise SourceConflict("This revision is busy. Refresh its status.")
         return lock
 
     async def upload(self, filename: str, chunks: AsyncIterable[bytes]) -> Upload:
@@ -102,4 +109,24 @@ class SourceStore:
         return source
 
     def list_sources(self) -> list[Source]:
-        return [Source.model_validate_json(path.read_bytes()) for path in sorted(self._sources.glob("*/*.json"))]
+        sources = []
+        for path in sorted(self._sources.glob("*/*.json")):
+            try:
+                sources.append(Source.model_validate_json(path.read_bytes()))
+            except FileNotFoundError:
+                # A concurrent delete removed the registry entry after the directory scan.
+                continue
+        return sources
+
+    def delete(self, source: Source) -> None:
+        """Remove the uploads that no other source uses, the registry entry, then the lock file."""
+        shared = {
+            upload_id for other in self.list_sources() if other.key != source.key for upload_id in other.upload_ids
+        }
+        for upload_id in set(source.upload_ids) - shared:
+            folder = self.staging / str(upload_id)
+            if folder.exists():
+                shutil.rmtree(folder)
+        folder = self._sources / source.name
+        (folder / f"{source.revision}.json").unlink()
+        (folder / f"{source.revision}.lock").unlink()

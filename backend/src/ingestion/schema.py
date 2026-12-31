@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from src.ingestion.profiler import SourceProfile
 
@@ -36,9 +36,18 @@ class SourceSettings(ProfileRequest):
     source_type: Literal["raw", "qa_only", "published", "field_photos", "extra_qa"] = "raw"
     license: str | None = None
     provenance: str | None = None
+    notes: Annotated[str, StringConstraints(max_length=2000)] | None = None
     image_source: SourceKey | None = None
     train_only: bool = False
     image_verification: bool = False
+
+    @field_validator("notes")
+    @classmethod
+    def normalize_notes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
 
 class RunRequest(BaseModel):
@@ -116,3 +125,9 @@ class CurationRequest(BaseModel):
     run_id: UUID
     license: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     rights_confirmed: Literal[True]
+
+
+class DeletedSource(BaseModel):
+    name: Identifier
+    revision: Identifier
+    silver_run_ids: list[UUID]

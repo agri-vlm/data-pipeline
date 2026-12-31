@@ -1,5 +1,6 @@
 """Keep completed Silver runs and their publication records under the source revision."""
 
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -50,8 +51,15 @@ class SilverStore:
 
     def list_results(self, key: str) -> list[SilverResult]:
         paths = (self._root / key).glob("[0-9a-f]*/result.json")
-        results = [SilverResult.model_validate_json(path.read_bytes()) for path in paths]
+        results = [self._load_result(path) for path in paths]
         return sorted(results, key=lambda result: result.created_at, reverse=True)
+
+    @staticmethod
+    def _load_result(path: Path) -> SilverResult:
+        try:
+            return SilverResult.model_validate_json(path.read_bytes())
+        except ValueError as error:
+            raise SourceConflict(f"The Silver result {path.parent} is not readable. Repair it first.") from error
 
     def get(self, key: str, run_id: UUID) -> SilverResult:
         path = self._root / key / str(run_id) / "result.json"
@@ -106,3 +114,22 @@ class SilverStore:
             output.write(result.model_dump_json(indent=2))
             output.close()
             Path(output.name).replace(folder / "result.json")
+
+    def delete(self, key: str) -> None:
+        """Remove the whole Silver directory of a source revision, including pending writes."""
+        folder = self._root / key
+        if folder.exists():
+            shutil.rmtree(folder)
+
+    def list_joins(self, target_key: str) -> list[SilverResult]:
+        """Return Silver results of other sources that join this source as their metadata source."""
+        results = []
+        for path in sorted(self._root.glob("*/*/[0-9a-f]*/result.json")):
+            try:
+                result = self._load_result(path)
+            except FileNotFoundError:
+                # A concurrent delete removed the result after the directory scan.
+                continue
+            if result.source != target_key and result.metadata_source == target_key:
+                results.append(result)
+        return results

@@ -11,7 +11,16 @@ import duckdb
 from pydantic import BaseModel
 
 from src.datasets.schema import SelectionRequest
+from src.file_lock import hold_lock
 from src.ingestion.curated_pair import CuratedColumns, CuratedPair, list_pair_ids, load_pairs
+
+
+class DatasetNotFound(ValueError):
+    """The dataset or selection identifier is malformed or absent on disk."""
+
+
+class DatasetConflict(Exception):
+    """The dataset changed on disk or another process holds its lock."""
 
 
 class Selection(BaseModel):
@@ -29,6 +38,18 @@ class DatasetStore:
     def __init__(self, root: Path, columns: CuratedColumns):
         self.root = root
         self.columns = columns
+
+    def lock(self, *, exclusive: bool = False):
+        """Coordinate dataset writers through one lock file beside the snapshots."""
+        return hold_lock(self.root / ".lock", exclusive=exclusive)
+
+    def has_dataset(self, dataset_id: str) -> bool:
+        return bool(re.fullmatch("[0-9a-f]{64}", dataset_id)) and (self.root / f"{dataset_id}.parquet").is_file()
+
+    def dataset_path(self, dataset_id: str) -> Path:
+        if not re.fullmatch("[0-9a-f]{64}", dataset_id):
+            raise DatasetNotFound("Invalid identifier")
+        return self.root / f"{dataset_id}.parquet"
 
     def import_snapshot(self, data: bytes) -> tuple[str, list[CuratedPair]]:
         dataset_id = sha256(data).hexdigest()
@@ -85,6 +106,27 @@ class DatasetStore:
     def list_ids(self) -> list[str]:
         return sorted(path.stem for path in self.root.glob("*.parquet") if re.fullmatch("[0-9a-f]{64}", path.stem))
 
+    def list_selection_ids(self, dataset_id: str) -> list[str]:
+        """Return the saved selections that belong to this dataset, tolerating corrupt files."""
+        selection_ids = []
+        for path in self.root.glob("*.json"):
+            if not re.fullmatch("[0-9a-f]{64}", path.stem):
+                continue
+            try:
+                data = json.loads(path.read_bytes())
+            except (OSError, ValueError):
+                continue
+            if data.get("criteria", {}).get("dataset_id") == dataset_id:
+                selection_ids.append(path.stem)
+        return selection_ids
+
+    def delete(self, dataset_id: str, selection_ids: list[str]) -> None:
+        """Remove selections, the name label, then the snapshot last so a retry stays possible."""
+        for selection_id in selection_ids:
+            (self.root / f"{selection_id}.json").unlink(missing_ok=True)
+        (self.root / f"{dataset_id}.name").unlink(missing_ok=True)
+        (self.root / f"{dataset_id}.parquet").unlink(missing_ok=True)
+
     def load_dataset(self, dataset_id: str) -> list[CuratedPair]:
         return self._read_pairs(self._resolve_file(dataset_id, ".parquet"))
 
@@ -95,13 +137,13 @@ class DatasetStore:
 
     def _resolve_file(self, identifier: str, suffix: str) -> Path:
         if not re.fullmatch("[0-9a-f]{64}", identifier):
-            raise ValueError("Invalid identifier")
+            raise DatasetNotFound("Invalid identifier")
         path = self.root / f"{identifier}{suffix}"
         if path.is_symlink() or not path.is_file():
-            raise ValueError("Snapshot or selection not found")
+            raise DatasetNotFound("Snapshot or selection not found")
         with path.open("rb") as file:
             if file_digest(file, "sha256").hexdigest() != identifier:
-                raise ValueError("Snapshot or selection changed on disk")
+                raise DatasetConflict("Snapshot or selection changed on disk")
         return path
 
     def identify_selection(self, criteria: SelectionRequest, pair_ids: list[str], *, save: bool) -> str:

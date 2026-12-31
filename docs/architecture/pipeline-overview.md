@@ -104,10 +104,13 @@ The API stores these files in `<app.data_dir>/datasets/`:
 | `<dataset_id>.name` | Name of the dataset |
 | `<selection_id>.json` | Confirmed selection: criteria, column mapping and ordered pair IDs. The `selection_id` is the SHA-256 of this file. |
 
-- **Name:** The `name` parameter of the import request gives the name. The console sends the file name without `.parquet`. A new import of the same content with a different name replaces it. Without a name, the summary gives `null`.
+- **Name:** The `name` parameter of the import request gives the name. The console sends the file name without `.parquet`. A new import of the same content with a different name replaces it. Without a name, the summary gives `null`. `PATCH /datasets/{dataset_id}` renames a dataset without touching its snapshot.
 - **Checks:** The import rejects duplicate pair IDs, a group in more than one split, and an image with inconsistent metadata. Each read compares the file with its SHA-256.
 - **Counts:** `distribution` in the dataset summary gives the number of pairs for each crop, disease, question type and split. It includes `held` pairs. A selection never includes them.
 - **First pairs:** `sample_pairs` gives the first three pairs, in the order of their IDs. The console shows them on the card of the source.
+- **Delete:** `DELETE /datasets/{dataset_id}` removes the snapshot, name and saved selections. The delete runs under the exclusive `datasets/.lock`. The API refuses with `409` when an API run checkpoint or a calibration run references the dataset or any of its selections. An unreadable checkpoint or calibration file also blocks the delete, because it can hide a reference. The snapshot file is removed last, so an interrupted delete stays visible and retryable.
+
+Dataset writers coordinate through `datasets/.lock`. Imports, renames, selection saves, run starts and calibration requests hold a shared lock. Dataset deletion holds the exclusive lock. The lock lives in `backend/src/file_lock.py`; the delete workflow lives in `backend/src/datasets/service.py`.
 
 ## API runs
 

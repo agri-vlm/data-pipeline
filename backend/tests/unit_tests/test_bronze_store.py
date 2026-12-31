@@ -97,3 +97,75 @@ def test_a_failed_write_leaves_no_temporary_file(tmp_path, connection):
 def test_images_of_an_unknown_snapshot_cannot_be_loaded(tmp_path, connection):
     with pytest.raises(ValueError, match="image source field_photos/9 is not in Bronze"):
         BronzeStore(tmp_path).load_images("field_photos/9", connection)
+
+
+def test_delete_removes_snapshot_and_unreferenced_images(tmp_path, connection):
+    store = BronzeStore(tmp_path)
+    hash_a, hash_b = "a" * 64, "b" * 64
+    store.write_snapshot(snapshot(), records(connection), {"a.png": hash_a, "b.png": hash_b}, connection)
+    for digest in (hash_a, hash_b):
+        path = tmp_path / "images" / digest[:2] / digest
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"image")
+
+    store.delete("field_photos/1")
+
+    assert not (tmp_path / "sources/field_photos/1").exists()
+    assert not (tmp_path / "images" / "aa" / hash_a).exists()
+    assert not (tmp_path / "images" / "bb" / hash_b).exists()
+
+
+def test_delete_keeps_images_shared_with_another_snapshot(tmp_path, connection):
+    store = BronzeStore(tmp_path)
+    shared_hash = "c" * 64
+    other_hash = "d" * 64
+    store.write_snapshot(snapshot(), records(connection), {"a.png": shared_hash}, connection)
+    other = Snapshot("field_photos/2", {"license": "open"}, {"table.csv": "aaa"})
+    store.write_snapshot(other, records(connection), {"b.png": shared_hash, "c.png": other_hash}, connection)
+    for digest in (shared_hash, other_hash):
+        path = tmp_path / "images" / digest[:2] / digest
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"image")
+
+    store.delete("field_photos/1")
+
+    assert not (tmp_path / "sources/field_photos/1").exists()
+    assert (tmp_path / "sources/field_photos/2").exists()
+    # The shared image survives because field_photos/2 still references it.
+    assert (tmp_path / "images" / "cc" / shared_hash).exists()
+    assert (tmp_path / "images" / "dd" / other_hash).exists()
+
+
+def test_delete_aborts_when_another_snapshot_is_unreadable(tmp_path, connection):
+    store = BronzeStore(tmp_path)
+    store.write_snapshot(snapshot(), records(connection), {"a.png": "a" * 64}, connection)
+    other_dir = tmp_path / "sources/field_photos/2"
+    other_dir.mkdir(parents=True)
+    (other_dir / "manifest.json").write_text("{}")
+    (other_dir / "images.parquet").write_bytes(b"not a parquet file")
+
+    with pytest.raises(duckdb.Error):
+        store.delete("field_photos/1")
+
+    # Nothing was deleted.
+    assert (tmp_path / "sources/field_photos/1/manifest.json").exists()
+
+
+def test_delete_ignores_linked_folders_and_foreign_files(tmp_path, connection):
+    store = BronzeStore(tmp_path / "bronze")
+    store.write_snapshot(snapshot(), records(connection), {"a.png": "a" * 64}, connection)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    linked = outside / ("e" * 64)
+    linked.write_bytes(b"keep")
+    shard = tmp_path / "bronze/images/aa"
+    shard.mkdir(parents=True)
+    foreign = shard / "notes.txt"
+    foreign.write_bytes(b"keep")
+    (shard / ("a" * 64)).write_bytes(b"image")
+    (shard.parent / "ee").symlink_to(outside)
+
+    store.delete("field_photos/1")
+
+    assert linked.is_file()
+    assert [path.name for path in shard.iterdir()] == ["notes.txt"]

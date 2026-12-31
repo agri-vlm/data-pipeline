@@ -543,3 +543,132 @@ def test_click_during_ime_composition_reaches_its_target(raw_console):
 
     compose_then_press('input[name="provenance"]', 'input[type="checkbox"]')
     page.wait_for_function("() => S.add.train_only && S.add.provenance === 'abc'")
+
+
+def test_dataset_rename_and_delete_dialogs(tmp_path, raw_console):
+    """Rename accepts Vietnamese and HTML-like text; delete confirms and refreshes."""
+    import duckdb
+
+    parquet_path = tmp_path / "curated.parquet"
+    with duckdb.connect() as connection:
+        connection.sql("""
+            SELECT 'a' AS qa_id, 'img' AS image_id, 'grp' AS split_group_id, 'train' AS split,
+                   'diagnosis' AS question_category, 'What?' AS question, 'Answer' AS answer,
+                   'tea' AS crop, 'rust' AS disease, 'disease' AS category, 'mild' AS severity
+        """).write_parquet(str(parquet_path))
+
+    page = raw_console
+    page.goto("http://127.0.0.1:5173/#/sources")
+    page.locator('input[type="file"]:enabled').set_input_files(parquet_path)
+    page.locator(".p-side").get_by_text("Samples by split").wait_for()
+
+    # Rename with Vietnamese and HTML-like characters.
+    page.get_by_role("button", name="Rename curated").click()
+    dialog = page.locator(".source-dialog")
+    dialog.wait_for()
+    name_input = dialog.locator('input[name="name"]')
+    name_input.fill("<b>lúa</b> tháng 12")
+    dialog.get_by_role("button", name="Save").click()
+    dialog.wait_for(state="hidden")
+    # The name is escaped in the card, not rendered as HTML.
+    page.locator(".sq-t", has_text="<b>lúa</b> tháng 12").wait_for()
+    assert page.locator(".sq-t b").count() == 0
+
+    # Cancel delete keeps the dataset.
+    page.get_by_role("button", name="Delete <b>lúa</b> tháng 12").click()
+    dialog.wait_for()
+    dialog.get_by_role("button", name="Cancel").click()
+    dialog.wait_for(state="hidden")
+    assert page.locator(".sq").count() == 2  # dataset card + import card
+
+    # Confirm delete removes the dataset.
+    page.get_by_role("button", name="Delete <b>lúa</b> tháng 12").click()
+    dialog.wait_for()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    dialog.wait_for(state="hidden")
+    page.locator(".sq", has_text="Import Parquet").wait_for()
+    assert page.locator(".sq-t", has_text="lúa").count() == 0
+
+
+def test_source_edit_and_delete_dialogs(tmp_path, raw_console):
+    """Edit persists licence, provenance and notes; delete removes the source."""
+    page = raw_console
+    table = tmp_path / "pairs.csv"
+    table.write_text("question,answer\nCrop?,Rice\n", encoding="utf-8")
+    page.goto("http://127.0.0.1:5173/#/sources")
+    add_table_source(page, "qa", "v1", table)
+
+    row = page.locator('tr[data-raw-source="qa/v1"]')
+    row.get_by_role("button", name="Edit qa/v1").click()
+    dialog = page.locator(".source-dialog")
+    dialog.wait_for()
+    dialog.locator('input[name="license"]').fill("CC BY 4.0")
+    dialog.locator('input[name="provenance"]').fill("Field survey")
+    dialog.locator('textarea[name="notes"]').fill("Keep this batch.")
+    dialog.get_by_role("button", name="Save").click()
+    dialog.wait_for(state="hidden")
+
+    # The values persist after reload.
+    page.reload()
+    row = page.locator('tr[data-raw-source="qa/v1"]')
+    row.get_by_text("CC BY 4.0").wait_for()
+    row.get_by_text("Field survey").wait_for()
+    row.get_by_text("Keep this batch.").wait_for()
+
+    # Cancel delete keeps the source.
+    row.get_by_role("button", name="Delete qa/v1").click()
+    dialog.wait_for()
+    dialog.get_by_role("button", name="Cancel").click()
+    dialog.wait_for(state="hidden")
+    assert page.locator('tr[data-raw-source="qa/v1"]').count() == 1
+
+    # Confirm delete removes the source.
+    row.get_by_role("button", name="Delete qa/v1").click()
+    dialog.wait_for()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    dialog.wait_for(state="hidden")
+    assert page.locator('tr[data-raw-source="qa/v1"]').count() == 0
+
+
+def test_blocked_source_delete_explains_the_reference_and_restores_focus(tmp_path, raw_console):
+    """The dialog shows the 409 reason. The source is free after its dataset is deleted."""
+    page = raw_console
+    table = tmp_path / "pairs.csv"
+    table.write_text(
+        "qa_id,question,answer,question_category,image_id,crop,disease,category,severity,split_group_id,split\n"
+        "q1,Crop?,Rice,Plant,a.png,Rice,Blast,Fungal,Mild,g1,train\n",
+        encoding="utf-8",
+    )
+    page.goto("http://127.0.0.1:5173/#/sources")
+    add_table_source(page, "qa", "v1", table)
+    dataset_id = page.evaluate("""async () => {
+        const path = '/sources/qa/v1';
+        const profile = await pipeline.requestIngestion(path + '/profile');
+        const run = await pipeline.requestIngestion(path + '/silver',
+            { method: 'POST', body: { table: 'pairs.csv', columns: profile.tables[0].suggestions } });
+        const dataset = await pipeline.requestIngestion(path + '/curate',
+            { method: 'POST', body: { run_id: run.run_id, license: 'CC BY 4.0', rights_confirmed: true } });
+        return dataset.dataset_id;
+    }""")
+    page.reload()
+    dialog = page.locator(".source-dialog")
+    delete_source = page.locator('[data-id="source-delete-qa/v1"]')
+    delete_source.click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    dialog.get_by_role("alert").get_by_text(dataset_id).wait_for()
+    assert dialog.is_visible()
+
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="hidden")
+    page.wait_for_function("document.activeElement?.dataset.id === 'source-delete-qa/v1'")
+
+    page.locator(f'[data-id="dataset-delete-{dataset_id}"]').click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    dialog.wait_for(state="hidden")
+    page.wait_for_function("document.activeElement?.textContent === 'Curated datasets'")
+
+    delete_source.click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    dialog.wait_for(state="hidden")
+    page.wait_for_function("document.activeElement?.textContent === 'Raw sources'")
+    assert page.locator('tr[data-raw-source="qa/v1"]').count() == 0

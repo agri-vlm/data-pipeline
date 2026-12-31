@@ -40,6 +40,22 @@ def test_default_yaml_keeps_existing_run_directory(tmp_path, monkeypatch):
         assert client.app.state.pipeline_config.app.data_dir == tmp_path
 
 
+def test_cors_preflight_allows_delete_and_patch_with_content_type(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_config.openai, "api_key", None)
+    with TestClient(app) as client:
+        for method in ("DELETE", "PATCH"):
+            headers = {
+                "Origin": "http://127.0.0.1:5173",
+                "Access-Control-Request-Method": method,
+                "Access-Control-Request-Headers": "content-type",
+            }
+            response = client.options("/api/v1/datasets/abc", headers=headers)
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
+            allowed_methods = response.headers["access-control-allow-methods"]
+            assert method in allowed_methods
+
+
 def test_review_database_pool_reuses_connections_and_closes_on_shutdown(tmp_path, monkeypatch, review_database):
     config_path = tmp_path / "pipeline.yaml"
     config_path.write_text("app: {title: Review Pool Test}\n", encoding="utf-8")

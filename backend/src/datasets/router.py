@@ -4,7 +4,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 
-from src.datasets.schema import DatasetPair, DatasetSummary, SelectionRequest, SelectionSummary
+from src.datasets.schema import (
+    DatasetPair,
+    DatasetSummary,
+    DatasetUpdate,
+    DeletedDataset,
+    SelectionRequest,
+    SelectionSummary,
+)
+from src.datasets.store import DatasetConflict, DatasetNotFound
 
 router = APIRouter()
 
@@ -27,7 +35,27 @@ def import_dataset(
 def list_datasets(request: Request):
     try:
         return request.app.state.datasets.list_datasets()
-    except ValueError as error:
+    except (ValueError, DatasetConflict) as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.patch("/datasets/{dataset_id}", response_model=DatasetSummary)
+def rename_dataset(request: Request, dataset_id: str, body: DatasetUpdate):
+    try:
+        return request.app.state.datasets.rename_dataset(dataset_id, body.name)
+    except DatasetNotFound as error:
+        raise HTTPException(404, str(error)) from error
+    except DatasetConflict as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete("/datasets/{dataset_id}", response_model=DeletedDataset)
+def delete_dataset(request: Request, dataset_id: str):
+    try:
+        return request.app.state.datasets.delete_dataset(dataset_id)
+    except DatasetNotFound as error:
+        raise HTTPException(404, str(error)) from error
+    except DatasetConflict as error:
         raise HTTPException(409, str(error)) from error
 
 
@@ -40,6 +68,10 @@ def list_pairs(
 ):
     try:
         return request.app.state.datasets.list_pairs(dataset_id, offset, limit)
+    except DatasetNotFound as error:
+        raise HTTPException(404, str(error)) from error
+    except DatasetConflict as error:
+        raise HTTPException(409, str(error)) from error
     except ValueError as error:
         raise HTTPException(404, str(error)) from error
 
@@ -57,5 +89,7 @@ def confirm_selection(request: Request, selection: SelectionRequest):
 def select_pairs(request: Request, selection: SelectionRequest, *, save: bool):
     try:
         return request.app.state.datasets.select_pairs(selection, save=save)
+    except DatasetConflict as error:
+        raise HTTPException(409, str(error)) from error
     except ValueError as error:
         raise HTTPException(422, str(error)) from error

@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from src.datasets.store import DatasetConflict
 from src.runs.schema import Identifier, RunRequest, RunSummary
 from src.runs.service import RunService
 from src.runs.store import RunConflict
@@ -42,6 +43,8 @@ async def create_run(body: RunRequest, service: Service):
         return await service.start(body.run_id, body)
     except RunConflict as error:
         raise HTTPException(409, str(error)) from error
+    except DatasetConflict as error:
+        raise HTTPException(409, str(error)) from error
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -73,7 +76,7 @@ async def resume_run(run_id: Identifier, service: Service):
         return await service.start(run_id)
     except KeyError as error:
         raise HTTPException(404, "Unknown run") from error
-    except (RunConflict, ValueError) as error:
+    except (RunConflict, ValueError, DatasetConflict) as error:
         raise HTTPException(409, str(error)) from error
 
 

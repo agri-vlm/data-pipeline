@@ -7,20 +7,31 @@ from zipfile import BadZipFile
 
 import duckdb
 
+from src.datasets.store import DatasetStore
 from src.identifiers import generate_uuid7
 from src.ingestion.bronze_store import BronzeStore
 from src.ingestion.profiler import TABLE_EXTENSIONS, SourceProfiler
-from src.ingestion.schema import Profile, Source, SourceSettings
+from src.ingestion.schema import DeletedSource, Profile, Source, SourceSettings
 from src.ingestion.silver import SILVER_FIELDS
+from src.ingestion.silver_store import SilverStore
 from src.ingestion.source_reader import SourceReader
 from src.ingestion.store import SourceConflict, SourceStore
 
 
 class SourceService:
-    def __init__(self, store: SourceStore, profiler: SourceProfiler, bronze: BronzeStore):
+    def __init__(
+        self,
+        store: SourceStore,
+        profiler: SourceProfiler,
+        bronze: BronzeStore,
+        silver: SilverStore,
+        datasets: DatasetStore,
+    ):
         self.store = store
         self._profiler = profiler
         self._bronze = bronze
+        self._silver = silver
+        self._datasets = datasets
 
     def profile(self, upload_ids: list[UUID]) -> Profile:
         paths = self.store.resolve_files(upload_ids)
@@ -46,9 +57,19 @@ class SourceService:
         with self.store.acquire(name, revision):
             existing = self.store.find(name, revision)
             if self._bronze.read_manifest(f"{name}/{revision}") is not None:
-                if existing and settings.model_dump() == existing.model_dump(include=set(SourceSettings.model_fields)):
-                    return self._recover(existing)
-                raise SourceConflict("This revision is already published. Choose a new revision.")
+                if existing is None:
+                    raise SourceConflict("This revision is already published. Choose a new revision.")
+                structural_fields = {"upload_ids", "source_type", "image_source", "train_only", "image_verification"}
+                changed = {field for field in structural_fields if getattr(settings, field) != getattr(existing, field)}
+                if changed:
+                    raise SourceConflict("This revision is already published. Choose a new revision.")
+                # Only the descriptive metadata can change on a published revision.
+                # The Bronze manifest stays immutable as ingestion evidence.
+                existing.license = settings.license
+                existing.provenance = settings.provenance
+                existing.notes = settings.notes
+                self.store.save(existing)
+                return self._recover(existing)
             paths = self.store.resolve_files(settings.upload_ids)
             source = Source(
                 name=name,
@@ -63,6 +84,49 @@ class SourceService:
                     raise ValueError("Select images to request verification.")
                 source.verification_status = "PENDING"
             return self.store.save(source)
+
+    def delete(self, name: str, revision: str) -> DeletedSource:
+        """Delete a revision and its files when no dataset, join or image reference uses it."""
+        # The lock creates a file, so an unknown revision must fail first.
+        self._load(name, revision)
+        try:
+            with self.store.acquire(name, revision), self._bronze.lock(exclusive=True):
+                source = self._load(name, revision)
+                self._check_references(source)
+                silver_run_ids = [result.run_id for result in self._silver.list_results(source.key)]
+                # An interrupted delete then recovers to INGESTED or FAILED, and the operator can retry it.
+                source.status = "INGESTING"
+                self.store.save(source)
+                # A retry can find the manifest gone but the files still there.
+                self._bronze.delete(source.key)
+                self._silver.delete(source.key)
+                self.store.delete(source)
+        except BlockingIOError as error:
+            raise SourceConflict("Bronze storage is busy. Try again.") from error
+        return DeletedSource(name=name, revision=revision, silver_run_ids=silver_run_ids)
+
+    def _check_references(self, source: Source) -> None:
+        key = source.key
+        for result in self._silver.list_results(key):
+            if result.dataset_id and self._datasets.has_dataset(result.dataset_id):
+                label = self._datasets.load_name(result.dataset_id) or key
+                raise SourceConflict(
+                    f"Cannot delete {key}. Published datasets use it: {label} ({result.dataset_id}). "
+                    "Delete these datasets first."
+                )
+        for result in self._silver.list_joins(key):
+            raise SourceConflict(
+                f"Cannot delete {key}. Silver results of other sources join it: "
+                f"{result.source} ({result.run_id}). Delete these sources first."
+            )
+        for other in self.store.list_sources():
+            if other.key != key and other.image_source == key:
+                raise SourceConflict(
+                    f"Cannot delete {key}. Other sources reference its images: {other.key}. Delete these sources first."
+                )
+        manifest = self._bronze.read_manifest(key)
+        if manifest is not None and "provenance" not in manifest:
+            raise SourceConflict(f"Cannot delete {key}. This Bronze snapshot is not a console raw source.")
 
     def get(self, name: str, revision: str) -> Source:
         return self._refresh(self._load(name, revision))
@@ -133,6 +197,7 @@ class SourceService:
                             "source_type",
                             "license",
                             "provenance",
+                            "notes",
                             "train_only",
                             "image_source",
                             "upload_ids",

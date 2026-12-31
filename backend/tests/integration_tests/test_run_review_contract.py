@@ -18,9 +18,10 @@ from pydantic_ai.models.function import FunctionModel
 
 import src.main as main_module
 from src.app_config import PipelineConfig, app_config
+from src.calibration.calibration_runs import CalibrationRuns
 from src.datasets.schema import SelectionRequest
 from src.datasets.service import DatasetService
-from src.datasets.store import Selection
+from src.datasets.store import DatasetStore, Selection
 from src.ingestion.curated_pair import CuratedColumns
 from src.reviews.router import database_unavailable
 from src.reviews.router import router as reviews_router
@@ -109,7 +110,9 @@ def build_review_service(tmp_path: Path, checkpoints: Checkpoints, repository: R
 
 
 def build_run_service(tmp_path: Path, checkpoints: Checkpoints, reviews: ReviewService | None) -> RunService:
-    datasets = DatasetService(tmp_path / "datasets", CuratedColumns())
+    datasets = DatasetService(
+        DatasetStore(tmp_path / "datasets", CuratedColumns()), checkpoints, CalibrationRuns(tmp_path / "calibration")
+    )
     return RunService(build_config(tmp_path), {}, datasets, None, checkpoints, reviews)
 
 
@@ -241,7 +244,11 @@ def build_selection(tmp_path: Path) -> tuple[DatasetService, str, Selection]:
                    'val' AS split, 'diagnosis' AS question_category, 'What disease is this?' AS question,
                    'Rust' AS answer, 'tea' AS crop, 'rust' AS disease, 'disease' AS category, 'mild' AS severity
         """).write_parquet(str(source))
-    datasets = DatasetService(tmp_path / "datasets", CuratedColumns())
+    datasets = DatasetService(
+        DatasetStore(tmp_path / "datasets", CuratedColumns()),
+        Checkpoints(tmp_path / "api-runs"),
+        CalibrationRuns(tmp_path / "calibration"),
+    )
     dataset = datasets.import_dataset(source.read_bytes())
     selected = datasets.select_pairs(
         SelectionRequest(dataset_id=dataset.dataset_id, sample_size=1, seed=1, method="all"), save=True

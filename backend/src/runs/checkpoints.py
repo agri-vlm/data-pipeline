@@ -173,3 +173,26 @@ class Checkpoints:
             except (OSError, ValidationError) as error:
                 logger.warning("Skipping corrupt gate report %s: %s", path.name, error)
         return sorted(reports, key=lambda report: report.created_at, reverse=True)
+
+    def find_referencing_runs(self, dataset_id: str, selection_ids: set[str]) -> list[tuple[str, bool]]:
+        """Read checkpoints without locks and return runs that reference the dataset or its selections.
+
+        Each result is `(run_id, has_gate_reports)`. This never calls `get_summary`,
+        which can acquire run locks and rewrite a stale running status.
+        """
+        referencing = []
+        for path in sorted(self.root.glob("*.json")):
+            try:
+                checkpoint = self.load(path.stem)
+            except (OSError, ValidationError) as error:
+                raise ValueError(f"The run checkpoint {path.name} is not readable. Repair it first.") from error
+            if checkpoint is None:
+                continue
+            if (
+                checkpoint.dataset_id == dataset_id
+                or checkpoint.request.selection_id in selection_ids
+                or checkpoint.summary.selection_id in selection_ids
+            ):
+                has_gate_reports = bool(self.read_gate_reports(checkpoint.summary))
+                referencing.append((checkpoint.request.run_id, has_gate_reports))
+        return referencing

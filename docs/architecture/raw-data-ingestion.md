@@ -73,7 +73,8 @@ All routes use the prefix `/api/v1/ingestion`. Source operations below use `/sou
 |---|---|
 | `POST /uploads?filename=...` | Stage one binary file. |
 | `POST /sources/profile` | Inspect staged files independently. |
-| `PUT /sources/{name}/{revision}` | Register the file list and optional provenance. |
+| `PUT /sources/{name}/{revision}` | Register the file list and optional provenance. On a published revision, updates only `license`, `provenance` and `notes` when all structural fields match; returns `409` otherwise. |
+| `DELETE /sources/{name}/{revision}` | Delete the source, its Bronze snapshot, Silver results and unshared staging files. Returns `409` when a published dataset, cross-source Silver join, image reference or legacy manifest blocks the delete. |
 | `POST /runs` and `GET /runs/{run_id}` | Ingest, retry or inspect a run. |
 | `GET /sources` and `GET /sources/{name}/{revision}` | List or inspect registered revisions. |
 | `GET …/manifest` | Read the Bronze manifest. |
@@ -88,6 +89,22 @@ Pass `qa_key` and `metadata_key` together as original column names or omit both 
 Reject keys without a metadata table, incomplete key pairs, unknown columns and unpublished inputs.
 The catalog lists ingested revisions for selection. Read their tables through the existing profile endpoint.
 Existing QA-only requests, same-revision joins and saved results remain readable.
+
+### Source deletion
+
+`DELETE /sources/{name}/{revision}` removes a raw source revision. The delete runs under the exclusive revision lock and the exclusive Bronze lock.
+The API refuses the delete with `409` when any of these references exist:
+
+1. A Silver result of this source whose curated dataset still exists on disk.
+2. A Silver result of another source that joins this source as its metadata source.
+3. Another registered source whose `image_source` equals this source key.
+4. A Bronze manifest without `provenance` (a legacy YAML snapshot, not a console raw source).
+
+An unreadable Silver result also blocks the delete, because it can hide a join.
+
+The deletion order keeps the source recoverable after an interrupted delete. The registry entry moves to `INGESTING` first.
+The Bronze manifest is removed before the revision directory. The delete then removes each image that no other snapshot references, the Silver results and the unshared uploads.
+The registry JSON and lock file are removed last. Deleting the curated dataset of a Silver result clears its stale `dataset_id` and `license`, which frees the raw source for deletion or re-publication.
 
 ## Out of Scope
 

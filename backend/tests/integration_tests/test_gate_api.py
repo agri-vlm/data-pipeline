@@ -276,3 +276,17 @@ def test_review_decisions_unblock_the_gate(review_database, client):
     report = client.post(f"{URL}/{RUN_ID}/gate", json={}).json()
     assert report["status"] == "ready_for_audit"
     assert report["counts_by_status"] == {"pass": 3, "rejected": 1}
+
+
+def test_delete_dataset_names_run_with_gate_reports(client):
+    """A 409 from DELETE names the run and notes its batch gate reports."""
+    write_run(client, make_verdicts(client))
+    response = client.post(f"{URL}/{RUN_ID}/gate", json={})
+    assert response.status_code == 200
+
+    dataset_id = client.app.state.gate_dataset_id
+    response = client.delete(f"/api/v1/datasets/{dataset_id}")
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert RUN_ID in detail
+    assert "(has batch gate reports)" in detail

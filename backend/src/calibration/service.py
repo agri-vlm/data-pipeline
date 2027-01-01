@@ -18,7 +18,7 @@ from src.calibration.calibration_plan import CalibrationPlan
 from src.calibration.combination_runner import CombinationRunner, ProviderFailure
 from src.calibration.grading_sheet import BlindSheet, Grade, build_item_id
 from src.calibration.locked_config import update_locked_config
-from src.calibration.metrics import Rate, calculate_agreement, calculate_judge_metrics
+from src.calibration.metrics import calculate_judge_metrics
 from src.calibration.planted_errors import plant_errors
 from src.calibration.report import render_report
 from src.calibration.run_directory import RunDirectory
@@ -26,6 +26,7 @@ from src.calibration.schema import CalibrationError, CalibrationRun, Calibration
 from src.calibration.selection import check_final, choose_candidate
 from src.prompts.store import hash_prompt
 from src.runs.policy import hash_json
+from src.statistics import Rate, calculate_agreement
 from src.validation.schema import PairVerdict
 
 if TYPE_CHECKING:

@@ -258,9 +258,7 @@ class PromptsService:
     def version_detail(self, kind: PromptKind, number: int) -> PromptVersionDetail:
         with self._store.lock():
             registry, _ = self._discover()
-        prompt = registry.find_version(kind, number)
-        if prompt is None:
-            raise PromptNotFound(f"{kind} v{number} does not exist")
+        prompt = self._require_version(registry, kind, number)
         other = OTHER_KIND[kind]
         translation_refines: list[TranslationRefineMetric] = []
         validation_refines: list[ValidationRefineMetric] = []
@@ -321,6 +319,14 @@ class PromptsService:
             validation_evaluation_metrics=validation_evaluations,
             runs=self._run_metrics(registry, kind, prompt.sha256),
         )
+
+    @staticmethod
+    def _require_version(registry: PromptRegistry, kind: PromptKind, number: int) -> SavedPromptVersion:
+        """Return one registered version or raise the 404 the API maps."""
+        version = registry.find_version(kind, number)
+        if version is None:
+            raise PromptNotFound(f"{kind} v{number} does not exist")
+        return version
 
     def _translation_evaluations(
         self, registry: PromptRegistry, run_id: str, state: dict[str, Any], run_dir: Path, sha256: str
@@ -459,12 +465,8 @@ class PromptsService:
     def diff(self, kind: PromptKind, from_version: int, to_version: int) -> PromptDiffResponse:
         with self._store.lock():
             registry, _ = self._discover()
-        from_prompt = registry.find_version(kind, from_version)
-        if from_prompt is None:
-            raise PromptNotFound(f"{kind} v{from_version} does not exist")
-        to_prompt = registry.find_version(kind, to_version)
-        if to_prompt is None:
-            raise PromptNotFound(f"{kind} v{to_version} does not exist")
+        from_prompt = self._require_version(registry, kind, from_version)
+        to_prompt = self._require_version(registry, kind, to_version)
         old_lines, new_lines = from_prompt.content.splitlines(), to_prompt.content.splitlines()
         lines: list[DiffLine] = []
         added = removed = 0
@@ -510,9 +512,7 @@ class PromptsService:
             for kind, number in (("translation", body.translation_version), ("validation", body.validation_version)):
                 if number is None:
                     continue
-                version = registry.find_version(kind, number)
-                if version is None:
-                    raise PromptNotFound(f"{kind} v{number} does not exist")
+                version = self._require_version(registry, kind, number)
                 if self._config_prompt(current.config, kind) is None:
                     raise InvalidPromptActivation(f"The config has no {kind} section")
                 requested[kind] = version
@@ -530,24 +530,16 @@ class PromptsService:
         """Register one new immutable version, optionally activating it in the same atomic step."""
         if not body.activate:
             with self._store.lock():
-                registry, _ = self._discover()
-                existing = registry.find(kind, hash_prompt(body.content))
-                if existing is not None:
-                    raise DuplicatePrompt(f"This prompt is already registered as {kind} v{existing.version}")
-                version, _ = registry.register(kind, body.content, "console", note=body.note)
+                registry, version = self._register_version(kind, body)
                 self._store.save_registry(registry)
                 return self._version_summary(version, kind)
         async with self._runtimes.lock:
             with self._store.lock():
-                registry, _ = self._discover()
-                existing = registry.find(kind, hash_prompt(body.content))
-                if existing is not None:
-                    raise DuplicatePrompt(f"This prompt is already registered as {kind} v{existing.version}")
+                registry, version = self._register_version(kind, body)
                 current = self._runtimes.current
                 if self._config_prompt(current.config, kind) is None:
                     raise InvalidPromptActivation(f"The config has no {kind} section")
                 self._check_active_runs(current)
-                version, _ = registry.register(kind, body.content, "console", note=body.note)
             state = self._next_prompt_state(
                 current,
                 {
@@ -557,6 +549,15 @@ class PromptsService:
             )
             await self._apply_state(state, pending_registry=registry)
             return self._version_summary(version, kind)
+
+    def _register_version(self, kind: PromptKind, body: CreatePromptInput) -> tuple[PromptRegistry, SavedPromptVersion]:
+        """Discover, refuse a duplicate and register in memory. Caller holds the store lock."""
+        registry, _ = self._discover()
+        existing = registry.find(kind, hash_prompt(body.content))
+        if existing is not None:
+            raise DuplicatePrompt(f"This prompt is already registered as {kind} v{existing.version}")
+        version, _ = registry.register(kind, body.content, "console", note=body.note)
+        return registry, version
 
     async def activate_production(self, body: ActivateProductionInput) -> PromptsOverview:
         """Verify a locked calibration config and activate it for production live."""

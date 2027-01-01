@@ -30,7 +30,7 @@ The linker thresholds have a separate calibration. See [Linking](ingestion.md#li
 | Records | Translation and validation, without the raw output | Each step records its model, prompt, glossary version, and raw output. |
 | Run isolation | Done | Each run writes to its own [run folder](#run-folders). |
 | Prompts | Implemented | Base prompts start from YAML in git; the console versions, compares, and activates prompt revisions in `<app.data_dir>/prompts/` without a restart. |
-| Model cache | Calibration only | `inference/cached_model.py` keeps each response on disk, so a repeated call is not paid again. A cache hit keeps the tokens and latency of the paid call. |
+| Model cache | Calibration and batch runs | `inference/cached_model.py` keeps each response on disk, so a repeated call is not paid again. A cache hit keeps the tokens and latency of the paid call. |
 | Image cache | Planned | Silver keeps image embeddings and match results in a separate cache. |
 | Traces | Planned | Each call, cache hit, retry, review, and gate event goes to a local log. Each event has a `run_id`, `batch_id`, `pair_id`, and `call_id`. |
 | MLflow export | Planned | `backend/src/inference/` records the call metadata. `backend/src/validation/service.py` publishes the pair traces after `decide()`, with one MLflow run for each batch. |
@@ -58,13 +58,14 @@ The app validates the file at startup. The app does not start if a section is un
 | `providers` | Connection and shared settings of each provider |
 | `models` | Default model of each role, and the settings that override the provider settings |
 | `model_options` | Models that the console offers for each role. Each entry has the same fields as a model of a role. |
-| `prices` | Input and output price of a model in USD for one million tokens. It has priority over the price of a calibration candidate. |
+| `prices` | Input and output price of a model in USD for one million tokens. Optional `batch_input_price` and `batch_output_price` set the price of a batch request; without them a batch request costs `provider_batches.price_ratio` times the live price. It has priority over the price of a calibration candidate. |
 | `question_table` | Column names of the question table export |
 | `glossary` | CSV path relative to the YAML file and glossary version |
 | `translation` | Joined English Parquet path, column overrides, policy version and model instructions |
 | `translation_rules` | English words, the minimum word count and diagnosis question types |
 | `validation` | Judge roles, judge prompt, pass rule and policy version |
 | `review_priorities` | Queue priority for blocking flags, failed repairs and judge issues |
+| `provider_batches` | Batch delivery: `price_ratio` (part of the live price that a batch request costs) and `poll_seconds` (wait between two status checks of a provider batch) |
 | `calibration` | Candidate models and prices, baseline, sample plan and thresholds |
 
 To add a section, add a model to the module that uses it and a field to `PipelineConfig`.
@@ -152,6 +153,8 @@ Dataset writers coordinate through `datasets/.lock`. Imports, renames, selection
 
 An API run translates and validates one confirmed selection. Its `mode` is `dry_run` or `production`. The console calls a `dry_run` a trial run, because it calls the real models and costs money. Production requires an [active policy](calibration.md#active-policy).
 
+The start request takes a `delivery`. `live` (the default) sends each model request as it comes. `batch` sends the requests of a chunk together in one provider batch per model and waits for the provider. Batch delivery needs a batch API on every model of the run. `GET /pipeline/config` reports this as `capabilities.batch_delivery`. Calibration always uses live delivery.
+
 The run divides the selection into chunks of `processing_size` pairs. It translates and validates one chunk before it starts the next chunk.
 
 The run summary contains these fields:
@@ -159,6 +162,7 @@ The run summary contains these fields:
 | Field | Content |
 |---|---|
 | `run_id`, `selection_id`, `mode` | Values from the start request |
+| `delivery` | `live` or `batch`, from the start request |
 | `dataset_id` | Dataset of the selection |
 | `processing_size` | Maximum number of pairs in a chunk |
 | `started_at` | Time of the first start, in UTC. A resume does not change it. |
@@ -166,10 +170,11 @@ The run summary contains these fields:
 | `total_pairs`, `translated`, `validated` | Pairs in the selection, and pairs in the chunks that completed each stage |
 | `counts_by_status` | Number of validated pairs for each [verdict status](validation.md#routes-step-6) |
 | `usage` | Input tokens, output tokens, estimated cost and last quota error of each model. It is `null` for a run from before the API counted tokens. |
+| `pending_batches` | While a batch run runs: the number of provider batches that still wait for a result, the creation time of the oldest, and its phase (`in_progress` or `canceling`). `null` for a live run and for a run that is not running. |
 | `policy_version` | Active policy at the start, or `null` |
 | `error` | Reason for a failure |
 
-The estimated cost uses the price of the model in the `prices` section. Without this price, it uses `input_price` and `output_price` of the same model in the [calibration](calibration.md) candidates. `cost_usd` is `null` when the model has no price. The estimate ignores cached-token discounts, and it does not include calibration calls.
+The estimated cost uses the price of the model in the `prices` section. Without this price, it uses `input_price` and `output_price` of the same model in the [calibration](calibration.md) candidates. `cost_usd` is `null` when the model has no price. The estimate ignores cached-token discounts, and it does not include calibration calls. For a batch run, the cost uses `batch_input_price` and `batch_output_price` of the model, or `provider_batches.price_ratio` times the live price when the model has no batch prices.
 
 ### Run folders
 
@@ -179,7 +184,7 @@ The estimated cost uses the price of the model in the `prices` section. Without 
 | Direct request to `/translation` or `/validation` | `<app.data_dir>/runs/<run_id>/` |
 | Calibration | `<app.data_dir>/calibration/<run_id>/`, with the [calibration files](calibration.md#commands) |
 
-The first two folders contain `translations.jsonl`, `validations.jsonl` and one policy file for each stage. Each policy file pins the settings of its stage. An API run folder also holds `gate-reports/<gate_run_id>.json`, one atomic file per batch gate run. The batch gate and its report are described in [Batch gate](batch-gate.md#batch-report).
+The first two folders contain `translations.jsonl`, `validations.jsonl` and one policy file for each stage. A batch run folder also holds `provider-batches.jsonl` (the saved handles of its provider batches) and `responses.jsonl` (the cached responses). Each policy file pins the settings of its stage. An API run folder also holds `gate-reports/<gate_run_id>.json`, one atomic file per batch gate run. The batch gate and its report are described in [Batch gate](batch-gate.md#batch-report).
 
 The checkpoint of an API run is `<app.data_dir>/api-runs/<run_id>.json`. A lock file beside it permits only one active execution. A run ID is unique across the two modes.
 
@@ -191,6 +196,19 @@ The checkpoint of an API run is `<app.data_dir>/api-runs/<run_id>.json`. A lock 
 - A resume starts at the first chunk that is not validated. It reuses the saved translations and verdicts of that chunk.
 - A resume requires the same selection, dataset and active policy version. The pinned stage settings must also be the same.
 - Use one API worker. Only the worker that started a run can cancel it.
+- For a batch run, a cancellation also cancels the pending provider batches and keeps the completed results. An API shutdown leaves the provider batches running at the provider, and a resume collects them. See [Batch delivery](#batch-delivery).
+
+### Batch delivery
+
+Batch delivery sends the model requests of one chunk together, in one provider batch per model, and waits for the provider. The provider answers hours later, at a lower price. The run saves each batch handle in `provider-batches.jsonl` in its run folder, so a resume collects the same batches instead of sending new requests. `inference/wave.py` starts the calls of a chunk together; `inference/provider_batches.py` encodes them, saves the handles, polls the provider and collects the results.
+
+The price of a batch request comes from `batch_input_price` and `batch_output_price` on the model in `prices`. Without them, it is `provider_batches.price_ratio` times the live price. `provider_batches.poll_seconds` sets the wait between two status checks.
+
+- **Start:** The API refuses a batch run before it sends anything when a role model has no batch API, or when its settings are not valid for a batch (a dry-run encode per model). It never falls back to live delivery.
+- **Cancel:** A cancellation stops the run and cancels the provider batches that still wait. Completed results are kept. A batch that answers `canceling` keeps its handle, so a resume can still collect its results. The cancel also works on a failed batch run that still has pending provider batches. When the provider does not confirm a cancel, the run stays failed with an error text, and a second cancel retries the unconfirmed batches. When every saved batch had already ended, the cancel changes nothing.
+- **Shutdown:** An API shutdown stops the local polling but leaves the provider batches running at the provider. After a restart, a resume collects the same batches.
+- **Crash window:** If the process dies during the creation of a provider batch, before the handle is saved, a resume can send a new batch for the same requests. The window is small, but it can double the cost of those requests.
+- **File retention:** `openai_store: false` does not apply to the input and output files of the Batch API. The library deletes an input file only when the same process created it and collected the result. After a crash, files can stay at the provider. Delete them in the provider dashboard.
 
 ## Module layout
 
@@ -221,8 +239,10 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `validation/gate.py` | Does the deterministic batch checks (`7.1`, same English source, checked text unchanged, no incorrect merges) and saves the batch report under the run lock. | Deterministic checks done; blind audit and statistical checks planned |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the comparison without two judges, the text-only check and the reference gap |
 | `inference/metered_model.py` | Adds up the tokens and the estimated cost of each model in one API run. | Used by API runs |
+| `inference/provider_batches.py` | Sends the requests of a batch run in provider batches, saves the handles in the run folder, and collects or cancels them. | Used by batch runs |
+| `inference/wave.py` | Runs the calls of one chunk one after another for live delivery, or together for batch delivery. | Used by API runs |
 | `inference/model_catalog.py` | Asks each provider if the configured models are available. | Used by the dashboard |
-| `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration |
+| `inference/cached_model.py` | Pays for each identical model call once and records its tokens and latency. | Used by calibration and batch runs |
 | `datasets/` | Imports a joined Parquet file. Previews and saves [selections](#datasets-and-selections) by group. | Done |
 | `pipeline/` | Reports available workflows and the active policy version. `runtime.py` builds a `PipelineRuntime` from the models, keeps the current one at `app.state.runtimes.current` and closes all clients at shutdown. | Done |
 | `prompts/` | Versions translation and validation prompts, attributes separated calibration and API run metrics, and activates verified production policies live. | Done |

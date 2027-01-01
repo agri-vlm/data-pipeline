@@ -9,17 +9,17 @@ This pipeline builds an English–Vietnamese visual question answering (VQA) dat
 | 1. English build | Load the primary source, remove duplicate images, group same-leaf photos, score quality, select the QA pairs | Curated English | [Ingestion](ingestion.md) |
 | 2. Vietnamese build | Translate Curated English, check each pair, audit each batch, check all batches together | Gold | The stage pages below |
 
-Phase 2 has these stages. The code and the reports use the step numbers. The [diagram](hld.excalidraw.svg) has its own numbers.
+Phase 2 has these stages. The numbers in the first column are the box numbers of the [diagram](hld.excalidraw.svg). The code and the reports use names, not numbers.
 
 Each stage page describes the design and states what the code does now. [Requirements](requirements.md) lists the status of each capability. `TBD` marks an open decision. The pages tell what each check compares. The threshold values go in the [configuration](#configuration), not in the pages.
 
-| Diagram | Stage | Steps | Output |
-|---|---|---|---|
-| 3.1–3.5 | [Calibration](calibration.md) | `C1`–`C4` | Locked configuration with a `policy_version` |
-| 4.1–4.2 | [Translation](translation.md) | `1`–`3` | Full artifact of `TranslatedPair` rows |
-| 4.3–4.6 | [Validation](validation.md) | `4`–`6` | `PairVerdict` |
-| 4.7–4.10 | [Batch gate](batch-gate.md) | `7` | Batch report |
-| 5.1 | [Release](release.md) | `8` | Gold |
+| Diagram | Stage | Output |
+|---|---|---|
+| 3.1–3.5 | [Calibration](calibration.md) | Locked configuration with a `policy_version` |
+| 4.1–4.2 | [Translation](translation.md) | Full artifact of `TranslatedPair` rows |
+| 4.3–4.6 | [Validation](validation.md) | `PairVerdict` |
+| 4.7–4.10 | [Batch gate](batch-gate.md) | Batch report |
+| 5.1 | [Release](release.md) | Gold |
 
 The linker thresholds have a separate calibration. See [Linking](ingestion.md#linking).
 
@@ -168,7 +168,7 @@ The run summary contains these fields:
 | `started_at` | Time of the first start, in UTC. A resume does not change it. |
 | `status` | `running`, `completed`, `failed` or `cancelled` |
 | `total_pairs`, `translated`, `validated` | Pairs in the selection, and pairs in the chunks that completed each stage |
-| `counts_by_status` | Number of validated pairs for each [verdict status](validation.md#routes-step-6) |
+| `counts_by_status` | Number of validated pairs for each [verdict status](validation.md#routes) |
 | `usage` | Input tokens, output tokens, estimated cost and last quota error of each model. It is `null` for a run from before the API counted tokens. |
 | `pending_batches` | While a batch run runs: the number of provider batches that still wait for a result, the creation time of the oldest, and its phase (`in_progress` or `canceling`). `null` for a live run and for a run that is not running. |
 | `policy_version` | Active policy at the start, or `null` |
@@ -233,10 +233,10 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `translation/question_table.py` | Exports the unique `train` questions with their counts to a CSV file for translators. Writes a manifest that names the source release. | Export only, no import |
 | `translation/service.py` | Checks assignments and matches glossary terms in each field. Translates with the glossary and writes each attempt to the full artifact. | Batch and repair endpoint |
 | `validation/service.py` | Checks translations, gathers judge votes, and runs optional repair. | Pair validation |
-| `validation/rules.py` | Checks one translated pair (`5.1`). `check_pair()` returns a list of flags, each with the rule, its details, severity and field. | Done |
-| `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Done |
+| `validation/rules.py` | Checks one translated pair. `check_pair()` returns a list of flags, each with the rule, its details, severity and field. | Done |
+| `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN`. | Done |
 | `reviews/` | Saves decisions and revised text in PostgreSQL. Checks translations before acceptance. `ReviewService` applies saved decisions to counts and pairs on read. Checkpoints keep the automated counts. | Trial and production runs |
-| `validation/gate.py` | Does the deterministic batch checks (`7.1`, same English source, checked text unchanged, no incorrect merges), asks `audits/` for the error rate checks, and saves the batch report under the run lock. | Done, except the language bias checks |
+| `validation/gate.py` | Does the deterministic batch checks (one result for each pair, same English source, checked text unchanged, no incorrect merges), asks `audits/` for the error rate checks, and saves the batch report under the run lock. | Done, except the language bias checks |
 | `audits/` | Draws the [blind audit](batch-gate.md#blind-audit) sample of a run, gives each grader their next pair, saves the grades in PostgreSQL and calculates the two error rate checks. | Trial and production runs |
 | `statistics.py` | Calculates rates, the Wilson and hypergeometric bounds and the rater agreement. | Used by calibration and the blind audit |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the comparison without two judges, the text-only check and the reference gap |

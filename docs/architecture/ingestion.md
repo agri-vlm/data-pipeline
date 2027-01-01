@@ -173,7 +173,7 @@ All manual work goes through one shared review queue. `ReviewItem.kind` selects 
 | `quarantine` | Held image that bridges two splits |
 | `label_conflict` | Conflicting labels on one image or same-leaf group |
 | `qa_validation` | Translated pair with the route `HUMAN` |
-| `leakage_audit` | Blind audit sample for the [release condition `7.8`](release.md#conditions). The grader does not see scores, splits, or IDs. |
+| `leakage_audit` | Sample for the blind image audit, a [release condition](release.md#conditions). The grader does not see scores, splits, or IDs. |
 
 The fields of a `ReviewItem` are `review_id`, `run_id`, `kind`, `target_ids`, `priority`, `created_at`, `evidence`, `label`, `note`, `reviewer`, `labeled_at`, `edited_pair`, and `rule_flags`.
 

@@ -4,7 +4,7 @@ The release step checks all batches together and publishes Gold, the Vietnamese 
 
 | Item | Value |
 |---|---|
-| Step | `8` (diagram 5.1) |
+| Diagram | 5.1 |
 | Input | All batches that pass the [batch gate](batch-gate.md), and the split ledger |
 | Output | Gold snapshot, SHA-256 manifest, and dataset card |
 | Code | No module yet |
@@ -14,15 +14,15 @@ The release step checks all batches together and publishes Gold, the Vietnamese 
 
 If a condition fails, the batches with the errors become [blocked batches](batch-gate.md#blocked-batch).
 
-| ID | Condition | Pass rule |
-|---|---|---|
-| — | English source | All batches use the same Curated English version. The [batch gate](batch-gate.md#deterministic-checks) compares the rows. |
-| — | Rights | Each asset has a verified rights basis for its release form. |
-| — | Leaf groups | Each known leaf group is in only one split. |
-| — | Held images | The release contains no held images. |
-| — | Test split | No frozen test image changes its split. |
-| — | Linker | The linker passes its [measurement](ingestion.md#linker-measurement). |
-| `7.8` | Blind image audit | Upper bound of same-leaf leakage between splits ≤ leakage ceiling |
+| Condition | Pass rule |
+|---|---|
+| English source | All batches use the same Curated English version. The [batch gate](batch-gate.md#deterministic-checks) compares the rows. |
+| Rights | Each asset has a verified rights basis for its release form. |
+| Leaf groups | Each known leaf group is in only one split. |
+| Held images | The release contains no held images. |
+| Test split | No frozen test image changes its split. |
+| Linker | The linker passes its [measurement](ingestion.md#linker-measurement). |
+| Blind image audit | Upper bound of same-leaf leakage between splits ≤ leakage ceiling |
 
 ## Language bias
 

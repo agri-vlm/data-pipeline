@@ -1,4 +1,4 @@
-"""Deterministic checks (5.1) of translated QA pairs against their English sources.
+"""Deterministic checks of translated QA pairs against their English sources.
 
 A flag is a hint for `decide()`, not a verdict.
 """

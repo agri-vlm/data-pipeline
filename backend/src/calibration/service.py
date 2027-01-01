@@ -125,7 +125,7 @@ class CalibrationService:
         return self.read_run()
 
     async def refine(self) -> str:
-        """Finish one refinement round of the current prompts (3.2)."""
+        """Finish one refinement round of the current prompts."""
         with self._open() as (state, runner):
             if state["grid_prompts_sha256"]:
                 raise CalibrationError("The grid started, so the prompts are frozen. Start a new run to refine.")
@@ -140,7 +140,7 @@ class CalibrationService:
             return f"Round {number} failed. See the report. Change the prompts to start a new round."
 
     async def grid(self) -> str:
-        """Measure every combination and the baseline on the tuning pairs, then choose a candidate (3.3, 3.4)."""
+        """Measure every combination and the baseline on the tuning pairs, then choose a candidate."""
         with self._open() as (state, runner):
             self._freeze_prompts(state)
             folds = self._get_remaining_folds(state)
@@ -171,7 +171,7 @@ class CalibrationService:
             return f"Candidate: {winner['name']}. Run the final command."
 
     async def final(self) -> str:
-        """Test the candidate and the baseline on held-out, and lock the config when all rules pass (3.5)."""
+        """Test the candidate and the baseline on held-out, and lock the config when all rules pass."""
         with self._open() as (state, runner):
             candidate, candidate_sha256 = self._read_candidate(state)
             held_out = state["division"]["held_out"]

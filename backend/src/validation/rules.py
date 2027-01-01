@@ -72,31 +72,6 @@ class RuleFlag:
     field: RuleField = RuleField.PAIR
 
 
-def check_translation(
-    english_text: str,
-    vietnamese_text: str,
-    settings: TranslationRuleSettings,
-    *,
-    glossary: Mapping[str, str] | None = None,
-) -> list[RuleFlag]:
-    """Check one field against its source and optional English-to-Vietnamese label map."""
-    details_by_rule = {
-        TranslationRule.NUMBER_MISMATCH: _find_number_differences(english_text, vietnamese_text),
-        TranslationRule.LEFTOVER_ENGLISH: _find_english_words(vietnamese_text, settings.english_words),
-    }
-    if glossary:
-        details_by_rule[TranslationRule.ADDED_LABEL] = _added_terms(english_text, vietnamese_text, glossary)
-    return [
-        RuleFlag(
-            rule,
-            details,
-            severity=RuleSeverity.WARNING if rule is TranslationRule.ADDED_LABEL else RuleSeverity.BLOCKING,
-        )
-        for rule, details in details_by_rule.items()
-        if details
-    ]
-
-
 def check_pair(
     pair: TranslatedPair,
     settings: TranslationRuleSettings,

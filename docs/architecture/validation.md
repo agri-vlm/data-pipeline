@@ -31,7 +31,7 @@ Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, 
 | `leftover_english` | Language | A field has at least `translation_rules.min_english_words` listed English words. | Blocking |
 | `answer_leak` | Answer leak | A diagnosis question contains its answer, or a different name for the answer. | Blocking |
 
-When given the English-to-Vietnamese term list, `check_translation` flags a Vietnamese term whose English source form is missing from the corresponding source field. Check questions and answers separately. When several source terms share a translation, any matching source term accounts for it. A shorter term contained in a valid translation is ignored only at that location. Only `added_label` is a warning. Review it before deciding because synonyms and ambiguous words can trigger it.
+When given the English-to-Vietnamese term list, `check_pair` flags a Vietnamese term whose English source form is missing from the corresponding source field. Check questions and answers separately. When several source terms share a translation, any matching source term accounts for it. A shorter term contained in a valid translation is ignored only at that location. Only `added_label` is a warning. Review it before deciding because synonyms and ambiguous words can trigger it.
 
 Judge models must differ from the translation model unless `validation.allow_same_model_as_translation` is true. A provider error or malformed vote sends the pair to `HUMAN`.
 

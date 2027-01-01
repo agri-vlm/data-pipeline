@@ -12,18 +12,17 @@ from src.validation.rules import (
     TranslationRule,
     TranslationRuleSettings,
     check_pair,
-    check_translation,
 )
 
 DEFAULT_SETTINGS = load_pipeline_config(Path("configs/default.yaml")).translation_rules
 
 
 def number_mismatch(*details):
-    return [RuleFlag(TranslationRule.NUMBER_MISMATCH, details)]
+    return [RuleFlag(TranslationRule.NUMBER_MISMATCH, details, field=RuleField.QUESTION)]
 
 
 def leftover_english(*details):
-    return [RuleFlag(TranslationRule.LEFTOVER_ENGLISH, details)]
+    return [RuleFlag(TranslationRule.LEFTOVER_ENGLISH, details, field=RuleField.QUESTION)]
 
 
 @pytest.mark.parametrize(
@@ -41,7 +40,7 @@ def leftover_english(*details):
     ],
 )
 def test_number_mismatch_names_the_numbers(english_text, vietnamese_text, details):
-    assert check_translation(english_text, vietnamese_text, DEFAULT_SETTINGS) == number_mismatch(*details)
+    assert check_question(english_text, vietnamese_text) == number_mismatch(*details)
 
 
 @pytest.mark.parametrize(
@@ -64,13 +63,11 @@ def test_number_mismatch_names_the_numbers(english_text, vietnamese_text, detail
     ],
 )
 def test_same_numbers_are_not_flagged(english_text, vietnamese_text):
-    assert check_translation(english_text, vietnamese_text, DEFAULT_SETTINGS) == []
+    assert check_question(english_text, vietnamese_text) == []
 
 
 def test_leftover_english_names_each_word_once_in_order():
-    flags = check_translation(
-        "Powdery mildew. The mildew spreads.", "Bệnh Powdery MILDEW. Loại mildew này lan rộng.", DEFAULT_SETTINGS
-    )
+    flags = check_question("Powdery mildew. The mildew spreads.", "Bệnh Powdery MILDEW. Loại mildew này lan rộng.")
 
     assert flags == leftover_english("powdery", "mildew")
 
@@ -78,8 +75,8 @@ def test_leftover_english_names_each_word_once_in_order():
 def test_english_words_come_from_the_settings_and_match_whole_words():
     settings = TranslationRuleSettings(english_words=["leaf"])
 
-    assert check_translation("", "leaflet, mildew", settings) == []
-    assert check_translation("", "leaf-curl", settings) == leftover_english("leaf")
+    assert check_question("", "leaflet, mildew", settings) == []
+    assert check_question("", "leaf-curl", settings) == leftover_english("leaf")
 
 
 @pytest.mark.parametrize(
@@ -92,13 +89,13 @@ def test_english_words_come_from_the_settings_and_match_whole_words():
     ],
 )
 def test_latin_and_drug_names_are_not_flagged(vietnamese_text):
-    assert check_translation("", vietnamese_text, DEFAULT_SETTINGS) == []
+    assert check_question("", vietnamese_text) == []
 
 
 def test_unaccented_vietnamese_words_are_not_flagged():
     vietnamese_text = "Do virus lan to, than và then cài; can thiệp so với in ấn, may áo, an toàn, tan ra, no đủ."
 
-    assert check_translation("", vietnamese_text, DEFAULT_SETTINGS) == []
+    assert check_question("", vietnamese_text) == []
 
 
 @pytest.mark.parametrize("form", ["NFC", "NFD"])
@@ -106,11 +103,11 @@ def test_correct_translation_has_no_flags(form):
     english_text = "Yes, the leaf spot could spread within 1-2 weeks at 20-25°C."
     vietnamese_text = "Có, bệnh đốm lá có thể lan rộng trong 1-2 tuần ở 20-25°C."
 
-    assert check_translation(english_text, unicodedata.normalize(form, vietnamese_text), DEFAULT_SETTINGS) == []
+    assert check_question(english_text, unicodedata.normalize(form, vietnamese_text)) == []
 
 
 def test_both_rules_can_flag_one_translation():
-    assert check_translation("3 leaves", "4 leaves", DEFAULT_SETTINGS) == [
+    assert check_question("3 leaves", "4 leaves") == [
         *number_mismatch("missing 3", "extra 4"),
         *leftover_english("leaves"),
     ]
@@ -124,30 +121,36 @@ def test_word_that_could_never_match_is_rejected(word):
 
 def test_added_labels_are_checked_per_field():
     terms = {"tea": "chè", "red leaf spot": "đốm lá đỏ"}
-    assert check_translation("What disease?", "Chè bị đốm lá đỏ?", DEFAULT_SETTINGS, glossary=terms) == [
-        RuleFlag(TranslationRule.ADDED_LABEL, ("chè", "đốm lá đỏ"), severity=RuleSeverity.WARNING)
+    assert check_question("What disease?", "Chè bị đốm lá đỏ?", glossary=terms) == [
+        RuleFlag(
+            TranslationRule.ADDED_LABEL,
+            ("chè", "đốm lá đỏ"),
+            severity=RuleSeverity.WARNING,
+            field=RuleField.QUESTION,
+        )
     ]
-    assert not check_translation("Red LEAF spot", "Đốm lá đỏ", DEFAULT_SETTINGS, glossary=terms)
+    assert not check_question("Red LEAF spot", "Đốm lá đỏ", glossary=terms)
 
 
 def test_disease_from_answer_is_flagged_when_inserted_into_question():
     glossary = {"powdery mildew": "phấn trắng"}
-    flags = check_translation(
+    flags = check_question(
         "Could this be downy mildew instead?",
         "Đây có thể là sương mai thay vì phấn trắng không?",
-        DEFAULT_SETTINGS,
         glossary=glossary,
     )
-    assert flags == [RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",), severity=RuleSeverity.WARNING)]
-    assert not check_translation("It is powdery mildew.", "Đây là phấn trắng.", DEFAULT_SETTINGS, glossary=glossary)
+    assert flags == [
+        RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",), severity=RuleSeverity.WARNING, field=RuleField.QUESTION)
+    ]
+    assert not check_question("It is powdery mildew.", "Đây là phấn trắng.", glossary=glossary)
 
 
 def test_shared_translations_and_nested_terms_do_not_raise_duplicate_warnings():
     glossary = {"burned leaf": "cháy lá", "leaf blight": "cháy lá", "gray blight": "cháy lá xám"}
-    assert not check_translation("Burned leaf", "Cháy lá", DEFAULT_SETTINGS, glossary=glossary)
-    assert not check_translation("Gray blight", "Cháy lá xám", DEFAULT_SETTINGS, glossary=glossary)
-    assert check_translation("Gray blight", "Cháy lá xám và cháy lá", DEFAULT_SETTINGS, glossary=glossary) == [
-        RuleFlag(TranslationRule.ADDED_LABEL, ("cháy lá",), severity=RuleSeverity.WARNING)
+    assert not check_question("Burned leaf", "Cháy lá", glossary=glossary)
+    assert not check_question("Gray blight", "Cháy lá xám", glossary=glossary)
+    assert check_question("Gray blight", "Cháy lá xám và cháy lá", glossary=glossary) == [
+        RuleFlag(TranslationRule.ADDED_LABEL, ("cháy lá",), severity=RuleSeverity.WARNING, field=RuleField.QUESTION)
     ]
 
 
@@ -190,6 +193,18 @@ def make_pair(**overrides) -> TranslatedPair:
         "attempt": 1,
     }
     return TranslatedPair.model_validate(base | overrides)
+
+
+def check_question(english_text, vietnamese_text, settings=DEFAULT_SETTINGS, *, glossary=None):
+    """Run one field case through check_pair: the case text is the question of a fixed pair."""
+    pair = make_pair(
+        question_type="observation",
+        question_english=english_text or "What is shown?",
+        question_vietnamese=vietnamese_text,
+        answer_english="Oval.",
+        answer_vietnamese="Hình bầu dục.",
+    )
+    return check_pair(pair, settings, glossary)
 
 
 def test_check_pair_flags_blank_fields_and_bad_images(tmp_path):

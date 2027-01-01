@@ -158,50 +158,47 @@ class BronzeStore:
     def publish_raw(self, key: str, paths: list[Path], provenance: dict) -> dict:
         """Store unmodified staged files, index raw images, and commit an immutable manifest."""
         with self.lock():
-            return self._publish_raw_locked(key, paths, provenance)
+            if not paths:
+                raise ValueError("At least one file is required.")
+            directory = self._directory(key)
+            files, sizes = self._hash_staged_files(paths)
 
-    def _publish_raw_locked(self, key: str, paths: list[Path], provenance: dict) -> dict:
-        if not paths:
-            raise ValueError("At least one file is required.")
-        directory = self._directory(key)
-        files, sizes = self._hash_staged_files(paths)
+            existing = self.read_manifest(key)
+            if existing is not None:
+                if (existing.get("files"), existing.get("sizes"), existing.get("provenance")) != (
+                    files,
+                    sizes,
+                    provenance,
+                ):
+                    raise ValueError(f"{key} is already stored with different inputs; use a new revision")
+                self.raw_files(key)
+                return existing
 
-        existing = self.read_manifest(key)
-        if existing is not None:
-            if (existing.get("files"), existing.get("sizes"), existing.get("provenance")) != (
-                files,
-                sizes,
-                provenance,
-            ):
-                raise ValueError(f"{key} is already stored with different inputs; use a new revision")
-            self.raw_files(key)
-            return existing
+            raw_dir = directory / "raw"
+            if raw_dir.is_symlink():
+                raise ValueError("Unsafe raw directory.")
+            raw_dir.mkdir(parents=True, exist_ok=True)
+            raw_root = raw_dir.resolve()
+            for path in paths:
+                target = raw_dir / path.name
+                if target.is_symlink() or not target.resolve().is_relative_to(raw_root):
+                    raise ValueError(f"Unsafe target path for {path.name}.")
+                shutil.copyfile(path, target)
 
-        raw_dir = directory / "raw"
-        if raw_dir.is_symlink():
-            raise ValueError("Unsafe raw directory.")
-        raw_dir.mkdir(parents=True, exist_ok=True)
-        raw_root = raw_dir.resolve()
-        for path in paths:
-            target = raw_dir / path.name
-            if target.is_symlink() or not target.resolve().is_relative_to(raw_root):
-                raise ValueError(f"Unsafe target path for {path.name}.")
-            shutil.copyfile(path, target)
+            images = self._index_raw_images([raw_dir / path.name for path in paths])
+            with duckdb.connect() as connection:
+                self._write_images_index(directory, images, connection)
 
-        images = self._index_raw_images([raw_dir / path.name for path in paths])
-        with duckdb.connect() as connection:
-            self._write_images_index(directory, images, connection)
-
-        manifest = {
-            "files": files,
-            "sizes": sizes,
-            "image_count": len(images),
-            "ingested_at": datetime.now(UTC).isoformat(),
-            "provenance": provenance,
-        }
-        # Written last, so that a manifest means the snapshot is complete.
-        self._write_whole(directory / "manifest.json", json.dumps(manifest, indent=2).encode())
-        return manifest
+            manifest = {
+                "files": files,
+                "sizes": sizes,
+                "image_count": len(images),
+                "ingested_at": datetime.now(UTC).isoformat(),
+                "provenance": provenance,
+            }
+            # Written last, so that a manifest means the snapshot is complete.
+            self._write_whole(directory / "manifest.json", json.dumps(manifest, indent=2).encode())
+            return manifest
 
     def raw_files(self, key: str) -> dict[str, Path]:
         """Return published raw file paths after verifying their integrity against the manifest."""

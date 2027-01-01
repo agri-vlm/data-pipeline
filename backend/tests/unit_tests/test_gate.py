@@ -456,7 +456,7 @@ def test_mismatched_policy_version_fails_checked_text(env):
     assert "policy_version" in result.findings[0].reason
 
 
-def test_tampered_verdict_after_review_passes_7_1_but_fails_checked_text(env):
+def test_tampered_verdict_after_review_passes_completeness_but_fails_checked_text(env):
     reviewed = verdict(translated(env, "p1"), status=VerdictStatus.PENDING, route=VerdictRoute.HUMAN)
     verdicts = [reviewed, *passing_verdicts(env)[1:]]
     items = [decision(env, reviewed, "accepted")]
@@ -609,7 +609,7 @@ def test_unicode_line_separator_in_verdict_and_translation_passes(env):
     assert report.status == "ready_for_audit"
 
 
-def test_duplicate_verdict_fails_7_1_and_names_pair_and_attempt(env):
+def test_duplicate_verdict_fails_completeness_and_names_pair_and_attempt(env):
     verdicts = passing_verdicts(env)
     write_run(env, [*verdicts, verdicts[0]])
 

@@ -1,46 +1,45 @@
 <!--
-Viết tên và nội dung PR bằng tiếng Việt. Ví dụ tên: feat(inference): kết nối model AI theo tên đã chọn
-Khi squash merge, đổi tên commit sang tiếng Anh.
-Viết câu ngắn. Mỗi câu nói một ý. Dùng danh sách số khi có hơn 3 ý.
+Write the PR title and body in English. Example title: feat(inference): connect AI model by selected name
+Use short sentences with one idea each. Use a numbered list for more than three items.
 -->
 
-## Tóm tắt
+## Summary
 
-<!-- PR thay đổi gì? Vì sao? Ghi "Closes #4" khi PR làm xong issue. Ghi "Refs #3" khi PR chưa làm xong. -->
+<!-- What does this PR change and why? Write "Closes #4" when it finishes the issue, or "Refs #3" when work remains. -->
 
 Closes #
 
-## Thay đổi
+## Changes
 
-| Phần | Thay đổi |
+| Area | Change |
 |---|---|
 |  |  |
 
-## Kết quả kiểm tra
+## Verification
 
 <!--
-Ghi một dòng cho mỗi AC của issue. Cột "Trạng thái" dùng một trong ba giá trị:
-Đã kiểm tra: đã chạy và có kết quả.
-Suy luận: chưa chạy, chỉ dựa vào code.
-Chưa kiểm tra: ghi lý do trong cột "Kết quả".
+Add one row for each AC in the issue. Use one of three values in the Status column:
+Verified: run and observed.
+Inferred: not run, based on code inspection only.
+Not tested: state the reason in the Result column.
 -->
 
-| Nội dung | Lệnh hoặc cách thử | Trạng thái | Kết quả |
+| Item | Command or check | Status | Result |
 |---|---|---|---|
-| Hook và test | `uv run pre-commit run --all-files` và `uv run pytest` trong `backend/` |  |  |
+| Hooks and tests | `uv run pre-commit run --all-files` and `uv run pytest` in `backend/` |  |  |
 | AC 1 |  |  |  |
 
-## Cấu hình và dữ liệu
+## Configuration and data
 
-<!-- Khi có thay đổi, ghi rõ đã đổi gì. Nếu đổi model, prompt, bảng thuật ngữ hoặc ngưỡng, ghi thêm kết quả cache hoặc hiệu chỉnh nào không còn dùng được. -->
+<!-- State what changed. If a model, prompt, glossary or threshold changed, note which cached results or calibrations are invalidated. -->
 
-| Mục | Có thay đổi? | Chi tiết |
+| Item | Changed? | Details |
 |---|---|---|
-| Model, prompt, bảng thuật ngữ hoặc ngưỡng | Không |  |
-| Cấu trúc dữ liệu hoặc cột | Không |  |
+| Model, prompt, glossary or threshold | No |  |
+| Data schema or columns | No |  |
 
-## Rủi ro và cách hoàn tác
+## Risks and rollback
 
-| Rủi ro | Ảnh hưởng | Cách hoàn tác |
+| Risk | Impact | Rollback |
 |---|---|---|
 |  |  | Revert squash commit |

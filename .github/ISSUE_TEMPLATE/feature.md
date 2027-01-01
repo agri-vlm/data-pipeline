@@ -1,45 +1,45 @@
 ---
-name: Tính năng
-about: Đề xuất một việc mới cho hệ thống
+name: Feature
+about: Propose a new capability for the system
 labels: enhancement
 ---
 
 <!--
-Viết tên và nội dung issue bằng tiếng Việt.
+Write the issue title and body in English.
 
-Cách viết:
-1. Viết câu ngắn. Mỗi câu nói một ý.
-2. Nêu rõ ai làm gì. Ví dụ: "Hệ thống báo lỗi", không viết "Lỗi được báo".
-3. Dùng một từ cho một nghĩa trong cả issue.
-4. Chỉ ghi tên code trong mục "Ghi chú kỹ thuật".
-5. Dùng danh sách số khi có hơn 3 ý.
-Khi có hơn 5 tiêu chí nghiệm thu, hãy xem xét tách issue.
+Writing rules:
+1. Use short sentences with one idea each.
+2. State who does what. Example: "The system reports an error", not "An error is reported".
+3. Use one word for one meaning throughout the issue.
+4. Put code names only in "Technical notes".
+5. Use a numbered list for more than three items.
+When an issue has more than 5 acceptance criteria, consider splitting it.
 -->
 
-## Mục tiêu
+## Goal
 
-<!-- Ai cần gì? Vì sao? Viết 1 đến 3 câu. -->
+<!-- Who needs what and why? Write 1 to 3 sentences. -->
 
-## Cách hoạt động
+## How it works
 
 1.
 
-## Tiêu chí nghiệm thu (AC)
+## Acceptance criteria (AC)
 
-| STT | Tình huống | Kết quả mong đợi |
+| # | Situation | Expected result |
 |---|---|---|
 | 1 |  |  |
 
-## Ngoài phạm vi
+## Out of scope
 
-<!-- Ghi việc mà issue này không làm. -->
+<!-- List what this issue does not cover. -->
 
-## Phụ thuộc
+## Dependencies
 
-<!-- Ghi issue phải xong trước, ví dụ #4. Nếu không có, ghi "Không có". -->
+<!-- List issues that must finish first, e.g. #4. If none, write "None." -->
 
-Không có.
+None.
 
-## Ghi chú kỹ thuật
+## Technical notes
 
-<!-- Dành cho lập trình viên: tên hàm, trường dữ liệu, ví dụ cấu hình. Xóa mục này nếu không cần. -->
+<!-- For developers: function names, data fields, config examples. Remove this section if not needed. -->

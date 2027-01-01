@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TextIO
 
 from pydantic import ValidationError
-from pydantic_ai.models.batch import Batch
 
 from src.file_write import write_text_atomically
 from src.inference.provider_batches import read_saved_batches

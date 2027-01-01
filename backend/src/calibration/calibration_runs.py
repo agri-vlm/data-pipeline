@@ -1,4 +1,4 @@
-"""Find saved calibration runs across the calibration folder."""
+"""Find and read saved calibration runs across the calibration folder."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ import yaml
 
 
 class CalibrationRuns:
-    """Look up every saved calibration run. `RunDirectory` owns the files of one run."""
+    """Look up every saved calibration run without a lock. `RunDirectory` writes the files of one run."""
 
     def __init__(self, root: Path) -> None:
         self._root = root

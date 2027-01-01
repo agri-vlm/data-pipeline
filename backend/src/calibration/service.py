@@ -325,9 +325,7 @@ class CalibrationService:
         self, runner: CombinationRunner, plans: Sequence[CalibrationPlan], folds: Sequence[Sequence[str]], phase: str
     ) -> list[PairVerdict]:
         # Wait for every plan so that a failure cannot lose another plan's paid response.
-        results = await asyncio.gather(
-            *(plan.run(runner, folds, phase) for plan in plans), return_exceptions=True
-        )
+        results = await asyncio.gather(*(plan.run(runner, folds, phase) for plan in plans), return_exceptions=True)
         for result in results:
             if isinstance(result, BaseException):
                 raise result
@@ -367,9 +365,7 @@ class CalibrationService:
             if not grades[build_item_id(verdict)].has_error:
                 correct.setdefault(verdict.pair_id, verdict)
         planted = plant_errors(list(correct.values()), self._config.glossary.load(), seed=self._settings.seed)
-        seats = {
-            seat.label: seat for plan in plans for seat in runner.seat_judges(plan.combination.judges)
-        }.values()
+        seats = {seat.label: seat for plan in plans for seat in runner.seat_judges(plan.combination.judges)}.values()
         # Each judge votes under its own label, because roles repeat between combinations.
         ballots = await runner.vote(
             [replace(seat, role=seat.label) for seat in seats],

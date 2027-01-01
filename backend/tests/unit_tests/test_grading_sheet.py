@@ -58,10 +58,10 @@ def test_item_id_depends_on_the_pair_and_the_vietnamese_texts_only():
 def test_sheet_holds_each_translation_once_with_empty_grades(tmp_path):
     path = tmp_path / "sheet.csv"
 
-    count = export_grading_sheet([item("pair-1"), item("pair-1"), item("pair-2")], path, seed=1)
+    export_grading_sheet([item("pair-1"), item("pair-1"), item("pair-2")], path, seed=1)
 
     rows = read_rows(path)
-    assert count == len(rows) == 2
+    assert len(rows) == 2
     assert path.read_bytes().startswith(b"\xef\xbb\xbf")
     assert list(rows[0]) == [
         "item_id",

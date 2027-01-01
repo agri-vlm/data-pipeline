@@ -48,14 +48,10 @@ def read_saved_batches(
                     batch = _BATCH_ADAPTER.validate_python(record["batch"])
                 except (ValueError, KeyError, TypeError):
                     continue
-                raw_custom_ids = record.get("custom_ids")
-                if raw_custom_ids is None:
+                try:
+                    custom_ids = [str(custom_id) for custom_id in record["custom_ids"]]
+                except (KeyError, TypeError):
                     custom_ids = None
-                else:
-                    try:
-                        custom_ids = [str(custom_id) for custom_id in raw_custom_ids]
-                    except TypeError:
-                        continue
                 entry = (batch, custom_ids)
                 if last_partial:
                     partial = entry
@@ -239,12 +235,12 @@ class ProviderBatches:
         return None
 
     def _read_lines(self) -> None:
-        """Load the saved batches. A crash can leave a partly written last line, which is skipped."""
+        """Load the saved batches, including a last line that a crash left without its newline."""
         records, partial, self._needs_newline = read_saved_batches(self._path)
         entries = records + ([partial] if partial is not None else [])
         for batch, custom_ids in entries:
             if custom_ids is None:
-                # A line without custom_ids was skipped by the old reader (KeyError).
+                # Without custom IDs no request can find its answer through this row.
                 continue
             self._remember(batch, custom_ids)
 

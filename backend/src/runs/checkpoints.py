@@ -62,7 +62,7 @@ class Checkpoints:
         Returns None for a live run, a terminal run, or when no saved batch is pending.
         The newest line of each batch ID wins, so a batch that ended or entered `canceling`
         after its creation is read with its current status, not the creation-time one.
-        A corrupt line is skipped, like the batch ledger reader does.
+        A corrupt line is skipped by the shared batch ledger reader.
         """
         if checkpoint.request.delivery != "batch":
             return None

@@ -243,10 +243,14 @@ def test_validation_rejects_invalid_mappings(connection):
         transformer.transform(qa, {"question_text": "q", "answer": "a"}, None, {"image_id": "img"})
 
     with pytest.raises(ValueError, match="image_id"):
-        transformer.transform(qa, {"question_text": "q", "answer": "a"}, metadata, {"image_id": "img"})
+        transformer.transform(
+            qa, {"question_text": "q", "answer": "a"}, metadata, {"image_id": "img"}, metadata_key="img"
+        )
 
     with pytest.raises(ValueError, match="image_id"):
-        transformer.transform(qa, {"question_text": "q", "answer": "a", "image_id": "img"}, metadata, {"crop": "crop"})
+        transformer.transform(
+            qa, {"question_text": "q", "answer": "a", "image_id": "img"}, metadata, {"crop": "crop"}, qa_key="img"
+        )
 
     with pytest.raises(ValueError, match="Missing metadata source columns"):
         transformer.transform(

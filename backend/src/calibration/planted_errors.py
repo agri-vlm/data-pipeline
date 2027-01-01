@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from src.translation.glossary import mentions_term
+from src.translation.glossary import mentions_term, normalize_text
 from src.translation.schema import TranslatedPair
 
 _TEXT_FIELDS = ("question", "answer")
@@ -55,10 +55,10 @@ def plant_errors(pairs: Sequence[TranslatedPair], glossary: Mapping[str, str], *
         Planted copies in the order of `pairs`.
     """
     generator = random.Random(seed)
-    names = {_normalize_key(source): unicodedata.normalize("NFC", target) for source, target in glossary.items()}
+    names = {normalize_text(source): unicodedata.normalize("NFC", target) for source, target in glossary.items()}
     label_names = {}
     for field in ("crop", "disease"):
-        keys = (_normalize_key(getattr(pair.labels, field)) for pair in pairs)
+        keys = (normalize_text(getattr(pair.labels, field)) for pair in pairs)
         label_names[field] = list(dict.fromkeys(names[key] for key in keys if key in names))
     variants = [_build_variants(pair, names, label_names, generator) for pair in pairs]
 
@@ -109,7 +109,7 @@ def _swap_label(
     """Replace the crop or disease name with the name of another one, in every field that has it."""
     swaps = []
     for label_field, candidates in label_names.items():
-        name = names.get(_normalize_key(getattr(pair.labels, label_field)))
+        name = names.get(normalize_text(getattr(pair.labels, label_field)))
         if name is None:
             continue
         pattern = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
@@ -168,7 +168,7 @@ def _add_detail(texts: Mapping[str, str], generator: random.Random) -> dict[str,
 
 def _leak_answer(pair: TranslatedPair, texts: Mapping[str, str], names: Mapping[str, str]) -> dict[str, str]:
     """Put the disease name of the answer into a question that does not ask about it by name."""
-    name = names.get(_normalize_key(pair.labels.disease))
+    name = names.get(normalize_text(pair.labels.disease))
     if (
         name is None
         or mentions_term(pair.question_english, pair.labels.disease)
@@ -184,7 +184,3 @@ def _leak_answer(pair: TranslatedPair, texts: Mapping[str, str], names: Mapping[
 def _capitalize_like(original: str, replacement: str) -> str:
     """Start `replacement` with a capital letter when `original` starts with one."""
     return replacement[:1].upper() + replacement[1:] if original[:1].isupper() else replacement
-
-
-def _normalize_key(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).casefold().split())

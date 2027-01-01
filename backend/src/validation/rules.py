@@ -15,7 +15,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from src.translation.glossary import mentions_term, term_spans
+from src.translation.glossary import mentions_term, normalize_text, term_spans
 from src.translation.schema import TranslatedPair
 
 _AFFIRMATIVE_MARKERS = ("có", "đúng", "vâng", "phải")
@@ -231,14 +231,10 @@ def _check_answer_leak(
     if not disease or mentions_term(pair.question_english, disease):
         return ()
     candidates = [
-        target for source, target in (glossary or {}).items() if _normalize_key(source) == _normalize_key(disease)
+        target for source, target in (glossary or {}).items() if normalize_text(source) == normalize_text(disease)
     ]
     candidates.append(disease)
     return tuple(dict.fromkeys(term for term in candidates if mentions_term(pair.question_vietnamese, term)))
-
-
-def _normalize_key(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
 
 def _added_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -> tuple[str, ...]:

@@ -1,9 +1,8 @@
 """Publish complete immutable snapshots and confirmed pair lists."""
 
 import json
-import re
 from contextlib import suppress
-from hashlib import file_digest, sha256
+from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -12,6 +11,7 @@ from pydantic import BaseModel
 
 from src.datasets.schema import SelectionRequest
 from src.file_lock import hold_lock
+from src.identifiers import SHA256_HEX, sha256_file
 from src.ingestion.curated_pair import CuratedColumns, CuratedPair, list_pair_ids, load_pairs
 
 
@@ -44,10 +44,10 @@ class DatasetStore:
         return hold_lock(self.root / ".lock", exclusive=exclusive)
 
     def has_dataset(self, dataset_id: str) -> bool:
-        return bool(re.fullmatch("[0-9a-f]{64}", dataset_id)) and (self.root / f"{dataset_id}.parquet").is_file()
+        return bool(SHA256_HEX.fullmatch(dataset_id)) and (self.root / f"{dataset_id}.parquet").is_file()
 
     def dataset_path(self, dataset_id: str) -> Path:
-        if not re.fullmatch("[0-9a-f]{64}", dataset_id):
+        if not SHA256_HEX.fullmatch(dataset_id):
             raise DatasetNotFound("Invalid identifier")
         return self.root / f"{dataset_id}.parquet"
 
@@ -104,13 +104,13 @@ class DatasetStore:
             return None
 
     def list_ids(self) -> list[str]:
-        return sorted(path.stem for path in self.root.glob("*.parquet") if re.fullmatch("[0-9a-f]{64}", path.stem))
+        return sorted(path.stem for path in self.root.glob("*.parquet") if SHA256_HEX.fullmatch(path.stem))
 
     def list_selection_ids(self, dataset_id: str) -> list[str]:
         """Return the saved selections that belong to this dataset, tolerating corrupt files."""
         selection_ids = []
         for path in self.root.glob("*.json"):
-            if not re.fullmatch("[0-9a-f]{64}", path.stem):
+            if not SHA256_HEX.fullmatch(path.stem):
                 continue
             try:
                 data = json.loads(path.read_bytes())
@@ -136,14 +136,13 @@ class DatasetStore:
         return load_pairs(source, list_pair_ids(source, self.columns)[offset : offset + limit], self.columns)
 
     def _resolve_file(self, identifier: str, suffix: str) -> Path:
-        if not re.fullmatch("[0-9a-f]{64}", identifier):
+        if not SHA256_HEX.fullmatch(identifier):
             raise DatasetNotFound("Invalid identifier")
         path = self.root / f"{identifier}{suffix}"
         if path.is_symlink() or not path.is_file():
             raise DatasetNotFound("Snapshot or selection not found")
-        with path.open("rb") as file:
-            if file_digest(file, "sha256").hexdigest() != identifier:
-                raise DatasetConflict("Snapshot or selection changed on disk")
+        if sha256_file(path) != identifier:
+            raise DatasetConflict("Snapshot or selection changed on disk")
         return path
 
     def identify_selection(self, criteria: SelectionRequest, pair_ids: list[str], *, save: bool) -> str:

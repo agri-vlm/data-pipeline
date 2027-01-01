@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import re
 import shutil
 import tempfile
 from dataclasses import dataclass, fields
@@ -14,10 +13,9 @@ from zipfile import ZipFile
 import duckdb
 
 from src.file_lock import hold_lock
+from src.identifiers import SHA256_HEX, sha256_file
 from src.ingestion.archive import IMAGE_SUFFIXES, iter_zip_entries
 from src.validation.rules import image_media_type
-
-_SHA256_PATTERN = re.compile(r"[a-f0-9]{64}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +100,7 @@ class BronzeStore:
             if shard.is_symlink() or not shard.is_dir():
                 continue
             for image_path in shard.iterdir():
-                if re.fullmatch("[0-9a-f]{64}", image_path.name) and image_path.name not in referenced_hashes:
+                if SHA256_HEX.fullmatch(image_path.name) and image_path.name not in referenced_hashes:
                     image_path.unlink()
             if not any(shard.iterdir()):
                 shard.rmdir()
@@ -149,14 +147,13 @@ class BronzeStore:
         if len(images) != manifest["image_count"] or any(name not in images for (name,) in references):
             raise ValueError("The image index does not match the published records and manifest.")
         for name, digest in images.items():
-            if not digest or not _SHA256_PATTERN.fullmatch(digest):
+            if not digest or not SHA256_HEX.fullmatch(digest):
                 raise ValueError(f"Invalid image hash for {name}.")
             path = self._root / "images" / digest[:2] / digest
             if not image_media_type(path):
                 raise ValueError(f"Missing file or unsupported image header for {name}.")
-            with path.open("rb") as image:
-                if hashlib.file_digest(image, "sha256").hexdigest() != digest:
-                    raise ValueError(f"Image hash mismatch for {name}.")
+            if sha256_file(path) != digest:
+                raise ValueError(f"Image hash mismatch for {name}.")
 
     def publish_raw(self, key: str, paths: list[Path], provenance: dict) -> dict:
         """Store unmodified staged files, index raw images, and commit an immutable manifest."""
@@ -223,7 +220,7 @@ class BronzeStore:
         verified: dict[str, Path] = {}
         for filename, expected_hash in files.items():
             self._validate_filename(filename)
-            if not isinstance(expected_hash, str) or not _SHA256_PATTERN.fullmatch(expected_hash):
+            if not isinstance(expected_hash, str) or not SHA256_HEX.fullmatch(expected_hash):
                 raise ValueError(f"Invalid hash for {filename}.")
             path = raw_dir / filename
             if path.is_symlink() or not path.is_file():
@@ -232,9 +229,8 @@ class BronzeStore:
                 raise ValueError(f"Raw file {filename} escapes Bronze directory.")
             if isinstance(sizes, dict) and filename in sizes and path.stat().st_size != sizes[filename]:
                 raise ValueError(f"Raw file size mismatch for {filename}.")
-            with path.open("rb") as file:
-                if hashlib.file_digest(file, "sha256").hexdigest() != expected_hash:
-                    raise ValueError(f"Raw file hash mismatch for {filename}.")
+            if sha256_file(path) != expected_hash:
+                raise ValueError(f"Raw file hash mismatch for {filename}.")
             verified[filename] = path
         return verified
 
@@ -335,8 +331,7 @@ class BronzeStore:
                 raise ValueError(f"Missing file: {path}.")
             if path.name in files:
                 raise ValueError(f"Duplicate filename: {path.name}.")
-            with path.open("rb") as file:
-                files[path.name] = hashlib.file_digest(file, "sha256").hexdigest()
+            files[path.name] = sha256_file(path)
             sizes[path.name] = path.stat().st_size
         return files, sizes
 

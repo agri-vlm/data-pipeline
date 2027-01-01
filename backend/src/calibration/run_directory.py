@@ -18,6 +18,7 @@ from src.calibration.grading_sheet import Grade, GradingItem, export_grading_she
 from src.calibration.report import render_report
 from src.calibration.sample_division import divide_sample
 from src.calibration.schema import CalibrationError, CalibrationSettings
+from src.identifiers import sha256_file
 from src.inference.cached_model import ResponseStore
 from src.ingestion.curated_pair import list_pair_ids, load_pairs
 from src.runs.policy import ActivePolicy, describe_rules, hash_json
@@ -116,8 +117,7 @@ class RunDirectory:
     @staticmethod
     def _build_pins(config: PipelineConfig) -> dict[str, str]:
         """Hash each input except the prompts, which can change during refinement."""
-        with config.translation.source.open("rb") as file:
-            source_sha256 = hashlib.file_digest(file, "sha256").hexdigest()
+        source_sha256 = sha256_file(config.translation.source)
         images_root = config.validation.images_root
         return {
             "calibration settings": hash_json(config.calibration.model_dump(mode="json")),

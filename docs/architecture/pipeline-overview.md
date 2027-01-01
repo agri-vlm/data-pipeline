@@ -236,7 +236,9 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `validation/rules.py` | Checks one translated pair (`5.1`). `check_pair()` returns a list of flags, each with the rule, its details, severity and field. | Done |
 | `validation/decision.py` | Selects `PASS`, `REPAIR`, or `HUMAN` (`6`). | Done |
 | `reviews/` | Saves decisions and revised text in PostgreSQL. Checks translations before acceptance. `ReviewService` applies saved decisions to counts and pairs on read. Checkpoints keep the automated counts. | Trial and production runs |
-| `validation/gate.py` | Does the deterministic batch checks (`7.1`, same English source, checked text unchanged, no incorrect merges) and saves the batch report under the run lock. | Deterministic checks done; blind audit and statistical checks planned |
+| `validation/gate.py` | Does the deterministic batch checks (`7.1`, same English source, checked text unchanged, no incorrect merges), asks `audits/` for the error rate checks, and saves the batch report under the run lock. | Done, except the language bias checks |
+| `audits/` | Draws the [blind audit](batch-gate.md#blind-audit) sample of a run, gives each grader their next pair, saves the grades in PostgreSQL and calculates the two error rate checks. | Trial and production runs |
+| `statistics.py` | Calculates rates, the Wilson and hypergeometric bounds and the rater agreement. | Used by calibration and the blind audit |
 | `calibration/` | Runs `C1` to `C4` through the [CLI and API](calibration.md#commands). Both use the translation and validation services. | Done, except the comparison without two judges, the text-only check and the reference gap |
 | `inference/metered_model.py` | Adds up the tokens and the estimated cost of each model in one API run. | Used by API runs |
 | `inference/provider_batches.py` | Sends the requests of a batch run in provider batches, saves the handles in the run folder, and collects or cancels them. | Used by batch runs |

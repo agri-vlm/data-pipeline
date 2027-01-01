@@ -43,8 +43,9 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-GAT-2 | Batch gate | Check that verdicts match the Curated English source | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
 | FR-GAT-3 | Batch gate | Check that the checked text is unchanged after validation | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
 | FR-GAT-4 | Batch gate | Check for incorrect merges in Vietnamese answers | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
-| FR-AUD-1 | Blind audit | Select a sample of pairs for human grading | Planned | [Batch gate](batch-gate.md#blind-audit) |
-| FR-AUD-2 | Blind audit | Run statistical checks on the grades and the full batch | Planned | [Batch gate](batch-gate.md#statistical-checks) |
+| FR-AUD-1 | Blind audit | Select a sample of pairs for blind human grading, with two graders for a part of it | Implemented | [Batch gate](batch-gate.md#blind-audit) |
+| FR-AUD-2 | Blind audit | Block a batch when the upper bound of an error rate is above its ceiling, and report the rater agreement | Implemented | [Batch gate](batch-gate.md#statistical-checks) |
+| FR-AUD-3 | Blind audit | Compare the language bias of Vietnamese and English with the text-only check and PMI | Planned | [Batch gate](batch-gate.md#statistical-checks) |
 | FR-REL-1 | Release / Gold | Check all batches together against the release conditions | Planned | [Release](release.md#conditions) |
 | FR-REL-2 | Release / Gold | Write the Gold snapshot, SHA-256 manifest and dataset card | Planned | [Release](release.md#output) |
 | FR-CON-1 | Review Console | Import Parquet files and confirm selections | Implemented | [Local development](../development/local-development.md#import-and-select-a-sample) |
@@ -54,6 +55,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-CON-5 | Review Console | Choose the model of each role from the configured list without a restart | Implemented | [Local development](../development/local-development.md#choose-the-models-on-the-console) |
 | FR-CON-6 | Review Console | Version, compare and activate prompts live, inspect separated metrics and activate a verified production policy without a restart | Implemented | [Local development](../development/local-development.md#manage-prompts-and-production) |
 | FR-CON-7 | Review Console | Choose live or batch delivery when starting a run, and see the pending provider batches and the batch-priced cost | Implemented | [Local development](../development/local-development.md#run-translation-and-validation) |
+| FR-CON-8 | Review Console | Grade the blind audit sample of a batch in a two-pane layout | Implemented | [Local development](../development/local-development.md#grade-the-blind-audit) |
 
 ## Non-functional requirements
 

@@ -140,8 +140,12 @@ class RunService:
     def _open_batch_run(self, checkpoint: RunCheckpoint) -> None:
         """Build the provider batches of a batch run under its run folder, before its task starts."""
         run_id = checkpoint.request.run_id
-        folder = self._checkpoints.run_folder(checkpoint.request)
-        self._batches[run_id] = ProviderBatches(
+        self._batches[run_id] = self._open_batches(checkpoint.request)
+
+    def _open_batches(self, request: RunRequest) -> ProviderBatches:
+        """The provider batches of one run, saved under its run folder."""
+        folder = self._checkpoints.run_folder(request)
+        return ProviderBatches(
             folder / "provider-batches.jsonl", self._models.values(), self._config.provider_batches.poll_seconds
         )
 
@@ -400,9 +404,7 @@ class RunService:
             checkpoint = self._checkpoints.load(run_id)
             if checkpoint is None or checkpoint.summary.status in ("completed", "cancelled"):
                 return
-            batches = ProviderBatches(
-                folder / "provider-batches.jsonl", self._models.values(), self._config.provider_batches.poll_seconds
-            )
+            batches = self._open_batches(checkpoint.request)
             error = await batches.cancel_pending()
             if error is not None:
                 # The provider did not confirm every cancel. Keep the run failed with the error

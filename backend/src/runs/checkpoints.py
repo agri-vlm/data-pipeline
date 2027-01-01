@@ -70,11 +70,7 @@ class Checkpoints:
             return None
         path = self.run_folder(checkpoint.request) / "provider-batches.jsonl"
         records, _, _ = read_saved_batches(path)
-        if not records:
-            return None
-        latest: dict[str, Batch] = {}
-        for batch, _custom_ids in records:
-            latest[batch.id] = batch
+        latest = {batch.id: batch for batch, _ in records}
         pending = [batch for batch in latest.values() if batch.status != "ended"]
         if not pending:
             return None

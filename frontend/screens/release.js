@@ -19,12 +19,12 @@ function reportBar(counts) {
   return parts.length ? ratio(parts) : '<span class="muted">No verdicts</span>';
 }
 const GATE_NAMES = {
-  '7.1': 'Every pair has a final outcome',
+  one_result_per_pair: 'Every pair has a final outcome',
   same_english_source: 'Same English source',
   checked_text_unchanged: 'Checked text unchanged',
   no_incorrect_merges: 'No incorrect merges',
   error_rate_group_1: 'Error rate of pairs that passed first time',
-  '7.6': 'Error rate of repaired and accepted pairs',
+  error_rate_group_2: 'Error rate of repaired and accepted pairs',
 };
 const reportTag = (report) => {
   if (report.status === 'passed') return 'PASSED';
@@ -125,7 +125,7 @@ function resultDetails(result) {
   return `${result.reason ? `<p>${esc(result.reason)}</p>` : ''}${findings ? `<ul>${findings}</ul>` : ''}${notes ? `<p>Notes on pairs without an error:</p><ul>${notes}</ul>` : ''}`;
 }
 
-const AUDIT_CHECKS = ['error_rate_group_1', '7.6'];
+const AUDIT_CHECKS = ['error_rate_group_1', 'error_rate_group_2'];
 function gateChecks(report) {
   const deterministic = report.results.filter((r) => !AUDIT_CHECKS.includes(r.gate_id));
   const audit = report.results.filter((r) => AUDIT_CHECKS.includes(r.gate_id));

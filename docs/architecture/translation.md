@@ -4,7 +4,7 @@ Translation loads the Curated English pairs and translates each question and ans
 
 | Item | Value |
 |---|---|
-| Steps | `1`–`3` (diagram 4.1–4.2) |
+| Diagram | 4.1–4.2 |
 | Input | Curated English from [ingestion](ingestion.md), the glossary, and the [locked configuration](calibration.md#results) |
 | Output | Full artifact with one `TranslatedPair` for each pair and attempt |
 | Next stage | [Validation](validation.md) |
@@ -17,7 +17,7 @@ Translation loads the Curated English pairs and translates each question and ans
 2. **Groups and split.** Keep the group and the split from Curated English. [Splits](ingestion.md#splits) gives the rules.
 3. **Translate.** Load the term list once per selection. Match the English question and answer separately against the entire glossary. Send one pair per call, so that one pair cannot change the translation of a different pair. Keep the original labels in the saved record for validation.
 
-If validation selects `REPAIR`, translate the pair again with the feedback from the judges. [Routes](validation.md#routes-step-6) gives the limit.
+If validation selects `REPAIR`, translate the pair again with the feedback from the judges. [Routes](validation.md#routes) gives the limit.
 
 ## Batches
 

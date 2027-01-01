@@ -1,4 +1,4 @@
-"""Independent multi-judge evaluation (step 5.2) for translated QA pairs."""
+"""Independent multi-judge evaluation for translated QA pairs."""
 
 import asyncio
 import json

@@ -4,7 +4,7 @@ The batch gate checks a full [gate batch](translation.md#batches) and audits a s
 
 | Item | Value |
 |---|---|
-| Step | `7` (diagram 4.7–4.10) |
+| Diagram | 4.7–4.10 |
 | Input | Latest `status` of the `N` pairs from [validation](validation.md), and Curated English |
 | Output | Batch report |
 | Next stage | [Release](release.md), or a [blocked batch](#blocked-batch) |
@@ -13,7 +13,7 @@ The batch gate checks a full [gate batch](translation.md#batches) and audits a s
 
 ## Steps
 
-1. Do check `7.1`. If it fails, go to step 5.
+1. Do the check `one_result_per_pair`. If it fails, go to step 5.
 2. Do the other deterministic checks on the full batch. If one fails, go to step 5.
 3. Select a sample, if the run has none. People grade it in the [blind audit](#blind-audit).
 4. If all grades are saved, do the error rate checks.
@@ -26,16 +26,16 @@ The first run of the gate selects the sample and stops at `ready_for_audit`. Aft
 
 ## Deterministic checks
 
-Each check blocks the batch if it fails. A check reports its offending pairs as `numerator` over the checked pairs as `denominator`, so `0/N` passes and `N/N` means every checked pair failed or the input is corrupt. `passed` is `null` when the check did not run: check `7.1` failed first, or no pair survived to check. A human review decision sets the final status in check `7.1` and supplies edited text for `no_incorrect_merges`, while `checked_text_unchanged` checks the raw verdict that validation and review saw.
+Each check blocks the batch if it fails. A check reports its offending pairs as `numerator` over the checked pairs as `denominator`, so `0/N` passes and `N/N` means every checked pair failed or the input is corrupt. `passed` is `null` when the check did not run: `one_result_per_pair` failed first, or no pair survived to check. A human review decision sets the final status in `one_result_per_pair` and supplies edited text for `no_incorrect_merges`, while `checked_text_unchanged` checks the raw verdict that validation and review saw.
 
 | ID | Check | Pass rule |
 |---|---|---|
-| `7.1` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` or `repair` pair fails. Check `7.1` catches a `rejected` pair without a matching review decision. |
+| `one_result_per_pair` | One result for each pair | Each of the `N` original pairs has exactly one final result. A `rejected` pair counts. A `pending` or `repair` pair fails. This check also catches a `rejected` pair without a matching review decision. |
 | `same_english_source` | Same English source | The selection still names the run's dataset and pairs, and every verdict matches its Curated English pair on all fields. The selection and Parquet SHA-256 are verified on read. The Phase 1 blind image audit record is not checked yet, because the Phase 1 curation and release ledger does not exist. See [release](release.md) open decision 2. |
 | `checked_text_unchanged` | Checked text not changed | The text of each surviving (`pass` and `accepted`) pair is the text that validation checked: the verdict matches its saved translation, the `policy_version` matches the validation policy, and the validation policy names the same translation policy SHA-256. An `accepted` pair without a matching review decision fails this check. An `accepted` pair also keeps the exact verdict that the reviewer decided on. The gate does not run the pair rules again. |
 | `no_incorrect_merges` | No incorrect merges | Sub-rule A: the same normalized Vietnamese question on the same image does not have conflicting normalized Vietnamese answers. Sub-rule B: among closed pairs whose normalized English answer is one of their labels, distinct normalized English label answers do not collapse into one normalized Vietnamese answer. Long closed descriptions are not labels, so they never trigger sub-rule B. The effective text includes a human edit. |
 
-`7.2` and `7.3` are not in use. Do not give these IDs to a new check. The answer leak rule, which was `7.2`, is a [pair rule](validation.md#rules-step-51).
+The answer leak rule is a [pair rule](validation.md#rules), not a batch check.
 
 ## Blind audit
 
@@ -89,9 +89,9 @@ The sample keeps a copy of the settings. A later change of the YAML does not cha
 | ID | Family | Measure | Pass rule | Effect |
 |---|---|---|---|---|
 | `error_rate_group_1` | Error rate | Errors in group 1 | Upper bound of the error rate ≤ `group_1.ceiling` | Blocks |
-| `7.6` | Error rate | Errors in group 2 | Upper bound of the error rate ≤ `group_2.ceiling` | Blocks |
+| `error_rate_group_2` | Error rate | Errors in group 2 | Upper bound of the error rate ≤ `group_2.ceiling` | Blocks |
 | — | Rater agreement | Raw agreement and κ of the two grades | — | Reports |
-| `7.5` | Language bias | Text-only check: accuracy of a model that does not see the image. Not implemented yet. | Upper bound of (Vietnamese − English accuracy − reference gap) ≤ gap limit. Use a bootstrap by leaf group. | Warns |
+| — | Language bias | Text-only check: accuracy of a model that does not see the image. Not implemented yet. | Upper bound of (Vietnamese − English accuracy − reference gap) ≤ gap limit. Use a bootstrap by leaf group. | Warns |
 | — | Language bias | Pointwise mutual information (PMI) between the words of a question and its closed answer. Not implemented yet. | No word has a much higher PMI in Vietnamese than its English source | Warns |
 
 **Error rate.** Both checks use a one-sided hypergeometric upper bound. It is exact for a sample without replacement from a batch of known size. Group 2 is often small, and a Wilson bound ignores that most of the group was graded. A group that was graded in full gives its exact error rate. An empty group passes.
@@ -110,8 +110,8 @@ These measures do not block a batch:
 
 1. Disagreement between valid votes
 2. Translation style
-3. Question templates (`7.4`)
-4. Accuracy with shuffled images (`7.7`)
+3. Question templates
+4. Accuracy with shuffled images
 5. Share of pairs that stay, by split, disease, and question type
 
 ## Batch report
@@ -141,7 +141,7 @@ The design for a corrected batch:
 2. Send the corrected pairs through [validation](validation.md) again.
 3. Select the audit sample from the table below.
 4. Create a new `gate_run_id`.
-5. Do the batch gate again from `7.1`.
+5. Do the full batch gate again.
 
 | Data | Audit sample for the new run |
 |---|---|

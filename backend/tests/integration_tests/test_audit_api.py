@@ -385,7 +385,7 @@ def test_audit_flow_over_http(client):
     assert group_1["denominator"] == 2
     assert group_1["upper_bound"] == pytest.approx(0.5)
     assert group_1["ceiling"] == CEILING
-    assert group_2["gate_id"] == "7.6"
+    assert group_2["gate_id"] == "error_rate_group_2"
     assert group_2["passed"] is True
     assert group_2["numerator"] == 0
     assert group_2["denominator"] == 0

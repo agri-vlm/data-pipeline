@@ -28,7 +28,7 @@ from src.validation.schema import (
     VerdictStatus,
 )
 
-SKIPPED_REASON = "Skipped because check 7.1 failed."
+SKIPPED_REASON = "Skipped because check one_result_per_pair failed."
 REMAINING_CHECKS: tuple[GateCheckId, ...] = ("same_english_source", "checked_text_unchanged", "no_incorrect_merges")
 AUDIT_SKIPPED_REASON = "The deterministic checks must pass first."
 
@@ -213,11 +213,11 @@ class BatchGateService:
         curated_by_id: dict[str, CuratedPair],
         verdicts_error: str | None,
     ) -> GateResult:
-        """Check 7.1: every expected pair has exactly one final, trustworthy result."""
+        """Check that every expected pair has exactly one final, trustworthy result."""
         pair_ids = checkpoint.pair_ids
         total = len(pair_ids)
         if verdicts_error is not None:
-            return self._batch_failure("7.1", total, verdicts_error)
+            return self._batch_failure("one_result_per_pair", total, verdicts_error)
         findings = []
         for pair_id in pair_ids:
             raw = latest.get(pair_id)
@@ -255,7 +255,11 @@ class BatchGateService:
                     )
                 )
         return GateResult(
-            gate_id="7.1", numerator=len(findings), denominator=total, passed=not findings, findings=findings
+            gate_id="one_result_per_pair",
+            numerator=len(findings),
+            denominator=total,
+            passed=not findings,
+            findings=findings,
         )
 
     def _check_english_source(
@@ -286,7 +290,7 @@ class BatchGateService:
             )
             for pair_id in extra_ids
         ]
-        # Check 7.1 passed, so every expected pair has a verdict and a curated pair.
+        # `_check_completeness` passed, so every expected pair has a verdict and a curated pair.
         for pair_id in pair_ids:
             raw = latest[pair_id]
             curated = curated_by_id[pair_id]

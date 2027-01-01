@@ -165,12 +165,12 @@ def test_gate_route_runs_and_lists_reports_newest_first(client):
     assert report["status"] == "ready_for_audit"
     assert report["run_id"] == RUN_ID
     assert [result["gate_id"] for result in report["results"]] == [
-        "7.1",
+        "one_result_per_pair",
         "same_english_source",
         "checked_text_unchanged",
         "no_incorrect_merges",
         "error_rate_group_1",
-        "7.6",
+        "error_rate_group_2",
     ]
     assert all(result["passed"] is True for result in report["results"][:4])
     # Without a database no audit sample is drawn; the reason names the missing URL.
@@ -240,15 +240,15 @@ def test_blocked_report_lists_the_offending_pairs(client):
     report = response.json()
     assert report["status"] == "blocked"
     assert [result["gate_id"] for result in report["results"]] == [
-        "7.1",
+        "one_result_per_pair",
         "same_english_source",
         "checked_text_unchanged",
         "no_incorrect_merges",
         "error_rate_group_1",
-        "7.6",
+        "error_rate_group_2",
     ]
     first = report["results"][0]
-    assert first["gate_id"] == "7.1"
+    assert first["gate_id"] == "one_result_per_pair"
     assert first["passed"] is False
     assert first["findings"][0]["pair_id"] == "p2"
     assert all(result["passed"] is None for result in report["results"][1:])
@@ -268,7 +268,7 @@ def test_database_error_returns_503(client):
 
 
 def test_review_decisions_unblock_the_gate(review_database, client):
-    """A pending pair blocks 7.1; a human rejection makes the batch ready for audit."""
+    """A pending pair blocks one_result_per_pair; a human rejection makes the batch ready for audit."""
     checkpoint = write_run(client, make_verdicts(client, pending=("p2",)))
     reviews = client.app.state.reviews
     assert reviews is not None

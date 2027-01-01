@@ -32,14 +32,14 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-TRN-4 | Translation | Export the unique training questions to a CSV for translators | Implemented | [Translation](translation.md) |
 | FR-RUN-1 | Runs | Translate and validate a confirmed selection in resumable chunks | Implemented | [Pipeline overview](pipeline-overview.md#api-runs) |
 | FR-RUN-2 | Runs | Send the model requests of a chunk in provider batches at the batch price, with resume, cancel and shutdown that keep completed results | Implemented | [Pipeline overview](pipeline-overview.md#batch-delivery) |
-| FR-VAL-1 | Validation | Check each pair against seven deterministic rules | Implemented | [Validation](validation.md#rules-step-51) |
+| FR-VAL-1 | Validation | Check each pair against seven deterministic rules | Implemented | [Validation](validation.md#rules) |
 | FR-VAL-2 | Validation | Gather votes from three independent judges | Implemented | [Validation](validation.md#steps) |
-| FR-VAL-3 | Validation | Route each pair to PASS, REPAIR or HUMAN by vote count | Implemented | [Validation](validation.md#routes-step-6) |
-| FR-VAL-4 | Validation | Repair a failed pair one time with judge feedback | Implemented | [Validation](validation.md#routes-step-6) |
+| FR-VAL-3 | Validation | Route each pair to PASS, REPAIR or HUMAN by vote count | Implemented | [Validation](validation.md#routes) |
+| FR-VAL-4 | Validation | Repair a failed pair one time with judge feedback | Implemented | [Validation](validation.md#routes) |
 | FR-REV-1 | Human review | Queue pending pairs as review items in PostgreSQL | Implemented | [Validation](validation.md#human-review) |
 | FR-REV-2 | Human review | Accept, edit or reject a pair with reviewer ID and note | Implemented | [Validation](validation.md#human-review) |
 | FR-REV-3 | Human review | Apply saved decisions to run counts and pair lists on read | Implemented | [Validation](validation.md#human-review) |
-| FR-GAT-1 | Batch gate | Check that every pair has exactly one final result (7.1) | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
+| FR-GAT-1 | Batch gate | Check that every pair has exactly one final result | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
 | FR-GAT-2 | Batch gate | Check that verdicts match the Curated English source | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
 | FR-GAT-3 | Batch gate | Check that the checked text is unchanged after validation | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
 | FR-GAT-4 | Batch gate | Check for incorrect merges in Vietnamese answers | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |

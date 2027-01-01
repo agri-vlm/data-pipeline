@@ -4,7 +4,7 @@ Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, 
 
 | Item | Value |
 |---|---|
-| Steps | `4`–`6` (diagram 4.3–4.6) |
+| Diagram | 4.3–4.6 |
 | Input | Full artifact of `TranslatedPair` rows from [translation](translation.md#full-artifact) |
 | Output | One `PairVerdict` for each `pair_id` and `attempt` |
 | Next stage | [Batch gate](batch-gate.md) |
@@ -13,15 +13,15 @@ Validation checks each translated pair and selects one route: `PASS`, `REPAIR`, 
 
 ## Steps
 
-4. **Small batches.** Read the artifact in [small batches](translation.md#batches). If a small batch stops with an error, do only that batch again.
-5. **Pair checks.** Do these checks in sequence:
-   - `5.1` **Deterministic rules.** Each rule below is mandatory. If a rule fails, do not run the judges. An `added_label` warning is not a failure. The judges receive it.
-   - `5.2` **Judges.** Three independent judges examine the pair. Each judge gives a vote and a reason. If the vote is "fail" and the correction is clear, the judge also gives the correction.
-6. **`decide()`.** Code counts the votes. Use the first row that applies in [Routes](#routes-step-6).
+1. **Small batches.** Read the artifact in [small batches](translation.md#batches). If a small batch stops with an error, do only that batch again.
+2. **Pair checks.** Do these checks in sequence:
+   - **Deterministic rules.** Each rule below is mandatory. If a rule fails, do not run the judges. An `added_label` warning is not a failure. The judges receive it.
+   - **Judges.** Three independent judges examine the pair. Each judge gives a vote and a reason. If the vote is "fail" and the correction is clear, the judge also gives the correction.
+3. **`decide()`.** Code counts the votes. Use the first row that applies in [Routes](#routes).
 
-## Rules (step 5.1)
+## Rules
 
-| Rule ID | Rule (`5.1`) | The rule fails if | Severity |
+| Rule ID | Rule | The rule fails if | Severity |
 |---|---|---|---|
 | `input` | Input | The image or the translation is missing or not readable. The image check requires `validation.images_root`. | Blocking |
 | `missing_label` | Label | A crop or disease name does not agree with the glossary. | Blocking |
@@ -35,9 +35,9 @@ When given the English-to-Vietnamese term list, `check_translation` flags a Viet
 
 Judge models must differ from the translation model unless `validation.allow_same_model_as_translation` is true. A provider error or malformed vote sends the pair to `HUMAN`.
 
-## Routes (step 6)
+## Routes
 
-| Order | Condition (`6`) | Route | `status` |
+| Order | Condition | Route | `status` |
 |---|---|---|---|
 | 1 | A rule fails. | `HUMAN` | `pending` |
 | 2 | A vote is missing or not valid. | `HUMAN` | `pending` |
@@ -45,8 +45,8 @@ Judge models must differ from the translation model unless `validation.allow_sam
 | 4 | Each "fail" vote gives a clear correction, on attempt `1`. | `REPAIR` | `repair` |
 | 5 | All other results. | `HUMAN` | `pending` |
 
-- **`REPAIR`:** Save the reasons and the corrections from the judges, and keep the `pair_id`. Translate the pair again with this feedback, then return to step 5. Repair a pair one time only. If automatic repair is off, the pair keeps the `status` `repair`.
-- **`HUMAN`:** The pair stays `pending`. API runs send the reason and the evidence to the [review queue](#human-review) when enabled. A reviewer [examines the pair](#human-review). Without `REVIEW_DATABASE_URL`, pairs stay pending and check `7.1` blocks the batch.
+- **`REPAIR`:** Save the reasons and the corrections from the judges, and keep the `pair_id`. Translate the pair again with this feedback, then do the pair checks again. Repair a pair one time only. If automatic repair is off, the pair keeps the `status` `repair`.
+- **`HUMAN`:** The pair stays `pending`. API runs send the reason and the evidence to the [review queue](#human-review) when enabled. A reviewer [examines the pair](#human-review). Without `REVIEW_DATABASE_URL`, pairs stay pending and the check `one_result_per_pair` blocks the batch.
 
 ## Human review
 

@@ -55,13 +55,6 @@ function hl(text, q) {
   const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig'));
   return parts.map((p, i) => (i % 2 ? `<mark>${esc(p)}</mark>` : esc(p))).join('');
 }
-// Wilson score interval, the interval gates 7.6 and 7.8 report.
-function wilson(k, n, z = 1.96) {
-  if (!n) return [0, 0];
-  const p = k / n, d = 1 + (z * z) / n, c = p + (z * z) / (2 * n);
-  const m = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
-  return [Math.max(0, (c - m) / d), Math.min(1, (c + m) / d)];
-}
 const noData = (text) => `<p class="muted">${text}</p>`;
 // For a button whose endpoint does not exist yet.
 const NO_API = 'The backend cannot do this yet.';
@@ -123,22 +116,9 @@ ACTIONS.open = (el) => openQueueItem(QUEUE.find((q) => q.id === el.dataset.id));
 // ---------- counts used by the sidebar and the dashboard ----------
 function relabelState() { return (S.relabel ||= { sel: null, draft: {}, reason: {}, status: {}, audit: [] }); }
 function relabelPending() { const st = relabelState(); return RELABEL.filter((r) => !st.status[r.id]).length; }
-function auditState() { return (S.audit ||= { i: 0, res: {}, note: '' }); }
-function auditLeft() { return AUDIT.length - Object.keys(auditState().res).length; }
-// A gate with nothing to count has not run; an empty count is not a pass.
-function gateView(g) {
-  if (g.id === '7.1' && PAIRS_TOTAL) {
-    const pending = outcomes()[2];
-    return { ...g, state: pending ? 'FAIL' : 'PASS', detail: `${pending} of ${PAIRS_TOTAL} pairs pending` };
-  }
-  if (g.id !== '7.8' || !AUDIT.length) return g;
-  const res = Object.values(auditState().res), missed = res.filter((r) => r.v === 'WRONG').length;
-  const state = auditLeft() ? 'IN PROGRESS' : missed ? 'FAIL' : 'PASS';
-  return { ...g, state, detail: `${res.length} / ${AUDIT.length} pairs graded, ${missed} missed` };
-}
 // Label conflicts in the queue are the same items as on the Relabel screen, so they count once.
 function backlog() {
   const n = (k) => QUEUE.filter((q) => q.kind === k).length;
   return [['quarantine', n('quarantine'), 'quarantine'], ['link_pair', n('link_pair'), 'link_pair'], ['qa_validation', n('qa_validation'), 'qa_validation'],
-    ['relabel', relabelPending(), 'relabel'], ['leakage_audit', auditLeft(), 'audit']];
+    ['relabel', relabelPending(), 'relabel']];
 }

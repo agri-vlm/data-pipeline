@@ -23,7 +23,6 @@ const QUEUE = [];         // { p, kind, id, why, run, age }, plus the evidence e
 const RELABEL = [];       // { id, why, from, current, sources, suggest }
 const QA = {};            // pair_id -> { img, label, judge, qEn, aEn, qVi, aVi, before, flagged, reasons }
 const GROUPS = [];        // { id, split, method, images: [{ id, src, split, how }] }
-const AUDIT = [];         // { id, a, b, sa, sb, rot }
 
 // Sources
 const SOURCES = [];       // { name, images, pairs, license, err, status }
@@ -45,8 +44,7 @@ const GATES = [
   { id: '7.4', name: 'EN ↔ VI templates one-to-one', detail: '', state: 'NOT RUN' },
   { id: '7.5', name: 'Text-only model: VI no easier than EN', detail: '', state: 'NOT RUN' },
   { id: '7.6', name: 'Human-audited error rate', detail: '', state: 'NOT RUN', go: 'qa_validation' },
-  { id: '7.7', name: 'Answers need the image', detail: '', state: 'NOT RUN' },
-  { id: '7.8', name: 'No leaf in two splits', detail: '', state: 'NOT RUN', go: 'audit' }
+  { id: '7.7', name: 'Answers need the image', detail: '', state: 'NOT RUN' }
 ];
 const ALIAS_LEAKS = [];   // [question type, TRAIN, VAL, TEST]
 const QUALITY = [];       // [measure, value]

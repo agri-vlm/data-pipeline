@@ -1,13 +1,21 @@
 """Drive the local console and API together with only the model provider replaced."""
 
+import base64
+import hashlib
 import json
 import os
+import re
 import socket
 import time
 from contextlib import ExitStack, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
+from types import SimpleNamespace
+from uuid import uuid4
 
+import duckdb
+import psycopg
 import pytest
 import uvicorn
 import yaml
@@ -20,7 +28,13 @@ from starlette.staticfiles import StaticFiles
 from test_calibration import Workspace
 
 from src.app_config import app_config
+from src.audits.schema import AuditGrade
 from src.main import app
+from src.reviews.schema import ReviewEvidence, ReviewItem
+from src.runs.checkpoints import Checkpoints
+from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
+from src.translation.schema import TranslatedPair
+from src.validation.schema import PairVerdict, VerdictRoute, VerdictStatus
 
 
 @contextmanager
@@ -241,6 +255,11 @@ def test_batch_gate_console(tmp_path, monkeypatch):
                 assert page.get_by_text("Pass", exact=True).count() >= 4
                 page.get_by_text("Every pair has a final outcome").wait_for()
                 page.get_by_text("No incorrect merges").wait_for()
+                # Without a database the report also shows the two audit results with the missing-URL reason.
+                audit_card = page.locator('section.card:has-text("Blind audit")')
+                audit_card.wait_for()
+                assert audit_card.locator("tbody tr").count() == 2
+                assert audit_card.locator("tbody tr", has_text="REVIEW_DATABASE_URL").count() == 2
 
                 # A verdict changed after the run blocks the next gate run at check 7.1.
                 artifact = tmp_path / "api-runs" / "dry_run" / "e2e_trial-run" / "validations.jsonl"
@@ -1096,3 +1115,959 @@ def test_batch_delivery_option_is_disabled_without_a_batch_api(tmp_path, monkeyp
         except Exception:
             print(console.errors, page.locator("body").inner_text()[-1600:])
             raise
+
+
+# ===================== Blind audit console (contract step 3) =====================
+
+AUDIT_PAIR_IDS = ["pair-alpha-1", "pair-alpha-2", "pair-alpha-3", "pair-alpha-4"]
+AUDIT_IMAGE_IDS = ["img-beta-1", "img-beta-2", "img-beta-3", "img-beta-4"]
+AUDIT_GROUP_IDS = ["group-secret-1", "group-secret-2", "group-secret-3", "group-secret-4"]
+AUDIT_SECRETS = AUDIT_PAIR_IDS + AUDIT_IMAGE_IDS + AUDIT_GROUP_IDS
+AUDIT_COLUMNS = (
+    "qa_id, image_id, split_group_id, split, question_category, question, answer, answer_type,"
+    " crop, disease, category, severity"
+)
+AUDIT_ENGLISH = {
+    "pair-alpha-1": ("What disease affects this leaf?", "Red leaf spot."),
+    "pair-alpha-2": ("Which crop is shown?", "Tea plant."),
+    "pair-alpha-3": ("How severe is the damage?", "Mild."),
+    "pair-alpha-4": ("How is it treated?", "Copper spray."),
+}
+AUDIT_VIETNAMESE = {
+    "pair-alpha-1": ("Bệnh nào hại chiếc lá này?", "Đốm lá đỏ."),
+    "pair-alpha-2": ("Cây nào được thể hiện?", "Cây chè."),
+    "pair-alpha-3": ("Mức độ hại thế nào?", "Nhẹ."),
+    "pair-alpha-4": ("Điều trị thế nào?", "Phun đồng."),
+}
+AUDIT_CEILING = 0.6
+AUDIT_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
+def write_audit_source(path) -> None:
+    """Four pairs with generic texts, so no text names a pair, image or group."""
+    columns = ", ".join(f"{name} VARCHAR" for name in AUDIT_COLUMNS.split(", "))
+    rows = [
+        (
+            pair_id,
+            image_id,
+            group_id,
+            "validation",
+            "diagnosis",
+            AUDIT_ENGLISH[pair_id][0],
+            AUDIT_ENGLISH[pair_id][1],
+            None,
+            "tea",
+            "rust",
+            "disease",
+            "mild",
+        )
+        for pair_id, image_id, group_id in zip(AUDIT_PAIR_IDS, AUDIT_IMAGE_IDS, AUDIT_GROUP_IDS, strict=True)
+    ]
+    with duckdb.connect() as connection:
+        connection.execute(f"CREATE TABLE pairs ({columns})")
+        connection.executemany("INSERT INTO pairs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.execute(f"COPY pairs TO '{path}' (FORMAT PARQUET)")
+
+
+@pytest.fixture
+def audit_console(tmp_path, monkeypatch, review_database):
+    """Console and API with a small audit section, an isolated database and real image files."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    images_root = tmp_path / "images"
+    images_root.mkdir()
+    for image_id in AUDIT_IMAGE_IDS:
+        (images_root / image_id).write_bytes(AUDIT_PNG)
+    source = tmp_path / "curated.parquet"
+    write_audit_source(source)
+    config_path = tmp_path / "pilot.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "app": {"data_dir": str(tmp_path / "data")},
+                "validation": {
+                    "policy_version": "val-v1",
+                    "judge_roles": ["judge_a"],
+                    "judge_prompt": "Judge.",
+                    "images_root": str(images_root),
+                },
+                "audit": {
+                    "confidence": 0.95,
+                    "group_1": {"ceiling": AUDIT_CEILING, "sample_size": 2},
+                    "group_2": {"ceiling": AUDIT_CEILING, "sample_size": 2},
+                    "double_graded_share": 0.5,
+                    "max_samples": 2,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(app_config.pipeline, "config_path", config_path)
+    with playwright.sync_playwright() as driver, Console(driver) as console:
+        page = console.page
+        page.goto("http://127.0.0.1:5173/#/sources")
+        page.locator('input[type="file"]:enabled').set_input_files(source)
+        page.locator(".p-side").get_by_text("Samples by split").wait_for()
+        select_sample(page, 4)
+        env = SimpleNamespace(page=page, console=console, tmp_path=tmp_path, images_root=images_root)
+        try:
+            yield env
+            assert not console.errors
+        except Exception:
+            print(console.errors, page.locator("body").inner_text()[-1600:])
+            raise
+
+
+def audit_selection(env) -> tuple[str, list]:
+    """The selection id and curated pairs of the imported dataset, through the app's own service."""
+    datasets = env.tmp_path / "data" / "datasets"
+    selection_file = next(p for p in datasets.glob("*.json") if "pair_ids" in json.loads(p.read_text()))
+    _, pairs = app.state.datasets.load_selection_pairs(selection_file.stem)
+    return selection_file.stem, pairs
+
+
+def make_audit_verdicts(env, run_id) -> list:
+    """Passing attempt-1 verdicts with generic Vietnamese texts that name no pair."""
+    selection_id, pairs = audit_selection(env)
+    verdicts = []
+    for pair in pairs:
+        question_vi, answer_vi = AUDIT_VIETNAMESE[pair.pair_id]
+        translated = TranslatedPair(
+            **pair.model_dump(),
+            run_id=run_id,
+            batch_id=selection_id,
+            question_vietnamese=question_vi,
+            answer_vietnamese=answer_vi,
+            attempt=1,
+        )
+        verdicts.append(
+            PairVerdict(
+                **translated.model_dump(),
+                policy_version="val-v1",
+                rule_flags=[],
+                judges_skipped=False,
+                judge_votes=[],
+                route=VerdictRoute.PASS,
+                status=VerdictStatus.PASS,
+            )
+        )
+    return verdicts
+
+
+def write_audit_run(env, run_id, verdicts) -> None:
+    """Write the checkpoint and stage artifacts of a finished run directly."""
+    data_dir = env.tmp_path / "data"
+    datasets = data_dir / "datasets"
+    selection_file = next(p for p in datasets.glob("*.json") if "pair_ids" in json.loads(p.read_text()))
+    selection = json.loads(selection_file.read_text())
+    dataset_file = next(datasets.glob("*.parquet"))
+    pair_ids = selection["pair_ids"]
+    summary = RunSummary(
+        run_id=run_id,
+        selection_id=selection_file.stem,
+        mode="dry_run",
+        status="completed",
+        started_at=datetime.now(UTC),
+        dataset_id=dataset_file.stem,
+        total_pairs=len(pair_ids),
+        processing_size=2,
+        policy_version=None,
+    )
+    request = RunRequest(
+        run_id=run_id, selection_id=selection_file.stem, mode="dry_run", processing_size=2, auto_repair=False
+    )
+    checkpoint = RunCheckpoint(
+        request=request,
+        summary=summary,
+        dataset_id=dataset_file.stem,
+        source=dataset_file,
+        pair_ids=pair_ids,
+    )
+    checkpoints = Checkpoints(data_dir / "api-runs")
+    checkpoints.root.mkdir(parents=True, exist_ok=True)
+    checkpoints.save(checkpoint)
+    directory = checkpoints.root / "dry_run" / run_id
+    directory.mkdir(parents=True, exist_ok=True)
+    policy_bytes = json.dumps({"policy_version": "t-v1"}).encode()
+    (directory / "translation-policy.json").write_bytes(policy_bytes)
+    policy_sha256 = hashlib.sha256(policy_bytes).hexdigest()
+    translation_fields = set(TranslatedPair.model_fields)
+    rows = [TranslatedPair(**item.model_dump(include=translation_fields)) for item in verdicts]
+    (directory / "translations.jsonl").write_text(
+        "".join(item.model_dump_json(exclude_none=True) + "\n" for item in rows), encoding="utf-8"
+    )
+    (directory / "validation-policy.json").write_text(
+        json.dumps({"policy_version": "val-v1", "translation_policy_sha256": policy_sha256}), encoding="utf-8"
+    )
+    (directory / "validations.jsonl").write_text(
+        "".join(item.model_dump_json(exclude_none=True) + "\n" for item in verdicts), encoding="utf-8"
+    )
+
+
+def run_gate_on_batches(page, run_id) -> None:
+    """Open the run's report on the Batches screen and run the gate there."""
+    page.get_by_role("link", name="Batches").click()
+    page.wait_for_function(
+        """(runId) => {
+            const rows = [...document.querySelectorAll('tr[data-act="report_open"]')];
+            const row = rows.find((r) => r.innerText.includes(runId));
+            const button = [...document.querySelectorAll('button')].find((b) => b.innerText.includes('Run batch gate'));
+            return !!row || !!button;
+        }""",
+        arg=run_id,
+    )
+    row = page.locator('tr[data-act="report_open"]', has_text=run_id)
+    if row.count():
+        row.first.click()
+    page.get_by_role("button", name="Run batch gate").click()
+
+
+def open_blind_audit(page, run_id) -> None:
+    """Run the gate and open the blind audit; the button opens this run directly."""
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+    page.get_by_role("button", name="Open blind audit").click()
+    batch = page.locator(f'[data-act="au_batch"][data-id="{run_id}"]')
+    batch.wait_for()
+    assert batch.get_attribute("aria-pressed") == "true"
+    page.get_by_label("Your name").wait_for()
+
+
+def wait_for_pair_or_state(page) -> None:
+    page.wait_for_function(
+        """() => {
+            const text = document.body.innerText;
+            return text.includes('All grades are saved')
+                || text.includes('You graded every pair you can')
+                || text.includes('You skipped')
+                || !!document.querySelector('[data-act="au_save"]');
+        }"""
+    )
+
+
+def wait_for_image(page) -> None:
+    page.wait_for_function(
+        """() => {
+            const img = document.querySelector('img[data-audit-image]');
+            const failed = document.body.innerText.includes('The image is not available on this machine.');
+            return failed || (img && img.complete && img.naturalWidth > 0);
+        }"""
+    )
+
+
+def start_grading(page, name) -> None:
+    """Enter a name and start grading with the button, switching names when a session runs."""
+    field = page.get_by_label("Your name")
+    if not field.is_visible():
+        page.get_by_role("button", name="Change name").click()
+        field.wait_for()
+    field.fill(name)
+    button = page.get_by_role("button", name="Start grading")
+    assert button.is_enabled()
+    button.click()
+    wait_for_pair_or_state(page)
+
+
+def graded_count(page) -> tuple[int, int]:
+    """The saved and required grades, from the head of the pair view."""
+    text = page.locator(".head p.sub", has_text="graded").first.inner_text()
+    match = re.search(r"(\d+) of (\d+) graded", text)
+    assert match, text
+    return int(match.group(1)), int(match.group(2))
+
+
+def wait_for_progress(page, graded: int) -> None:
+    page.wait_for_function(
+        """(expected) => {
+            const subs = [...document.querySelectorAll('.head p.sub')].map((p) => p.innerText).join(' ');
+            const m = subs.match(/(\\d+) of (\\d+) graded/);
+            const body = document.body.innerText;
+            return (m && Number(m[1]) >= expected)
+                || body.includes('All grades are saved')
+                || body.includes('You graded every pair you can');
+        }""",
+        arg=graded,
+    )
+
+
+def toggle(page, choice) -> None:
+    page.locator(f'[data-act="au_{"error" if choice == "Error" else "no_error"}"]').click()
+
+
+def save_grade(page, choice="No error", note=None) -> None:
+    """Select a choice and save, waiting for the image and for the progress to move."""
+    wait_for_image(page)
+    toggle(page, choice)
+    if note is not None:
+        page.get_by_label("Note").fill(note)
+    save = page.get_by_role("button", name="Save grade")
+    assert save.is_enabled()
+    before, _ = graded_count(page)
+    save.click()
+    wait_for_progress(page, before + 1)
+
+
+def grade_all_open(review_database, run_id, *, note_pair=None, note_text=None) -> None:
+    """Grade every open item through the app's audit service, one fresh grader per item."""
+    service = app.state.audits
+    with psycopg.connect(review_database) as connection:
+        pairs = dict(
+            connection.execute("SELECT item_id::text, pair_id FROM audit_items WHERE run_id = %s", (run_id,)).fetchall()
+        )
+    index = 0
+    while True:
+        grader = f"grader-{index}"
+        assignment = service.assign(run_id, grader)
+        if assignment.item is None:
+            return
+        item_id = str(assignment.item.item_id)
+        note = note_text if pairs.get(item_id) == note_pair else None
+        service.save_grade(assignment.item.item_id, AuditGrade(grader=grader, has_error=False, note=note))
+        index += 1
+
+
+def grade_remaining(page, names) -> None:
+    """Grade every open item as No error, switching names when the current grader cannot take more."""
+    index = 0
+    start_grading(page, names[0])
+    while True:
+        wait_for_pair_or_state(page)
+        body = page.locator("body").inner_text()
+        if "All grades are saved" in body:
+            return
+        if "You graded every pair you can" in body:
+            index += 1
+            assert index < len(names), "grades are open but no grader is left"
+            start_grading(page, names[index])
+            continue
+        load_next = page.get_by_role("button", name="Load next pair")
+        if load_next.count() and load_next.is_visible():
+            load_next.click()
+            continue
+        save_grade(page, "No error")
+
+
+def test_audit_full_flow_console(audit_console):
+    """Gate, open the audit, grade as two graders with mouse and keys, gate again: Passed."""
+    env = audit_console
+    page = env.page
+    run_id = "run-flow"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+
+    # The open batch is marked with the run name, and no pair shows without a name.
+    batch = page.locator(f'[data-act="au_batch"][data-id="{run_id}"]')
+    assert batch.get_attribute("aria-pressed") == "true"
+    assert run_id in batch.inner_text()
+    assert page.get_by_role("button", name="Start grading").is_disabled()
+    assert page.get_by_role("button", name="Save grade").count() == 0
+
+    # The definition stays visible, and nothing is selected at first.
+    start_grading(page, "alice")
+    assert graded_count(page) == (0, 3)
+    # After the start the pane shows the session instead of the name field.
+    assert page.get_by_label("Your name").count() == 0
+    page.get_by_text("Grading as alice", exact=False).wait_for()
+    page.get_by_text("An error is a translation error only:", exact=False).wait_for()
+    page.get_by_text("If the English source is wrong, or the image does not match", exact=False).wait_for()
+    page.get_by_text("You cannot change a saved grade.").wait_for()
+    wait_for_image(page)
+    save = page.get_by_role("button", name="Save grade")
+    assert save.is_disabled()
+    error_toggle = page.locator('[data-act="au_error"]')
+    no_error_toggle = page.locator('[data-act="au_no_error"]')
+    assert "Error" in error_toggle.inner_text()
+    assert "No error" in no_error_toggle.inner_text()
+    assert error_toggle.get_attribute("aria-pressed") == "false"
+    assert no_error_toggle.get_attribute("aria-pressed") == "false"
+
+    # Keys do nothing while the person types in a field.
+    page.get_by_label("Note").click()
+    page.keyboard.press("1")
+    assert error_toggle.get_attribute("aria-pressed") == "false"
+
+    # First grade with the mouse.
+    no_error_toggle.click()
+    assert no_error_toggle.get_attribute("aria-pressed") == "true"
+    assert save.is_enabled()
+    save.click()
+    wait_for_progress(page, 1)
+
+    # Second grade with the keys: 1 selects Error, 2 moves the selection to No error.
+    wait_for_pair_or_state(page)
+    wait_for_image(page)
+    page.keyboard.press("1")
+    assert error_toggle.get_attribute("aria-pressed") == "true"
+    page.keyboard.press("2")
+    assert no_error_toggle.get_attribute("aria-pressed") == "true"
+    save.click()
+    wait_for_progress(page, 2)
+
+    # The second grader goes through Change name; a double-graded pair needs both graders.
+    page.get_by_role("button", name="Change name").click()
+    page.get_by_label("Your name").wait_for()
+    grade_remaining(page, ["bob", "alice"])
+    page.get_by_text("Grading as bob", exact=False).wait_for()
+    page.get_by_text("All grades are saved. Run the batch gate again to get the result.", exact=False).wait_for()
+    # After the last grade of the sample, the batch leaves the list.
+    page.wait_for_function(
+        """(runId) => ![...document.querySelectorAll('[data-act="au_batch"]')]
+            .some((b) => b.dataset.id === runId)""",
+        arg=run_id,
+    )
+    page.get_by_role("button", name="Open Batches").click()
+
+    # Run the gate again: the batch passed, with bounds and agreement.
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Passed", exact=True).first.wait_for()
+    card = page.locator('section.card:has-text("Blind audit")')
+    card.get_by_text("Error rate of pairs that passed first time").wait_for()
+    card.get_by_text("Error rate of repaired and accepted pairs").wait_for()
+    text = card.inner_text()
+    assert re.search(r"50(\.0)?\s?%", text)
+    assert re.search(r"60(\.0)?\s?%", text)
+    assert re.search(r"1 pair has two grades", text)
+    assert re.search(r"100(\.0)?\s?%", text)
+    card.get_by_text("Kappa is undefined because all grades are the same.", exact=False).wait_for()
+    card.get_by_text("This does not cover pairs that a reviewer accepted.", exact=False).wait_for()
+
+
+def test_audit_open_button_and_start_button_follow_the_contract(audit_console):
+    """Contract: Open blind audit opens this run, and Start grading enables once a name exists."""
+    env = audit_console
+    page = env.page
+    run_id = "run-contract"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+    page.get_by_role("button", name="Open blind audit").click()
+
+    # The button opens this run on the audit screen.
+    batch = page.locator(f'[data-act="au_batch"][data-id="{run_id}"]')
+    batch.wait_for()
+    assert batch.get_attribute("aria-pressed") == "true"
+
+    # Typing a name alone loads nothing; the Start grading button enables and starts grading.
+    field = page.get_by_label("Your name")
+    field.fill("alice")
+    page.wait_for_timeout(300)
+    assert page.get_by_role("button", name="Save grade").count() == 0
+    button = page.get_by_role("button", name="Start grading")
+    assert button.is_enabled()
+    button.click()
+    wait_for_pair_or_state(page)
+    assert page.get_by_role("button", name="Save grade").count() == 1
+
+
+def test_audit_ready_report_reason_says_what_is_missing(audit_console):
+    """Contract: on the ready_for_audit report, the reason in the table says what is missing."""
+    env = audit_console
+    page = env.page
+    run_id = "run-reason"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+    card = page.locator('section.card:has-text("Blind audit")')
+    assert re.search(r"0 of 3 grades are saved", card.inner_text())
+
+
+def test_audit_errors_block_and_list_pairs_with_notes(audit_console, review_database):
+    """Enough error grades block the batch; the report lists the error pairs with their notes."""
+    env = audit_console
+    page = env.page
+    run_id = "run-errors"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+    save_grade(page, "Error", note="Wrong disease name")
+    grade_remaining(page, ["bob", "alice"])
+    page.get_by_text("All grades are saved", exact=False).wait_for()
+
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Blocked", exact=True).first.wait_for()
+    with psycopg.connect(review_database) as connection:
+        error_pair = connection.execute(
+            "SELECT pair_id FROM audit_items WHERE run_id = %s AND has_error IS TRUE", (run_id,)
+        ).fetchone()[0]
+    card = page.locator('section.card:has-text("Blind audit")')
+    text = card.inner_text()
+    assert error_pair in text
+    assert "Wrong disease name" in text
+    assert re.search(r"75(\.0)?\s?%", text)
+
+
+def test_audit_save_disabled_without_choice_or_image_and_skip_works(audit_console):
+    """Save stays disabled without a choice and without an image; Skip moves past a missing image."""
+    env = audit_console
+    page = env.page
+    run_id = "run-skip"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    for image in env.images_root.iterdir():
+        image.unlink()
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+
+    page.get_by_text("The image is not available on this machine.").wait_for()
+    save = page.get_by_role("button", name="Save grade")
+    assert save.is_disabled()
+    toggle(page, "No error")
+    assert save.is_disabled()
+
+    # Skip moves past each pair whose image is missing, and says so at the end.
+    for _ in range(4):
+        wait_for_pair_or_state(page)
+        if "Grade them on a machine that has the images." in page.locator("body").inner_text():
+            break
+        page.get_by_role("button", name="Skip this pair").click()
+    page.get_by_text("Grade them on a machine that has the images.", exact=False).wait_for()
+    # Two pairs are in the sample, and a skip hides a whole pair, so the count names pairs.
+    assert "You skipped 2 pairs. Grade them on a machine that has the images." in page.locator("body").inner_text()
+
+
+def test_audit_try_again_reloads_a_failed_image(audit_console):
+    """A failed image offers Try again; a retry that loads enables Save and the grade saves."""
+    env = audit_console
+    page = env.page
+    run_id = "run-retry"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+
+    # The first image request fails; a later one reaches the server.
+    def fail_once(route):
+        page.unroute("**/api/v1/audits/items/*/image", fail_once)
+        route.abort()
+
+    page.route("**/api/v1/audits/items/*/image", fail_once)
+    start_grading(page, "alice")
+
+    page.get_by_text("The image is not available on this machine.").wait_for()
+    page.get_by_role("button", name="Try again").wait_for()
+    page.get_by_role("button", name="Skip this pair").wait_for()
+    assert page.get_by_role("button", name="Save grade").is_disabled()
+
+    # Try again reloads the image; this time the request reaches the server.
+    page.get_by_role("button", name="Try again").click()
+    wait_for_image(page)
+    page.locator("img[data-audit-image]").wait_for()
+    assert "The image is not available on this machine." not in page.locator("body").inner_text()
+
+    # With the image loaded, a choice enables Save and the grade saves.
+    toggle(page, "Error")
+    save = page.get_by_role("button", name="Save grade")
+    assert save.is_enabled()
+    before, _ = graded_count(page)
+    save.click()
+    wait_for_progress(page, before + 1)
+
+
+def test_audit_409_shows_message_and_network_error_keeps_state(audit_console):
+    """A 409 on save shows its message and offers the next pair; a network error keeps choice and note."""
+    env = audit_console
+    page = env.page
+    run_id = "run-409"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+    wait_for_image(page)
+
+    # Another grader saves the offered item first, through the API in the page context.
+    assignment = page.evaluate(
+        "async () => { const r = await fetch('http://127.0.0.1:8000/api/v1/audits/"
+        + run_id
+        + "/next?grader=alice'); return r.json(); }"
+    )
+    item_id = assignment["item"]["item_id"]
+    status = page.evaluate(
+        """async (itemId) => {
+            const r = await fetch(`http://127.0.0.1:8000/api/v1/audits/items/${itemId}/grade`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ grader: 'bob', has_error: true, note: null }),
+            });
+            return r.status;
+        }""",
+        arg=item_id,
+    )
+    assert status == 200
+
+    # Saving the same item as alice conflicts: the message shows and the next pair is offered.
+    toggle(page, "No error")
+    page.get_by_role("button", name="Save grade").click()
+    page.get_by_text("Saved grades are final", exact=False).wait_for()
+    page.get_by_role("button", name="Load next pair").click()
+    wait_for_pair_or_state(page)
+    wait_for_image(page)
+
+    # A network error on save keeps the selected grade and the note, and allows a retry.
+    toggle(page, "Error")
+    page.get_by_label("Note").fill("Keep this note")
+
+    def fail_once(route):
+        page.unroute("**/api/v1/audits/items/*/grade", fail_once)
+        route.abort()
+
+    page.route("**/api/v1/audits/items/*/grade", fail_once)
+    page.get_by_role("button", name="Save grade").click()
+    page.locator('[role="alert"]').first.wait_for()
+    assert page.get_by_label("Note").input_value() == "Keep this note"
+    assert page.locator('[data-act="au_error"]').get_attribute("aria-pressed") == "true"
+    save = page.get_by_role("button", name="Save grade")
+    assert save.is_enabled()
+    before, _ = graded_count(page)
+    save.click()
+    wait_for_progress(page, before + 1)
+
+
+def test_audit_page_and_bodies_never_name_a_pair_or_group(audit_console):
+    """While grading, no page text, HTML or audit JSON body contains a pair ID, image ID or group."""
+    env = audit_console
+    page = env.page
+    run_id = "run-blind"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    bodies = []
+
+    def collect(response):
+        if "/api/v1/audits" in response.url and "application/json" in response.headers.get("content-type", ""):
+            bodies.append(response.text())
+
+    page.on("response", collect)
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+    save_grade(page, "No error")
+    save_grade(page, "No error")
+
+    for secret in AUDIT_SECRETS:
+        assert secret not in page.locator("body").inner_text()
+        assert secret not in page.locator("body").inner_html()
+    assert bodies
+    for body in bodies:
+        for secret in AUDIT_SECRETS:
+            assert secret not in body
+
+
+def test_audit_idle_screen_makes_no_requests_and_save_stays_enabled(audit_console):
+    """With a pair and its image on screen, idle time makes no requests; Error plus a note enables Save."""
+    env = audit_console
+    page = env.page
+    run_id = "run-idle"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+    wait_for_image(page)
+
+    counts = {"list": 0, "image": 0}
+
+    def count(request) -> None:
+        if "/api/v1/audits" not in request.url:
+            return
+        counts["image" if "/image" in request.url else "list"] += 1
+
+    page.on("request", count)
+    first = dict(counts)
+    page.wait_for_timeout(2000)
+    assert counts == first
+
+    # Selecting Error enables Save grade, and typing a note keeps it enabled.
+    toggle(page, "Error")
+    save = page.get_by_role("button", name="Save grade")
+    assert save.is_enabled()
+    page.get_by_label("Note").fill("Typed while the screen idles")
+    page.wait_for_timeout(500)
+    assert save.is_enabled()
+    assert page.locator('[data-act="au_error"]').get_attribute("aria-pressed") == "true"
+
+
+def test_audit_leaving_and_returning_keeps_the_session(audit_console):
+    """Leaving the screen during grading and coming back shows the pair again, without a page reload."""
+    env = audit_console
+    page = env.page
+    run_id = "run-leave"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+    wait_for_image(page)
+
+    page.get_by_role("link", name="Dashboard").click()
+    page.get_by_role("link", name="Blind audit").click()
+    wait_for_pair_or_state(page)
+    wait_for_image(page)
+
+    assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
+    page.get_by_text("Grading as alice", exact=False).wait_for()
+    assert page.get_by_role("button", name="Save grade").count() == 1
+    question = page.locator('p[lang="en"]').first.inner_text()
+    assert question in {texts[0] for texts in AUDIT_ENGLISH.values()}
+
+
+def test_audit_old_report_with_four_results_still_renders(audit_console):
+    """A gate report saved before the audit results existed renders without an error."""
+    env = audit_console
+    page = env.page
+    run_id = "run-old"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    directory = env.tmp_path / "data" / "api-runs" / "dry_run" / run_id / "gate-reports"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "gate_old.json").write_text(
+        json.dumps(
+            {
+                "gate_run_id": "gate_old",
+                "run_id": run_id,
+                "batch_id": "batch-old",
+                "created_at": "2025-01-01T00:00:00Z",
+                "status": "ready_for_audit",
+                "counts_by_status": {"pass": 4},
+                "results": [
+                    {
+                        "gate_id": gate_id,
+                        "numerator": 0,
+                        "denominator": 4,
+                        "passed": True,
+                        "reason": None,
+                        "findings": [],
+                    }
+                    for gate_id in ("7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges")
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    page.get_by_role("link", name="Batches").click()
+    row = page.locator('tr[data-act="report_open"]', has_text=run_id)
+    row.wait_for()
+    row.click()
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+    checks = page.locator('section.card:has-text("Deterministic checks") tbody tr')
+    assert checks.count() == 4
+
+
+def test_audit_screen_has_no_overflow_at_390px(audit_console):
+    """The audit screen and the report fit a narrow phone window without horizontal scrolling."""
+    env = audit_console
+    page = env.page
+    page.set_viewport_size({"width": 390, "height": 844})
+    run_id = "run-narrow"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+    save_grade(page, "No error")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_audit_all_grades_saved_after_skips_shows_open_batches(audit_console, review_database):
+    """When every grade is saved, the screen says so and offers Open Batches, even after skips."""
+    env = audit_console
+    page = env.page
+    run_id = "run-skipdone"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    for image in env.images_root.iterdir():
+        image.unlink()
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+
+    # Alice skips one pair whose image is missing; the next pair shows the same failure.
+    page.get_by_text("The image is not available on this machine.").wait_for()
+    page.get_by_role("button", name="Skip this pair").click()
+    wait_for_pair_or_state(page)
+    page.get_by_text("The image is not available on this machine.").wait_for()
+
+    # Other graders finish every grade, including the skipped pair.
+    grade_all_open(review_database, run_id)
+
+    # Alice moves past the pair on screen: all grades are saved, so the skip message yields.
+    page.get_by_role("button", name="Skip this pair").click()
+    page.get_by_text("All grades are saved. Run the batch gate again to get the result.", exact=False).wait_for()
+    page.get_by_role("button", name="Open Batches").wait_for()
+    assert "You skipped" not in page.locator("body").inner_text()
+
+
+def test_audit_name_field_follows_the_review_screen_name(audit_console):
+    """A name set on the Review screen fills the audit name field without a page reload."""
+    env = audit_console
+    page = env.page
+    verdict = make_audit_verdicts(env, "review-run")[0]
+    review = ReviewItem(
+        review_id=uuid4(),
+        run_id="review-run",
+        kind="qa_validation",
+        target_ids=[verdict.pair_id],
+        priority="P2",
+        evidence=ReviewEvidence(pair=verdict),
+    )
+    app.state.reviews.repository.enqueue([review])
+
+    # Open the review on the Review screen and set the name there.
+    page.evaluate(f"() => {{ location.hash = '#/qa_validation?id={review.review_id}'; }}")
+    field = page.get_by_label("Reviewer ID")
+    field.wait_for()
+    field.fill("carol")
+
+    # The Blind audit screen takes the name over, without a reload of the page.
+    page.get_by_role("link", name="Blind audit").click()
+    name = page.get_by_label("Your name")
+    name.wait_for()
+    assert name.input_value() == "carol"
+    assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
+
+
+def test_audit_refresh_retries_a_failed_pair_load(audit_console):
+    """A 503 on next shows its message; Refresh loads the pair once the API works again."""
+    env = audit_console
+    page = env.page
+    run_id = "run-503"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+
+    def fail_once(route):
+        page.unroute("**/api/v1/audits/*/next*", fail_once)
+        route.fulfill(
+            status=503,
+            content_type="application/json",
+            body=json.dumps({"detail": "The audit database is not available."}),
+        )
+
+    page.route("**/api/v1/audits/*/next*", fail_once)
+    page.get_by_label("Your name").fill("alice")
+    page.get_by_role("button", name="Start grading").click()
+    page.get_by_text("The audit database is not available.").first.wait_for()
+    assert page.get_by_role("button", name="Save grade").count() == 0
+
+    # Refresh loads the batches and the pair again; the second request reaches the API.
+    page.get_by_role("button", name="Refresh").click()
+    wait_for_pair_or_state(page)
+    wait_for_image(page)
+    assert page.get_by_role("button", name="Save grade").count() == 1
+    assert "The audit database is not available." not in page.locator("body").inner_text()
+
+
+def test_audit_redraw_keeps_the_note_caret(audit_console):
+    """A redraw keeps the caret in the note: typed text lands where the cursor was."""
+    env = audit_console
+    page = env.page
+    run_id = "run-caret"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    open_blind_audit(page, run_id)
+    start_grading(page, "alice")
+    wait_for_image(page)
+
+    note = page.get_by_label("Note")
+    note.click()
+    page.keyboard.type("abcdef")
+    assert note.input_value() == "abcdef"
+
+    # Cursor in the middle, then a redraw: the next letter lands at the cursor, not at the end.
+    page.evaluate(
+        """() => {
+            const field = document.querySelector('[data-input="au_note"]');
+            field.focus();
+            field.setSelectionRange(3, 3);
+        }"""
+    )
+    page.evaluate("() => render()")
+    assert note.input_value() == "abcdef"
+    page.keyboard.type("X")
+    assert note.input_value() == "abcXdef"
+
+    # Cursor at the end, then a redraw: the next letter appends.
+    page.evaluate(
+        """() => {
+            const field = document.querySelector('[data-input="au_note"]');
+            field.focus();
+            field.setSelectionRange(7, 7);
+        }"""
+    )
+    page.evaluate("() => render()")
+    page.keyboard.type("Y")
+    assert note.input_value() == "abcXdefY"
+
+
+def test_audit_open_button_needs_a_sample(audit_console):
+    """Open blind audit shows only when an audit result carries a ceiling from a sample."""
+    env = audit_console
+    page = env.page
+
+    # Without a sample: a ready_for_audit report whose audit results have no ceiling.
+    other_id = "run-nosample"
+    write_audit_run(env, other_id, make_audit_verdicts(env, other_id))
+    directory = env.tmp_path / "data" / "api-runs" / "dry_run" / other_id / "gate-reports"
+    directory.mkdir(parents=True, exist_ok=True)
+    results = [
+        {
+            "gate_id": gate_id,
+            "numerator": 0,
+            "denominator": 4,
+            "passed": True,
+            "reason": None,
+            "findings": [],
+        }
+        for gate_id in ("7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges")
+    ] + [
+        {
+            "gate_id": gate_id,
+            "numerator": None,
+            "denominator": None,
+            "passed": None,
+            "reason": "Add the audit section to the pipeline YAML file.",
+            "findings": [],
+            "upper_bound": None,
+            "ceiling": None,
+        }
+        for gate_id in ("error_rate_group_1", "7.6")
+    ]
+    (directory / "gate_nosample.json").write_text(
+        json.dumps(
+            {
+                "gate_run_id": "gate_nosample",
+                "run_id": other_id,
+                "batch_id": "batch-nosample",
+                "created_at": "2025-01-02T00:00:00Z",
+                "status": "ready_for_audit",
+                "counts_by_status": {"pass": 4},
+                "results": results,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # With a sample: the gate draws one, and the button shows.
+    run_id = "run-sample"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+    assert page.get_by_role("button", name="Open blind audit").count() == 1
+
+    page.get_by_role("link", name="Batches").click()
+    row = page.locator('tr[data-act="report_open"]', has_text=other_id)
+    row.wait_for()
+    row.click()
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+    assert page.get_by_role("button", name="Open blind audit").count() == 0
+
+
+def test_audit_report_shows_notes_without_the_known_errors_message(audit_console, review_database):
+    """A passed report lists No-error notes and does not call them known errors."""
+    env = audit_console
+    page = env.page
+    run_id = "run-notes"
+    write_audit_run(env, run_id, make_audit_verdicts(env, run_id))
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Ready for audit", exact=True).first.wait_for()
+
+    with psycopg.connect(review_database) as connection:
+        noted_pair = connection.execute(
+            "SELECT pair_id FROM audit_items WHERE run_id = %s ORDER BY item_id LIMIT 1", (run_id,)
+        ).fetchone()[0]
+    grade_all_open(review_database, run_id, note_pair=noted_pair, note_text="The image does not match the question.")
+
+    run_gate_on_batches(page, run_id)
+    page.get_by_text("Passed", exact=True).first.wait_for()
+    card = page.locator('section.card:has-text("Blind audit")')
+    card.get_by_text("Notes on pairs without an error:").wait_for()
+    text = card.inner_text()
+    assert noted_pair in text
+    assert "The image does not match the question." in text
+    assert page.get_by_text("The batch passed with known errors", exact=False).count() == 0

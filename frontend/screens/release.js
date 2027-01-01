@@ -23,8 +23,14 @@ const GATE_NAMES = {
   same_english_source: 'Same English source',
   checked_text_unchanged: 'Checked text unchanged',
   no_incorrect_merges: 'No incorrect merges',
+  error_rate_group_1: 'Error rate of pairs that passed first time',
+  '7.6': 'Error rate of repaired and accepted pairs',
 };
-const reportTag = (report) => (report.status === 'ready_for_audit' ? 'READY FOR AUDIT' : 'BLOCKED');
+const reportTag = (report) => {
+  if (report.status === 'passed') return 'PASSED';
+  if (report.status === 'ready_for_audit') return 'READY FOR AUDIT';
+  return 'BLOCKED';
+};
 
 // mount() runs on every render, so each loader marks its state before it fetches and never refetches.
 async function loadReportList() {
@@ -104,16 +110,63 @@ function batchList() {
     ${st.error ? `<p role="alert" class="msg">${esc(st.error)}</p>` : ''}
     ${table(['Run', 'Type', 'Source', 'Status', 'Outcomes', ['Pairs', 'num']], rows, { cls: 'batches', empty: st.busy ? 'Loading runs…' : 'No runs yet' })}`;
 }
+function resultState(result) {
+  return result.passed === true ? 'PASS' : result.passed === false ? 'FAIL' : 'NOT RUN';
+}
+
+function findingItems(findings) {
+  return findings.map((finding) =>
+    `<li>${finding.pair_id ? `<b>${esc(finding.pair_id)}</b> ` : ''}${finding.group_id ? `<span class="muted">${esc(finding.group_id)}</span> ` : ''}${esc(finding.reason)}</li>`
+  ).join('');
+}
+
+function resultDetails(result) {
+  const findings = findingItems(result.findings), notes = findingItems(result.notes || []);
+  return `${result.reason ? `<p>${esc(result.reason)}</p>` : ''}${findings ? `<ul>${findings}</ul>` : ''}${notes ? `<p>Notes on pairs without an error:</p><ul>${notes}</ul>` : ''}`;
+}
+
+const AUDIT_CHECKS = ['error_rate_group_1', '7.6'];
 function gateChecks(report) {
-  const rows = report.results.map((result) => {
-    const state = result.passed === true ? 'PASS' : result.passed === false ? 'FAIL' : 'NOT RUN';
+  const deterministic = report.results.filter((r) => !AUDIT_CHECKS.includes(r.gate_id));
+  const audit = report.results.filter((r) => AUDIT_CHECKS.includes(r.gate_id));
+  const detRows = deterministic.map((result) => {
     const violations = result.numerator === null || result.denominator === null ? '—' : `${fmt(result.numerator)} / ${fmt(result.denominator)}`;
-    const findings = result.findings.map((finding) => `<li>${finding.pair_id ? `<b>${esc(finding.pair_id)}</b> ` : ''}${finding.group_id ? `<span class="muted">${esc(finding.group_id)}</span> ` : ''}${esc(finding.reason)}</li>`).join('');
-    const details = `${result.reason ? `<p>${esc(result.reason)}</p>` : ''}${findings ? `<ul>${findings}</ul>` : ''}`;
     return `<tr><td>${esc(GATE_NAMES[result.gate_id] || result.gate_id)}<div class="small muted">${esc(result.gate_id)}</div></td>
-      <td>${status(state)}</td><td class="num">${violations}</td><td>${details}</td></tr>`;
+      <td>${status(resultState(result))}</td><td class="num">${violations}</td><td>${resultDetails(result)}</td></tr>`;
   }).join('');
-  return card('Deterministic checks', table(['Check', 'State', ['Violations', 'num'], 'Details'], rows, { empty: 'No checks in this report' }), '', false);
+  const detCard = card('Deterministic checks', table(['Check', 'State', ['Violations', 'num'], 'Details'], detRows, { empty: 'No checks in this report' }), '', false);
+  if (!audit.length) {
+    const oldReport = report.status === 'ready_for_audit' && report.results.length === 4;
+    return detCard + (oldReport ? `<p class="muted" style="margin-top:8px">Run the batch gate again to start the blind audit.</p>` : '');
+  }
+  const auditRows = audit.map((result) => {
+    const errors = result.numerator === null || result.denominator === null ? '—' : `${fmt(result.numerator)} / ${fmt(result.denominator)}`;
+    const bound = result.upper_bound !== null && result.upper_bound !== undefined ? pct(result.upper_bound, 1) : '—';
+    const ceiling = result.ceiling !== null && result.ceiling !== undefined ? pct(result.ceiling, 1) : '—';
+    return `<tr><td>${esc(GATE_NAMES[result.gate_id] || result.gate_id)}<div class="small muted">${esc(result.gate_id)}</div></td>
+      <td>${status(resultState(result))}</td><td class="num">${errors}</td><td class="num">${bound}</td><td class="num">${ceiling}</td><td>${resultDetails(result)}</td></tr>`;
+  }).join('');
+  const agreement = report.agreement ? auditAgreement(report.agreement) : '';
+  const auditCard = card('Blind audit', table(['Check', 'State', ['Errors', 'num'], ['Upper bound', 'num'], ['Ceiling', 'num'], 'Details'], auditRows, { empty: 'No audit results in this report' }) + agreement, '', false);
+  return detCard + auditCard;
+}
+
+function auditAgreement(agreement) {
+  if (agreement.double_graded === 0) {
+    return `<p class="small muted" style="padding:12px 16px;margin:0">No pair has two grades.</p>`;
+  }
+  const sentences = [];
+  sentences.push(`${fmt(agreement.double_graded)} ${agreement.double_graded === 1 ? 'pair has' : 'pairs have'} two grades.`);
+  if (agreement.raw_agreement !== null && agreement.raw_agreement !== undefined) {
+    sentences.push(`The raw agreement is ${pct(agreement.raw_agreement, 1)}.`);
+  }
+  if (agreement.kappa !== null && agreement.kappa !== undefined) {
+    sentences.push(`Kappa is ${agreement.kappa.toFixed(3)}.`);
+  } else {
+    sentences.push('Kappa is undefined because all grades are the same.');
+  }
+  sentences.push('This does not cover pairs that a reviewer accepted.');
+  return `<p class="small muted" style="padding:12px 16px;margin:0">${esc(sentences.join(' '))}</p>`;
 }
 function batchReport() {
   const st = reportState(), run = st.runs.find((item) => item.run_id === st.sel);
@@ -123,12 +176,23 @@ function batchReport() {
   const counts = report ? report.counts_by_status : run.counts_by_status;
   const note = report ? `Gate report ${idText(report.gate_run_id, 'gate run ID')} from ${esc(reportTime(report.created_at))}.` : st.busy ? 'Loading gate reports…' : 'No gate report yet.';
   const actions = `<div class="row"><button class="btn primary" data-act="report_run_gate" ${st.running || st.busy || run.status === 'running' ? 'disabled' : ''}><i class="ph ph-shield-check"></i>Run batch gate</button>${refreshButton('sm', 'report_refresh', st.busy)}</div>`;
+  const checks = report ? gateChecks(report) : '';
+  // A result gets its ceiling from a sample, so without a ceiling there is nothing to grade.
+  const hasSample = report && report.results.some((r) => AUDIT_CHECKS.includes(r.gate_id) && typeof r.ceiling === 'number');
+  const auditAction = report && report.status === 'ready_for_audit' && hasSample
+    ? `<div class="row" style="margin-top:8px"><button class="btn primary" data-act="au_open_audit" data-id="${esc(run.run_id)}"><i class="ph ph-eye-slash"></i>Open blind audit</button></div>`
+    : '';
+  const passedWithErrors = report && report.status === 'passed' && report.results.some((r) => r.findings && r.findings.length > 0)
+    ? `<p class="msg" role="alert" style="margin-top:8px">The batch passed with known errors. Correct these pairs before release.</p>`
+    : '';
   return `
     ${backTo('Batches')}
     ${head(`<span title="${esc(run.run_id)}">${esc(reportRunName(run))}</span>`, `${reportMode(run)}, ${fmt(run.total_pairs)} pairs from ${esc(reportSourceName(run.dataset_id))}`, actions)}
     ${st.error ? `<p role="alert" class="msg">${esc(st.error)}</p>` : ''}
     ${hero(status(report ? reportTag(report) : 'NOT RUN'), reportBar(counts), note)}
-    ${report ? gateChecks(report) : ''}
+    ${passedWithErrors}
+    ${auditAction}
+    ${checks}
     ${card('Gate history', reports.length ? `<div class="timeline">${reports.map((item) => `<div class="ev"><span>${status(reportTag(item))}<div class="small muted">${idText(item.gate_run_id, 'gate run ID')}, ${esc(reportTime(item.created_at))}</div></span></div>`).join('')}</div>` : '<span class="muted">No gate runs yet</span>', '', false)}`;
 }
 SCREENS.report = {

@@ -12,7 +12,7 @@ const S = {};         // per-screen UI state, kept across navigation
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four'], ['activity', 'Activity', 'ph-clock-counter-clockwise'], ['settings', 'Settings', 'ph-gear-six']] },
   { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length + pipeline.rawSources.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['prompts', 'Prompts', 'ph-file-text'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
-  { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => queueCount()], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash', () => auditLeft()]] }
+  { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => queueCount()], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash']] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.
 const NAV_PARENT = { link_pair: 'queue', quarantine: 'queue', qa_validation: 'queue', label_conflict: 'relabel', addsource: 'sources', explore: 'sources', newbatch: 'report' };
@@ -24,8 +24,8 @@ const STATE_TAG = {
   REJECTED: 'bad', FAILED: 'bad', 'NOT FOUND': 'bad', 'NO CREDIT': 'bad', 'LIMIT REACHED': 'bad', FAIL: 'bad', DOWN: 'bad', BLOCKED: 'bad', 'EMPTY Q/A': 'bad', FLAG: 'bad',
   REPAIR: 'gold', EDITED: 'gold', DRAFT: 'gold', RELABELED: 'info',
   QUEUED: 'mute', CANCELLED: 'mute', 'NOT RUN': 'mute', LOCKED: 'mute', UNSURE: 'mute', TRAIN: 'mute', VAL: 'mute', TEST: 'info', INGESTED: 'ok',
-  ACTIVE: 'ok', PRODUCTION: 'info', YAML: 'mute',
-  'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', PUBLISHED: 'ok', READY: 'ok', 'READY FOR AUDIT': 'ok', OK: 'ok', CORRECT: 'ok', WRONG: 'bad'
+  ACTIVE: 'ok', PRODUCTION: 'info', YAML: 'mute', PASSED: 'ok',
+  'SAME LEAF': 'ok', 'DIFFERENT LEAF': 'info', RELEASED: 'ok', PUBLISHED: 'ok', READY: 'ok', 'READY FOR AUDIT': 'ok', OK: 'ok'
 };
 const KIND_ICON = { link_pair: 'ph-link', quarantine: 'ph-lock-simple', qa_validation: 'ph-translate', label_conflict: 'ph-tag', leakage_audit: 'ph-eye-slash', relabel: 'ph-pencil-simple-line', unknown: 'ph-question', human_flag: 'ph-flag' };
 
@@ -106,9 +106,15 @@ function redraw(root, draw) {
   const open = new Set([...root.querySelectorAll('details[open] > summary')].map((el) => el.textContent));
   const active = root.contains(document.activeElement) ? document.activeElement : null;
   const same = active && [...active.attributes].filter((a) => /^data-(act|go|change|input|id|key|kind|step|fork|v)$/.test(a.name)).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  const caret = active && [active.selectionStart, active.selectionEnd];
   draw();
   root.querySelectorAll('details > summary').forEach((el) => { if (open.has(el.textContent)) el.parentElement.open = true; });
-  if (same && !root.contains(document.activeElement)) root.querySelector(same)?.focus({ preventScroll: true });
+  if (same && !root.contains(document.activeElement)) {
+    const again = root.querySelector(same);
+    again?.focus({ preventScroll: true });
+    // Only text fields have a caret. Without this, the next letter goes to the start of the text.
+    if (typeof caret[0] === 'number') again?.setSelectionRange?.(...caret);
+  }
 }
 
 function render() {

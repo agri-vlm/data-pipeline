@@ -484,7 +484,7 @@ summary + * { margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .st.run { animation: none; border-color: var(--blue); } .acts path { animation: none !important; } }
 .steps .step { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid var(--line); font-size: 13px; cursor: pointer; width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; text-align: left; }
 .steps .step:hover { background: var(--surface-2); }
-.steps .step[aria-expanded="true"] { background: var(--accent-soft); }
+.steps .step[aria-expanded="true"], .steps .step[aria-pressed="true"] { background: var(--accent-soft); }
 
 /* Toast */
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }

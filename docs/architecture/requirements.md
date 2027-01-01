@@ -32,7 +32,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-TRN-4 | Translation | Export the unique training questions to a CSV for translators | Implemented | [Translation](translation.md) |
 | FR-RUN-1 | Runs | Translate and validate a confirmed selection in resumable chunks | Implemented | [Pipeline overview](pipeline-overview.md#api-runs) |
 | FR-RUN-2 | Runs | Send the model requests of a chunk in provider batches at the batch price, with resume, cancel and shutdown that keep completed results | Implemented | [Pipeline overview](pipeline-overview.md#batch-delivery) |
-| FR-VAL-1 | Validation | Check each pair against seven deterministic rules | Implemented | [Validation](validation.md#rules) |
+| FR-VAL-1 | Validation | Check each pair against seven deterministic rules | [Partial](#pair-rules) | [Validation](validation.md#rules) |
 | FR-VAL-2 | Validation | Gather votes from three independent judges | Implemented | [Validation](validation.md#steps) |
 | FR-VAL-3 | Validation | Route each pair to PASS, REPAIR or HUMAN by vote count | Implemented | [Validation](validation.md#routes) |
 | FR-VAL-4 | Validation | Repair a failed pair one time with judge feedback | Implemented | [Validation](validation.md#routes) |
@@ -40,9 +40,9 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-REV-2 | Human review | Accept, edit or reject a pair with reviewer ID and note | Implemented | [Validation](validation.md#human-review) |
 | FR-REV-3 | Human review | Apply saved decisions to run counts and pair lists on read | Implemented | [Validation](validation.md#human-review) |
 | FR-GAT-1 | Batch gate | Check that every pair has exactly one final result | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
-| FR-GAT-2 | Batch gate | Check that verdicts match the Curated English source | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
+| FR-GAT-2 | Batch gate | Check that verdicts match the Curated English source | [Partial](#deterministic-batch-checks) | [Batch gate](batch-gate.md#deterministic-checks) |
 | FR-GAT-3 | Batch gate | Check that the checked text is unchanged after validation | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
-| FR-GAT-4 | Batch gate | Check for incorrect merges in Vietnamese answers | Implemented | [Batch gate](batch-gate.md#deterministic-checks) |
+| FR-GAT-4 | Batch gate | Check for incorrect merges in Vietnamese answers | [Partial](#deterministic-batch-checks) | [Batch gate](batch-gate.md#deterministic-checks) |
 | FR-AUD-1 | Blind audit | Select a sample of pairs for blind human grading, with two graders for a part of it | Implemented | [Batch gate](batch-gate.md#blind-audit) |
 | FR-AUD-2 | Blind audit | Block a batch when the upper bound of an error rate is above its ceiling, and report the rater agreement | Implemented | [Batch gate](batch-gate.md#statistical-checks) |
 | FR-AUD-3 | Blind audit | Compare the language bias of Vietnamese and English with the text-only check and PMI | Planned | [Batch gate](batch-gate.md#statistical-checks) |
@@ -83,3 +83,46 @@ This page lists what the system provides and what it guarantees. The owner docum
 | NFR-PER-2 | Performance / Latency | Batch gate latency for a full run | TBD | Partial |
 | NFR-USA-1 | Usability | A reviewer can decide a pair with keyboard shortcuts | A, E, R, P, N, Esc shortcuts in the review console | Implemented |
 | NFR-ACC-1 | Accessibility | Console meets a conformance level | TBD | Planned |
+
+## Checks
+
+These tables list the checks on translated pairs and on batches, and the error that each check finds. The owner document gives the exact pass rule. [Release](release.md#conditions) lists the conditions for all batches together.
+
+### Pair rules
+
+Code checks each pair before the judges see it. A blocking rule sends the pair to a person, and the judges do not run. [Validation](validation.md#rules) owns these rules.
+
+| ID | Purpose | Effect | Status | Gap |
+|---|---|---|---|---|
+| `input` | Find a pair with empty text, or with an image that is missing or not readable | Blocks the pair | Partial | Reads only the file header, so a damaged image can pass. Does not check images without `validation.images_root`. |
+| `missing_label` | Find a crop or disease name that the translation lost or changed | Blocks the pair | Implemented | — |
+| `added_label` | Find a crop or disease name that the English source does not have | Warns the judges | Implemented | — |
+| `number_mismatch` | Find a number that the translation lost, added or changed | Blocks the pair | Implemented | — |
+| `answer_type` | Find an answer that changed its type, for example "yes" translated as "no" | Blocks the pair | Partial | Checks only yes/no answers and closed answers that are a number. |
+| `leftover_english` | Find English words that stay in the Vietnamese text | Blocks the pair | Implemented | — |
+| `answer_leak` | Find a diagnosis question that the translation made easy, because it now names the disease | Blocks the pair | Partial | Knows only the English name and its glossary translation. Other Vietnamese names of the disease pass. |
+
+### Deterministic batch checks
+
+Code checks the full batch after validation and human review. [Batch gate](batch-gate.md#deterministic-checks) owns these checks.
+
+| ID | Purpose | Effect | Status | Gap |
+|---|---|---|---|---|
+| `one_result_per_pair` | Find pairs that were lost, or that still wait for a repair or a review | Blocks the batch | Implemented | — |
+| `same_english_source` | Find pairs whose English source, image, group or split changed after selection | Blocks the batch | Partial | Does not check the Phase 1 blind image audit record, because this record does not exist yet. |
+| `checked_text_unchanged` | Find text or policies that changed after validation | Blocks the batch | Implemented | — |
+| `no_incorrect_merges` | Find different English labels that became one Vietnamese answer, and one Vietnamese question on one image with different answers | Blocks the batch | Partial | Does not find one English label that has different Vietnamese translations. |
+
+### Statistical checks
+
+These checks estimate what the deterministic checks cannot see. The first three use the grades of the [blind audit](batch-gate.md#blind-audit). [Batch gate](batch-gate.md#statistical-checks) owns the formulas and the limits.
+
+| Check | Purpose | Effect | Status |
+|---|---|---|---|
+| `error_rate_group_1` | Estimate the wrong translations among pairs that passed on the first attempt | Blocks the batch | Implemented |
+| `error_rate_group_2` | Estimate the wrong translations among pairs that passed after a repair or that a person accepted | Blocks the batch | Implemented |
+| Rater agreement | Show if two graders agree, and thus if the error rates are reliable | Reports only | Implemented |
+| Text-only check | Show if a model can answer the Vietnamese question without the image more often than the English one | Warns | Planned |
+| PMI | Show which Vietnamese words give away the answer | Warns | Planned |
+
+The [monitoring measures](batch-gate.md#monitoring) are also planned. They do not block a batch.

@@ -8,18 +8,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 from pydantic_ai.models.batch import Batch
 
 from src.file_write import write_text_atomically
+from src.inference.provider_batches import read_saved_batches
 from src.runs.schema import PendingBatchesSummary, RunCheckpoint, RunIdentity, RunSummary
 from src.runs.store import RunConflict, load_translations_from_directory
 from src.translation.schema import TranslatedPair
 from src.validation.schema import BatchGateReport, PairVerdict
 
 logger = logging.getLogger(__name__)
-
-_BATCH_ADAPTER = TypeAdapter(Batch)
 
 
 class Checkpoints:
@@ -70,20 +69,12 @@ class Checkpoints:
         if checkpoint.summary.status != "running":
             return None
         path = self.run_folder(checkpoint.request) / "provider-batches.jsonl"
-        latest: dict[str, Batch] = {}
-        try:
-            with path.open("rb") as file:
-                while line := file.readline():
-                    if not line.endswith(b"\n"):
-                        continue
-                    try:
-                        record = json.loads(line)
-                        batch = _BATCH_ADAPTER.validate_python(record["batch"])
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    latest[batch.id] = batch
-        except FileNotFoundError:
+        records, _ = read_saved_batches(path)
+        if not records:
             return None
+        latest: dict[str, Batch] = {}
+        for batch, _custom_ids in records:
+            latest[batch.id] = batch
         pending = [batch for batch in latest.values() if batch.status != "ended"]
         if not pending:
             return None

@@ -27,6 +27,31 @@ _ENDED_BEFORE_STATUSES = frozenset({400, 404, 409})
 _BATCH_ADAPTER = TypeAdapter(Batch)
 
 
+def read_saved_batches(path: Path) -> tuple[list[tuple[Batch, list[str]]], bool]:
+    """Read the saved batch lines. Returns the (batch, custom_ids) records and whether the last line was partial.
+
+    A corrupt or partial line is skipped. A missing file gives no records.
+    """
+    records: list[tuple[Batch, list[str]]] = []
+    last_partial = False
+    try:
+        with path.open("rb") as file:
+            while line := file.readline():
+                last_partial = not line.endswith(b"\n")
+                if last_partial:
+                    continue
+                try:
+                    record = json.loads(line)
+                    batch = _BATCH_ADAPTER.validate_python(record["batch"])
+                    custom_ids = [str(custom_id) for custom_id in record["custom_ids"]]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                records.append((batch, custom_ids))
+    except FileNotFoundError:
+        pass
+    return records, last_partial
+
+
 class BatchInterrupted(Exception):
     """A provider batch gave no answer for a request. The run can be resumed."""
 
@@ -201,19 +226,9 @@ class ProviderBatches:
 
     def _read_lines(self) -> None:
         """Load the saved batches. A crash can leave a partly written last line, which is skipped."""
-        try:
-            with self._path.open("rb") as file:
-                while line := file.readline():
-                    self._needs_newline = not line.endswith(b"\n")
-                    try:
-                        record = json.loads(line)
-                        batch = _BATCH_ADAPTER.validate_python(record["batch"])
-                        custom_ids = [str(custom_id) for custom_id in record["custom_ids"]]
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    self._remember(batch, custom_ids)
-        except FileNotFoundError:
-            pass
+        records, self._needs_newline = read_saved_batches(self._path)
+        for batch, custom_ids in records:
+            self._remember(batch, custom_ids)
 
     def _remember(self, batch: Batch, custom_ids: Sequence[str]) -> None:
         self._batches[batch.id] = batch

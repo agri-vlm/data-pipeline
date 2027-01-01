@@ -107,7 +107,7 @@ class RunService:
             await asyncio.to_thread(self._save_with_selection, checkpoint)
             if checkpoint.request.delivery == "batch":
                 # Built before the task exists, so a cancel before the first request still finds the saved batches.
-                self._open_batch_run(checkpoint)
+                self._batches[checkpoint.request.run_id] = self._open_batches(checkpoint.request)
             self._tasks[run_id] = asyncio.create_task(self._execute(checkpoint, lock))
             return response
         except BaseException:
@@ -136,11 +136,6 @@ class RunService:
             await check_batch_support(models)
         except UserError as error:
             raise RunConflict(str(error)) from error
-
-    def _open_batch_run(self, checkpoint: RunCheckpoint) -> None:
-        """Build the provider batches of a batch run under its run folder, before its task starts."""
-        run_id = checkpoint.request.run_id
-        self._batches[run_id] = self._open_batches(checkpoint.request)
 
     def _open_batches(self, request: RunRequest) -> ProviderBatches:
         """The provider batches of one run, saved under its run folder."""

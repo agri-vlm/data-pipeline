@@ -7,8 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
+import httpx2
 import psycopg
 import pytest
+from provider_batch_fake import FakeProvider, pipeline_config, write_pipeline
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from pydantic import SecretStr
@@ -54,3 +56,24 @@ def interrupt_policy_write(run_dir: Path, stage: str) -> Iterator[None]:
 
     with patch.object(Path, "write_text", stop_midway):
         yield
+
+
+@pytest.fixture
+def batch_pipeline(tmp_path, monkeypatch):
+    return write_pipeline(tmp_path, monkeypatch, pipeline_config(provider_batches=True))
+
+
+@pytest.fixture
+def live_pipeline(tmp_path, monkeypatch):
+    return write_pipeline(tmp_path, monkeypatch, pipeline_config(provider_batches=False))
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    fake = FakeProvider()
+
+    async def answer(transport, request: httpx2.Request):
+        return await fake.handle(transport, request)
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", answer)
+    return fake

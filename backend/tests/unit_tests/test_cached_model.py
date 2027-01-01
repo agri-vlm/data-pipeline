@@ -125,7 +125,7 @@ def test_reopening_large_cache_does_not_load_all_responses_into_memory(tmp_path)
     with closing(ResponseStore(path)) as store:
         for number in range(128):
             response = ModelResponse(parts=[TextPart(f"{number} {text}")])
-            store.put(str(number), StoredResponse(response, 1.0))
+            store.put(str(number), StoredResponse(response, 1.0, "fake-model"))
 
     tracing = tracemalloc.is_tracing()
     if not tracing:
@@ -147,7 +147,7 @@ def test_latest_response_wins_even_after_a_restart(tmp_path):
     path = tmp_path / "responses.jsonl"
     with closing(ResponseStore(path)) as store:
         for text in ("first", "second"):
-            store.put("key", StoredResponse(ModelResponse(parts=[TextPart(text)]), 1.0))
+            store.put("key", StoredResponse(ModelResponse(parts=[TextPart(text)]), 1.0, "fake-model"))
             assert store.get("key").response.text == text
     with closing(ResponseStore(path)) as reopened:
         assert reopened.get("key").response.text == "second"

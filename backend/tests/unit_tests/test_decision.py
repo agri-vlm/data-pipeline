@@ -14,20 +14,6 @@ def _fail(role: str, reason: str, correction: str | None = None) -> JudgeVote:
     return JudgeVote(role=role, model="openai:m", status="valid", vote="fail", reason=reason, correction=correction)
 
 
-@pytest.mark.parametrize(
-    ("expected_judges", "min_pass_votes"),
-    [
-        (0, None),
-        (-1, None),
-        (2, 0),
-        (2, 3),
-    ],
-)
-def test_decide_rejects_invalid_thresholds(expected_judges, min_pass_votes):
-    with pytest.raises(ValueError):
-        decide(1, [], [], expected_judges=expected_judges, min_pass_votes=min_pass_votes)
-
-
 def test_blocking_rule_flag_takes_priority_over_passing_votes():
     blocking = PersistedRuleFlag(rule="number_mismatch", details=("missing 2",), severity="blocking")
     result = decide(1, [blocking], [_pass("a"), _pass("b"), _pass("c")], expected_judges=3)

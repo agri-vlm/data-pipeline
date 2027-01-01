@@ -137,6 +137,8 @@ def test_validation_settings_checks_roles_and_min_pass_votes():
     with pytest.raises(ValidationError):
         ValidationSettings(policy_version="v1", judge_roles=("judge_a", "judge_a"), judge_prompt="Judge.")
     with pytest.raises(ValidationError):
+        ValidationSettings(policy_version="v1", judge_roles=(), judge_prompt="Judge.")
+    with pytest.raises(ValidationError):
         ValidationSettings(
             policy_version="v1",
             judge_roles=("judge_a", "judge_b"),

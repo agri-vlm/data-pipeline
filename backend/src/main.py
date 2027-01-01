@@ -106,14 +106,7 @@ async def lifespan(app: FastAPI):
         # Discover prompts before resolving active.json so a recovered registry still resolves active hashes.
         prompts.sync()
         resolved = resolve_active_config(config, settings.load_config(), prompt_store, api_keys)
-        runtimes.adopt(
-            await runtimes.build(
-                resolved.config,
-                active_policy=resolved.active_policy,
-                active_locked_run_id=resolved.active_locked_run_id,
-                production_fallback_reason=resolved.production_fallback_reason,
-            )
-        )
+        runtimes.adopt(await runtimes.build(resolved))
         app.state.runtimes = runtimes
         app.state.settings = settings
         app.state.prompts = prompts

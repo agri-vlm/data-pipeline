@@ -609,12 +609,7 @@ class PromptsService:
                 raise InvalidPromptActivation(reason)
             raise PromptConflict(reason)
         try:
-            runtime = await self._runtimes.build(
-                resolved.config,
-                active_policy=resolved.active_policy,
-                active_locked_run_id=resolved.active_locked_run_id,
-                production_fallback_reason=resolved.production_fallback_reason,
-            )
+            runtime = await self._runtimes.build(resolved)
         except ValueError as error:
             raise InvalidPromptActivation(str(error)) from error
         try:

@@ -126,15 +126,3 @@ class SourceReader:
                 raise ValueError(f"image pattern {pattern} matches no file under {root}")
             files += matched
         return files
-
-    @staticmethod
-    def list_image_ids(paths: list[Path]) -> list[str]:
-        """Inspect archive names without decompressing images during profiling."""
-        names = []
-        for path in paths:
-            if path.suffix.lower() == ".zip":
-                with ZipFile(path) as archive:
-                    names.extend(name for name, _ in iter_zip_entries(archive, path))
-            else:
-                names.append(path.name)
-        return names

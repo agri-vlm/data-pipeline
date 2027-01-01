@@ -3,18 +3,18 @@
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 import duckdb
 
 from src.datasets.store import DatasetStore
 from src.identifiers import generate_uuid7
+from src.ingestion.archive import iter_zip_entries
 from src.ingestion.bronze_store import BronzeStore
 from src.ingestion.profiler import TABLE_EXTENSIONS, SourceProfiler
 from src.ingestion.schema import DeletedSource, Profile, Source, SourceSettings
 from src.ingestion.silver import SILVER_FIELDS
 from src.ingestion.silver_store import SilverStore
-from src.ingestion.source_reader import SourceReader
 from src.ingestion.store import SourceConflict, SourceStore
 
 
@@ -40,7 +40,14 @@ class SourceService:
     @staticmethod
     def _count_images(paths: list[Path]) -> int:
         images = [path for path in paths if path.suffix.lower() not in TABLE_EXTENSIONS]
-        return len(SourceReader.list_image_ids(images))
+        count = 0
+        for path in images:
+            if path.suffix.lower() == ".zip":
+                with ZipFile(path) as archive:
+                    count += sum(1 for _ in iter_zip_entries(archive, path))
+            else:
+                count += 1
+        return count
 
     def _profile_files(self, paths: list[Path], image_count: int) -> Profile:
         tables = [self._profiler.profile(path) for path in paths if path.suffix.lower() in TABLE_EXTENSIONS]

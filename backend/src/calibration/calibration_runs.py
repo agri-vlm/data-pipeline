@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -11,6 +12,29 @@ class CalibrationRuns:
 
     def __init__(self, root: Path) -> None:
         self._root = root
+
+    def list_run_dirs(self) -> list[Path]:
+        """Return every run directory, sorted. A missing root gives an empty list."""
+        if not self._root.is_dir():
+            return []
+        return sorted(path for path in self._root.glob("*/") if path.is_dir())
+
+    def read_state(self, run_dir: Path) -> dict[str, Any] | None:
+        """Read state.json of one run. Return None when it is missing, unreadable or not an object."""
+        try:
+            state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return state if isinstance(state, dict) else None
+
+    def read_locked_policy_version(self, run_dir: Path) -> str | None:
+        """Read the policy version of locked.yaml. Return None when it is missing or unreadable."""
+        try:
+            locked = yaml.safe_load((run_dir / "locked.yaml").read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError):
+            return None
+        translation = locked.get("translation") if isinstance(locked, dict) else None
+        return translation.get("policy_version") if isinstance(translation, dict) else None
 
     def find_referencing_runs(self, selection_ids: set[str], dataset_path: Path) -> list[str]:
         """Return the run IDs that pin a selection or lock the dataset file as their source."""

@@ -57,8 +57,9 @@ async def lifespan(app: FastAPI):
     async with AsyncExitStack() as stack:
         columns = config.translation.columns if config.translation else CuratedColumns()
         checkpoints = Checkpoints(config.app.data_dir / "api-runs")
+        calibration_runs = CalibrationRuns(config.app.data_dir / "calibration")
         dataset_store = DatasetStore(config.app.data_dir / "datasets", columns)
-        datasets = DatasetService(dataset_store, checkpoints, CalibrationRuns(config.app.data_dir / "calibration"))
+        datasets = DatasetService(dataset_store, checkpoints, calibration_runs)
         app.state.datasets = datasets
         bronze = BronzeStore(config.app.data_dir / "bronze")
         sources = SourceStore(config.app.data_dir)
@@ -99,7 +100,9 @@ async def lifespan(app: FastAPI):
         stack.push_async_callback(runtimes.close)
         prompt_store = PromptStore(config.app.data_dir / "prompts")
         settings = SettingsService(config, SettingsStore(config.app.data_dir / "settings"), runtimes, prompt_store)
-        prompts = PromptsService(config, prompt_store, settings, runtimes, checkpoints, api_keys, reviews)
+        prompts = PromptsService(
+            config, prompt_store, settings, runtimes, checkpoints, calibration_runs, api_keys, reviews
+        )
         # Discover prompts before resolving active.json so a recovered registry still resolves active hashes.
         prompts.sync()
         resolved = resolve_active_config(config, settings.load_config(), prompt_store, api_keys)

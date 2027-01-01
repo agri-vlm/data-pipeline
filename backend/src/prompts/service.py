@@ -10,6 +10,7 @@ import yaml
 from pydantic import SecretStr
 
 from src.app_config import PipelineConfig, load_pipeline_config
+from src.calibration.calibration_runs import CalibrationRuns
 from src.calibration.run_directory import RunDirectory
 from src.pipeline.runtime import PipelineRuntime, PipelineRuntimes
 from src.prompts.resolve import resolve_active_config
@@ -75,17 +76,18 @@ class PromptsService:
         settings: SettingsService,
         runtimes: PipelineRuntimes,
         checkpoints: Checkpoints,
+        calibration_runs: CalibrationRuns,
         api_keys: Mapping[str, SecretStr | None],
-        reviews: ReviewService | None = None,
+        reviews: ReviewService | None,
     ) -> None:
         self._yaml_config = yaml_config
         self._store = prompt_store
         self._settings = settings
         self._runtimes = runtimes
         self._checkpoints = checkpoints
+        self._calibration_runs = calibration_runs
         self._api_keys = api_keys
         self._reviews = reviews
-        self._calibration_root = yaml_config.app.data_dir / "calibration"
 
     # ---------- discovery ----------
 
@@ -108,7 +110,7 @@ class PromptsService:
                 _, changed = registry.register(kind, content, "calibration")
                 dirty |= changed
         locked_entries: list[tuple[LockedPolicySummary, list[tuple[str, PromptKind]]]] = []
-        for run_dir in self._calibration_run_dirs():
+        for run_dir in self._calibration_runs.list_run_dirs():
             locked_path = run_dir / "locked.yaml"
             if not locked_path.is_file():
                 continue
@@ -134,18 +136,10 @@ class PromptsService:
             self._attach_locked_versions(summary, prompts, registry) for summary, prompts in locked_entries
         ]
 
-    def _calibration_run_dirs(self) -> list[Path]:
-        if not self._calibration_root.is_dir():
-            return []
-        return sorted(path for path in self._calibration_root.glob("*/") if path.is_dir())
-
     def _calibration_states(self) -> Iterator[tuple[str, dict[str, Any], Path]]:
-        for run_dir in self._calibration_run_dirs():
-            try:
-                state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(state, dict):
+        for run_dir in self._calibration_runs.list_run_dirs():
+            state = self._calibration_runs.read_state(run_dir)
+            if state is not None:
                 yield run_dir.name, state, run_dir
 
     def _state_prompts(self, run_dir: Path, state: dict[str, Any]) -> Iterator[tuple[str, PromptKind]]:
@@ -209,11 +203,8 @@ class PromptsService:
         policy, reason = RunDirectory.verify_active_policy(locked_config, path, data_dir=self._yaml_config.app.data_dir)
         prompts = [(content, kind) for kind in FAMILIES if (content := self._config_prompt(locked_config, kind))]
         final_metrics = None
-        try:
-            state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            state = None
-        final = state.get("final") if isinstance(state, dict) else None
+        state = self._calibration_runs.read_state(run_dir)
+        final = state.get("final") if state is not None else None
         if isinstance(final, dict):
             final_metrics = {key: value for key, value in final.items() if key != "config_sha256"}
         return (
@@ -702,17 +693,11 @@ class PromptsService:
         content = PromptsService._config_prompt(config, kind)
         return hash_prompt(content) if content is not None else None
 
-    @staticmethod
-    def _locked_policy_version(run_dir: Path, state: dict[str, Any]) -> str | None:
+    def _locked_policy_version(self, run_dir: Path, state: dict[str, Any]) -> str | None:
         final = state.get("final")
         if not isinstance(final, dict) or not isinstance(final.get("failures"), list) or final["failures"]:
             return None
-        try:
-            locked = yaml.safe_load((run_dir / "locked.yaml").read_text(encoding="utf-8"))
-        except (OSError, ValueError, yaml.YAMLError):
-            return None
-        translation = locked.get("translation") if isinstance(locked, dict) else None
-        return translation.get("policy_version") if isinstance(translation, dict) else None
+        return self._calibration_runs.read_locked_policy_version(run_dir)
 
     def _run_policy_path(self, summary: RunSummary, kind: PromptKind) -> Path:
         return self._checkpoints.run_folder(summary) / f"{kind}-policy.json"

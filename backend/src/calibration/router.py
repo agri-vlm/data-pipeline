@@ -36,7 +36,7 @@ def get_service(
         if selection_id and config.translation:
             # Hold the shared dataset lock for the whole request so a concurrent
             # dataset delete cannot remove the selection mid-step.
-            with state.datasets.store.lock():
+            with state.datasets.lock():
                 selection = state.datasets.get_selection(selection_id)
                 translation = config.translation.model_copy(update={"source": selection.source})
                 config = config.model_copy(update={"translation": translation})

@@ -60,7 +60,7 @@ All numbers are in the `audit` section of the pipeline YAML. The code has no def
 | `double_graded_share` | 0.2 | Share of the sampled pairs of each group that two people grade |
 | `max_samples` | 2 | Number of samples that one batch can use in one mode. Each new sample adds a chance of a false pass. |
 
-These are starting values. They are not calibrated on real errors yet. With 300 pairs from a large group 1, the batch passes with at most 4 errors.
+These are starting values. They are not calibrated on real errors yet. With 300 pairs from group 1, the batch passes with at most 4 errors while the group holds at most 14,000 pairs. A larger group passes with at most 3 errors.
 
 The sample keeps a copy of the settings. A later change of the YAML does not change its result.
 

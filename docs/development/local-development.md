@@ -37,7 +37,7 @@ OpenAI is the only supported provider; any other stops startup.
 |---|---|
 | `uv run uvicorn src.main:app --reload` | Serve the app at `http://localhost:8000`; feature endpoints under `/api/v1`, API docs at `/docs` |
 | `uv run pre-commit run --all-files` | Hygiene checks, Ruff fix and format on every tracked file |
-| `uv run pytest` | Run the tests |
+| `uv run pytest` | Run the tests. The PostgreSQL and browser tests skip without a warning. For the full suite, see [Test the console offline](#test-the-console-offline) |
 
 ## Export the question table
 
@@ -423,6 +423,8 @@ uv run --with playwright playwright install chromium
 uv run --with playwright python -m pytest -q tests/integration_tests/test_console_e2e.py
 # Use a separate PostgreSQL database. Each test creates and drops its own schema.
 TEST_REVIEW_DATABASE_URL=postgresql:///pipeline_reviews_test uv run --with playwright python -m pytest -q tests/integration_tests/test_reviews.py
+# The full suite. The variable serves every PostgreSQL test, not only test_reviews.py.
+TEST_REVIEW_DATABASE_URL=postgresql:///pipeline_reviews_test uv run --with playwright python -m pytest -q
 ```
 
 ### Screens without an API

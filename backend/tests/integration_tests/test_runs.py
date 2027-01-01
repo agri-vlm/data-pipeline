@@ -5,7 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
-from threading import Event, Timer
+from threading import Event, Thread, Timer
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -202,6 +202,32 @@ def test_cancel_at_chunk_boundary(pipeline, tmp_path):
         assert client.post(URL + "/pilot/resume").status_code == 200
         assert wait_for_run(client)["status"] == "completed"
         assert calls == ["What a", "What b", "What c"]
+
+
+def test_shutdown_stops_a_live_run_after_the_current_chunk(pipeline, tmp_path):
+    """M1: closing the service stops a multi-chunk live run as cancelled, not completed."""
+    app, body, calls, entered, release = pipeline
+    (tmp_path / "pause").touch()
+    client = TestClient(app)
+    client.__enter__()
+    assert client.post(URL, json=body).status_code == 200
+    assert entered.wait(5), "The first translation did not pause"
+
+    # Exit the app in a thread: close() marks the live run cancelled and waits for the task.
+    exit_thread = Thread(target=client.__exit__, args=(None, None, None))
+    exit_thread.start()
+    # Let the paused translation finish. The run stops after this chunk as cancelled.
+    release.set()
+    exit_thread.join(5)
+    assert not exit_thread.is_alive()
+
+    # The run was cancelled after the first chunk, not run to completion.
+    checkpoints = Checkpoints(tmp_path / "api-runs")
+    summary = checkpoints.get_summary("pilot")
+    assert summary is not None
+    assert summary.status == "cancelled"
+    assert summary.validated == 1
+    assert summary.validated < summary.total_pairs
 
 
 def test_cancel_after_worker_crash(pipeline, tmp_path):

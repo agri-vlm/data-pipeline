@@ -16,6 +16,7 @@ Edit `configs/default.yaml` for both the API and the calibration CLI. Set the AP
 - Keep `OPENAI_API_KEY` in the environment or `.env`. Set `PIPELINE_CONFIG_PATH` in the environment or `.env` to select another YAML file.
 - The CLI option `--config PATH` selects a file for one command. It takes precedence over `PIPELINE_CONFIG_PATH`.
 - Each omitted `app` field falls back to its environment setting. These settings are `APP_TITLE`, `LOG_LEVEL` and `PIPELINE_DATA_DIR`. A relative `PIPELINE_DATA_DIR` starts from the working directory.
+- `provider_batches` sets `price_ratio` (the part of the live price that a batch request costs) and `poll_seconds` (the wait between two status checks of a provider batch). A model in `prices` can set `batch_input_price` and `batch_output_price` to override the ratio for that model.
 
 The API reads the file at startup. Restart it after changes to the file. An unknown section or invalid value stops startup with the location of the error.
 
@@ -276,10 +277,11 @@ An earlier version saved the connection, keys, models and prices on this screen.
 2. Choose **Trial run** to try translation and validation before calibration. Use **New batch** for production after activation.
 3. Import and confirm a sample in **Sources**, or confirm one on the page of the run mode.
 4. Enter a **Run ID** to name the run, or leave the field empty for an automatic ID. The automatic ID is `run_` followed by an RFC 9562 UUIDv7, for example `run_01a2ca90-e9df-7138-bda5-02bbec074c2a`. A custom ID uses at most 128 letters, numbers, hyphens and underscores. The API refuses an ID that exists.
-5. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
-6. Read the **Estimated cost**. It uses the average cost for each pair of the newest run that has a cost.
-7. Start the run. The run page shows the progress, links to the exact translation and validation prompt versions used, the tokens and estimated cost of each model, the verdict of each pair and the vote of each judge.
-8. Open **Dashboard** to compare batches, validated samples, verdicts and estimated costs across sources.
+5. Choose a **Delivery**. **Direct** sends each model request as it comes. **Batch** sends the requests of a chunk together in one provider batch per model and waits for the provider, at the batch price. The **Batch** option is disabled when a model of the run has no batch API. When you select **Batch**, **Processing size** defaults to the whole selection, because one provider batch serves one chunk. You can still edit it.
+6. Set **Processing size** to the number of pairs per chunk. Enable **Auto repair** if needed.
+7. Read the **Estimated cost**. It uses the average cost for each pair of the newest run with the same delivery, so live-priced and batch-priced runs never mix.
+8. Start the run. The run page shows the progress, links to the exact translation and validation prompt versions used, the tokens and estimated cost of each model, the verdict of each pair and the vote of each judge. For a batch run, the page shows the pending provider batches and their phase while the run waits for the provider, and labels the cost as batch-priced.
+9. Open **Dashboard** to compare batches, validated samples, verdicts and estimated costs across sources. A batch run shows a **Batch** label in the run history and in the header of its run page.
 
 The top of the dashboard shows the status of the API and of each configured model:
 
@@ -298,13 +300,14 @@ The run history shows the name, type, start time, status, source and result of e
 An automatic ID shows as a number. Point to the title of the run page to see the full ID. **Run 1** is the oldest run. Named runs also take a number in this count, but show their name.
 Pair numbers on the run page follow the order of the verdicts. Point to a pair number to see its full ID.
 
-**Cancel** waits for the current chunk. Use **Resume** after a cancellation or failure. If the API process crashes during a run, the run shows as failed.
+**Cancel** waits for the current chunk. For a batch run, **Cancel** also cancels the provider batches that still wait, and keeps the completed results. On a failed batch run, **Cancel batches** cancels the provider batches that are still pending. Use **Resume** after a cancellation or failure. A resume of a batch run collects the saved provider batches instead of sending new requests. If the API process crashes during a run, the run shows as failed.
 A resume checks the original selection and source. The API refuses a resume after the active policy changes. Keep one API worker and the same data directory.
 Trial runs and production store separate results under `<app.data_dir>/api-runs/`.
+An API shutdown stops the local polling of a batch run but leaves its provider batches running at the provider. After a restart, **Resume** collects them. If the process dies during the creation of a provider batch, a resume can send a new batch for the same requests. `openai_store: false` does not apply to the files of the Batch API; after a crash, delete leftover files in the provider dashboard.
 
 | Route under `/api/v1` | Purpose |
 |---|---|
-| `GET /pipeline/config` | Check the API version, active policy and available workflows. |
+| `GET /pipeline/config` | Check the API version, active policy and available workflows, including `capabilities.batch_delivery`. |
 | `GET /pipeline/models` | Ask the provider if each configured model is available. The check uses no tokens. |
 | `GET /settings/models` | Read the names in `model_options`, and the choice and YAML model of each role. |
 | `PUT /settings/models` | Replace all choices with `{"choices": {"translation": "gpt-6-luna"}}`. A role that is `null` or absent uses its YAML model. Returns `409` while a run is active and `422` for an invalid choice. |
@@ -314,9 +317,9 @@ Trial runs and production store separate results under `<app.data_dir>/api-runs/
 | `DELETE /datasets/{dataset_id}` | Delete a dataset and its saved selections. Returns the deleted IDs; `404` for an unknown ID, `409` when a run or calibration run references the dataset. |
 | `GET /datasets/{dataset_id}/pairs?offset=&limit=` | Read one page of the pairs in a source, in the order of their IDs. The maximum `limit` is 100. |
 | `POST /selections/preview`, `POST /selections` | Preview or confirm the same selection request. |
-| `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. |
+| `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. The start request takes `delivery: "live"` (default) or `"batch"`. |
 | `GET /runs/{run_id}`, `GET /runs/{run_id}/pairs` | Read progress or verdicts. |
-| `POST /runs/{run_id}/cancel`, `POST /runs/{run_id}/resume` | Send `{}` as JSON to stop or resume. |
+| `POST /runs/{run_id}/cancel`, `POST /runs/{run_id}/resume` | Send `{}` as JSON to stop or resume. The cancel also works on a failed batch run that still has pending provider batches. |
 | `POST /runs/{run_id}/gate` | Send `{}` as JSON to run the deterministic [batch gate](../architecture/batch-gate.md) and save its report. Returns the report; `404` for an unknown run, `409` while the run is active, `503` when the review database fails. |
 | `GET /runs/{run_id}/gates` | List the saved gate reports of a run, newest first. |
 

@@ -6,6 +6,9 @@ class Pipeline {
   rawError = '';
   runs = [];
   processingSize = 1;
+  delivery = 'live';
+  liveSize = 1;
+  sizeEdited = false;
   autoRepair = false;
   newRunId = '';
   pending = '';
@@ -91,7 +94,11 @@ class Pipeline {
       this.filter = this.pairId = '';
     }
     const path = '/runs/' + encodeURIComponent(id);
-    const label = action === 'cancel' ? 'The run stops after the current chunk.' : action ? 'Resuming the run' : this.run ? '' : 'Loading the run';
+    const label = action === 'cancel'
+      ? this.run?.delivery === 'batch'
+        ? 'Cancelling the pending provider batches. Completed results are kept.'
+        : 'The run stops after the current chunk.'
+      : action ? 'Resuming the run' : this.run ? '' : 'Loading the run';
     this.perform(label, async () => {
       const run = await (action ? this.request(path + '/' + action, {}) : this.request(path));
       // The API publishes the validated count after the whole chunk has finished.
@@ -235,6 +242,11 @@ class Pipeline {
     this.perform(confirm ? 'Saving the selection' : 'Selecting samples', () => this.request(path, this.options), result => {
       this.preview = result;
       this.selection = confirm ? result : null;
+      // A new selection under batch delivery resizes the chunk to the whole selection,
+      // unless the operator edited the size.
+      if (confirm && this.delivery === 'batch' && !this.sizeEdited) {
+        this.processingSize = result.selected_pairs || 1;
+      }
     });
   }
 }

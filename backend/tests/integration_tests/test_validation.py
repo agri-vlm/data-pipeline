@@ -113,7 +113,10 @@ def validation_env(tmp_path):
         def __init__(self, runs: RunStore) -> None:
             self._runs = runs
 
-        async def translate(self, request):
+        async def repair(self, requests):
+            return [self._repair_pair(request) for request in requests]
+
+        def _repair_pair(self, request):
             run_id, batch_id = request.run_id, request.batch_id
             pair_id, feedback = request.pair_ids[0], request.repair_feedback
             state["repair_calls"].append((run_id, batch_id, pair_id, feedback))
@@ -129,7 +132,7 @@ def validation_env(tmp_path):
             )
             with self._runs.open_artifact(run_id, "translation") as artifact:
                 RunStore.append(artifact, repaired)
-            return [repaired]
+            return repaired
 
     def build_service(
         *,

@@ -5,6 +5,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,10 +22,12 @@ _PARAMETERS_ADAPTER = TypeAdapter(ModelRequestParameters)
 
 @dataclass(frozen=True)
 class StoredResponse:
-    """A response of a paid call, with the latency of that call."""
+    """A response of a paid call, with the latency of that call and the configured model name."""
 
     response: ModelResponse
     latency_seconds: float
+    model_name: str
+    """The configured model name, which can differ from the provider's dated response model name."""
 
 
 class ResponseStore:
@@ -76,12 +79,15 @@ class ResponseStore:
         if record["key"] != key:
             raise ValueError(f"Response cache changed during the run: {self._path}")
         response = ModelMessagesTypeAdapter.validate_python([record["response"]])[0]
-        return StoredResponse(response, record["latency_seconds"])
+        # Older cache rows lack the configured model name; fall back to the response model name.
+        model_name = record.get("model_name", response.model_name)
+        return StoredResponse(response, record["latency_seconds"], model_name)
 
     def put(self, key: str, stored: StoredResponse) -> None:
         record = {
             "key": key,
             "latency_seconds": stored.latency_seconds,
+            "model_name": stored.model_name,
             "response": ModelMessagesTypeAdapter.dump_python([stored.response], mode="json")[0],
         }
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,12 +117,24 @@ class CachedModel(WrapperModel):
 
     Models with different `replicate` values never share a response, so equal judges can vote independently.
     Streamed requests pass through unstored.
+
+    The optional `meter` callback runs on every response this model returns, cache hit or miss.
+    It lets the run meter the usage of a cached response after a resume, closing the crash
+    window between the cache write and the checkpoint save.
     """
 
-    def __init__(self, wrapped: Model, store: ResponseStore, *, replicate: str = "") -> None:
+    def __init__(
+        self,
+        wrapped: Model,
+        store: ResponseStore,
+        *,
+        replicate: str = "",
+        meter: Callable[[str, ModelResponse], None] | None = None,
+    ) -> None:
         super().__init__(wrapped)
         self._store = store
         self._replicate = replicate
+        self._meter = meter
         self.calls: list[RecordedCall] = []
 
     async def request(
@@ -132,8 +150,11 @@ class CachedModel(WrapperModel):
             if stored is None:
                 started = time.perf_counter()
                 response = await super().request(messages, model_settings, model_request_parameters)
-                stored = StoredResponse(response, time.perf_counter() - started)
+                # Record the configured model name: the provider can answer with a dated name.
+                stored = StoredResponse(response, time.perf_counter() - started, self.model_name)
                 self._store.put(key, stored)
+        if self._meter is not None:
+            self._meter(key, stored.response)
         usage = stored.response.usage
         self.calls.append(
             RecordedCall(

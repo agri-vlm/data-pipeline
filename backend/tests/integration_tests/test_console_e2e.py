@@ -13,7 +13,9 @@ import uvicorn
 import yaml
 from openai.resources import AsyncModels
 from openai.types import Model
+from provider_batch_fake import pipeline_config, write_pipeline
 from pydantic import SecretStr
+from pydantic_ai.models.openai import OpenAIResponsesModel
 from starlette.staticfiles import StaticFiles
 from test_calibration import Workspace
 
@@ -994,3 +996,103 @@ def test_console_prompt_versioning_and_production_activation(tmp_path, monkeypat
             raise
         finally:
             browser.close()
+
+
+def select_all(page):
+    """Confirm a selection of every eligible pair, so the count is exact."""
+    page.locator('select[name="method"]').select_option("all")
+    page.get_by_role("button", name="Preview sample").click()
+    page.get_by_role("button", name="Confirm selection").click()
+    page.get_by_text("Confirmed selection", exact=True).wait_for()
+
+
+def test_batch_delivery_console(tmp_path, monkeypatch, provider):
+    """The console offers batch delivery, sends it, and shows the batch wait and the batch prices."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    write_pipeline(tmp_path, monkeypatch, pipeline_config(provider_batches=True, poll_seconds=0.01))
+
+    async def retrieve(self, model):
+        return Model(id=model, object="model", created=0, owned_by="openai")
+
+    monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
+    provider.hold = True
+    with playwright.sync_playwright() as driver, Console(driver) as console:
+        page = console.page
+        try:
+            page.goto("http://127.0.0.1:5173/#/sources")
+            page.locator('input[type="file"]:enabled').set_input_files(tmp_path / "pairs.parquet")
+            page.locator(".p-side").get_by_text("Samples by split").wait_for()
+            select_all(page)
+            page.get_by_role("button", name="Trial run", exact=True).click()
+
+            # Direct delivery is the default.
+            delivery = page.locator('select[name="delivery"]')
+            delivery.wait_for()
+            assert delivery.input_value() == "live"
+
+            # Batch delivery defaults the processing size to the whole selection.
+            delivery.select_option("batch")
+            assert page.locator('input[name="processing_size"]').input_value() == "3"
+            # Switching back restores the direct default while the size was not edited.
+            delivery.select_option("live")
+            assert page.locator('input[name="processing_size"]').input_value() == "1"
+            delivery.select_option("batch")
+            assert page.locator('input[name="processing_size"]').input_value() == "3"
+
+            page.locator('input[name="run_id"]').fill("e2e_batch")
+            with page.expect_request(
+                lambda request: request.method == "POST" and request.url.endswith("/api/v1/runs")
+            ) as sent:
+                page.get_by_role("button", name="Start trial run").click()
+            assert sent.value.post_data_json["delivery"] == "batch"
+
+            # The provider batches are held, so the run page shows the wait and not a hang.
+            page.get_by_text("Waiting on the provider Batch API").wait_for()
+            page.get_by_text("(in progress)").wait_for()
+
+            provider.hold = False
+            provider.release()
+            page.get_by_text("Completed", exact=True).wait_for()
+
+            # The run page labels the delivery and the batch-priced cost of each model.
+            page.get_by_text("Batch delivery", exact=False).first.wait_for()
+            assert page.get_by_text("at the batch rate").count() == 3
+            page.get_by_text("Estimated cost $0.0012 at the batch rate").wait_for()
+
+            # The run history shows the Batch label of the run.
+            page.get_by_role("link", name="Run history").click()
+            page.locator(".tag", has_text="Batch").wait_for()
+
+            # The cost estimate follows the selected delivery and never mixes the prices.
+            page.get_by_role("link", name="Trial run", exact=True).click()
+            page.get_by_text("at batch prices").wait_for()
+            page.locator('select[name="delivery"]').select_option("live")
+            page.get_by_text("The cost estimate needs one run with token counts.").wait_for()
+            assert not console.errors
+        except Exception:
+            print(console.errors, page.locator("body").inner_text()[-1600:])
+            raise
+
+
+def test_batch_delivery_option_is_disabled_without_a_batch_api(tmp_path, monkeypatch):
+    """The Batch option is disabled with a hint when a model of the run has no batch API."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    write_pipeline(tmp_path, monkeypatch, pipeline_config(provider_batches=True, poll_seconds=0.01))
+    monkeypatch.setattr(OpenAIResponsesModel, "batch_max_requests", None)
+    with playwright.sync_playwright() as driver, Console(driver) as console:
+        page = console.page
+        try:
+            page.goto("http://127.0.0.1:5173/#/sources")
+            page.locator('input[type="file"]:enabled').set_input_files(tmp_path / "pairs.parquet")
+            page.locator(".p-side").get_by_text("Samples by split").wait_for()
+            select_all(page)
+            page.get_by_role("button", name="Trial run", exact=True).click()
+            option = page.locator('select[name="delivery"] option[value="batch"]')
+            option.wait_for(state="attached")
+            assert option.is_disabled()
+            assert page.locator('select[name="delivery"]').input_value() == "live"
+            page.get_by_text("Batch delivery needs a batch API on every model").wait_for()
+            assert not console.errors
+        except Exception:
+            print(console.errors, page.locator("body").inner_text()[-1600:])
+            raise

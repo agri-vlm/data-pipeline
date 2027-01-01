@@ -1,5 +1,16 @@
 # Progress
 
+### 2027-01-01 14:20 UTC+07:00 — Provider batch inference for API runs (#7)
+
+| Commit | Change |
+|---|---|
+| `bb9235f` feat(inference): send API run requests in provider batches | Ported and hardened `ProviderBatches`, `BatchedModel`, `run_wave`, `delivery` (`live`/`batch`), `pending_batches` summary, `capabilities.batch_delivery`, pre-flight `batch_encode` checks, `ModelPrice.for_batch` with optional `batch_input_price`/`batch_output_price` and `price_ratio` fallback, crash-safe usage metering, retryable cancel on stopped runs, and `close()`/`cancel()` separation. |
+| `eb4e453` feat(console): add batch delivery controls, pending status and batch pricing | Added Direct/Batch delivery selector (auto-sizing `processing_size` to `selected_pairs` in batch mode), delivery-filtered cost estimates, Dashboard pending-batch status, batch-rate cost labels, and `Cancel batches` action on failed batch runs. |
+| `2d5e1d8` test(inference): cover provider batch lifecycle, cancel, failures and console e2e | Added unit, integration, and Chromium Playwright E2E tests covering waves, stop/resume, cancel retries, partial failures, judge quota refusals, lone 4xx judge errors, dated model crash recovery, invalid-output token accounting, and live shutdown. |
+| TBD docs: document provider batch delivery and update progress | Updated `pipeline-overview.md`, `local-development.md`, and `requirements.md` (`FR-RUN-2`, `FR-CON-7`). |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, 717/717 backend pytest tests (13 PostgreSQL tests skipped without `TEST_REVIEW_DATABASE_URL`) and 23/23 Playwright Chromium E2E tests passed. Dual independent review (`mistral-5-0-flash` max + `claude-opus-5-6` high) findings (M1–M6, SF1–SF5) were fixed and re-verified.
+
 ### 2027-01-01 11:12 UTC+07:00 — Prompt versioning, separated metrics and live production activation (#41)
 
 | Commit | Change |

@@ -7,6 +7,7 @@ class Capabilities(BaseModel):
     dry_run: bool
     calibration: bool
     production: bool
+    batch_delivery: bool
 
 
 class PipelineStatus(BaseModel):

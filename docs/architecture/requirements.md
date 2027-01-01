@@ -31,6 +31,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-TRN-3 | Translation | Save each translation immediately to the full artifact | Implemented | [Translation](translation.md#full-artifact) |
 | FR-TRN-4 | Translation | Export the unique training questions to a CSV for translators | Implemented | [Translation](translation.md) |
 | FR-RUN-1 | Runs | Translate and validate a confirmed selection in resumable chunks | Implemented | [Pipeline overview](pipeline-overview.md#api-runs) |
+| FR-RUN-2 | Runs | Send the model requests of a chunk in provider batches at the batch price, with resume, cancel and shutdown that keep completed results | Implemented | [Pipeline overview](pipeline-overview.md#batch-delivery) |
 | FR-VAL-1 | Validation | Check each pair against seven deterministic rules | Implemented | [Validation](validation.md#rules-step-51) |
 | FR-VAL-2 | Validation | Gather votes from three independent judges | Implemented | [Validation](validation.md#steps) |
 | FR-VAL-3 | Validation | Route each pair to PASS, REPAIR or HUMAN by vote count | Implemented | [Validation](validation.md#routes-step-6) |
@@ -52,6 +53,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-CON-4 | Review Console | Run the batch gate and read its report | Implemented | [Local development](../development/local-development.md#run-the-batch-gate) |
 | FR-CON-5 | Review Console | Choose the model of each role from the configured list without a restart | Implemented | [Local development](../development/local-development.md#choose-the-models-on-the-console) |
 | FR-CON-6 | Review Console | Version, compare and activate prompts live, inspect separated metrics and activate a verified production policy without a restart | Implemented | [Local development](../development/local-development.md#manage-prompts-and-production) |
+| FR-CON-7 | Review Console | Choose live or batch delivery when starting a run, and see the pending provider batches and the batch-priced cost | Implemented | [Local development](../development/local-development.md#run-translation-and-validation) |
 
 ## Non-functional requirements
 

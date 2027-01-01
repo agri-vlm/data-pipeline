@@ -1,5 +1,16 @@
 # Progress
 
+### 2027-01-01 16:12 UTC+07:00 — Blind audit of a batch sample (#39)
+
+| Commit | Change |
+|---|---|
+| `332ae36` refactor(calibration): share the agreement statistics and add a bound | Moved `Rate`, `Agreement` and `calculate_agreement` to `backend/src/statistics.py` and added the one-sided hypergeometric upper bound. |
+| `7b4a67d` feat(validation): run a blind audit to estimate the batch error rate | Added `backend/src/audits/` (sample, grades, routes), the gate checks `error_rate_group_1` and `7.6`, the status `passed`, and the `audit` section of the pipeline YAML with all limits. |
+| `541f71c` feat(console): grade the blind audit and show its result | Added the grading screen and the audit results on Batches. Removed the prototype with mock data. |
+| `da289c5` docs: describe the blind audit | Updated `batch-gate.md`, `requirements.md`, `pipeline-overview.md`, `ingestion.md` and `local-development.md`. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, 825/825 backend tests with PostgreSQL and 41/41 Playwright Chromium tests passed, 0 skipped. On a real API with PostgreSQL, one batch went from `ready_for_audit` to `passed` and another to `blocked`. Two independent reviews (`mistral-5-0-flash` max and `claude-opus-5-6` high) ran. All Must-fix and Should-fix findings were fixed and have regression tests.
+
 ### 2027-01-01 14:20 UTC+07:00 — Provider batch inference for API runs (#7)
 
 | Commit | Change |
@@ -97,21 +108,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, and 565/565 pytest t
 | `18b367b` docs: apply review precision fixes to requirements and local guide | Tightened pane naming, run artifact paths, NOT RUN conditions and Docker binding status from independent review. |
 
 Check: `uv run pre-commit run --all-files` passed, 133/133 links and anchors resolved, and independent review found 0 blocking issues.
-
-### 2026-12-31 12:14 UTC+07:00 — Translation review two-pane layout and navigation
-
-| Commit | Change |
-|---|---|
-| `d606cd3` feat(console): move translation review to two-pane layout | The Translation review screen uses a focused main pane and an independent Evidence side pane with enlarged zoomable images, aligned badges, non-wrapping Previous/Next controls and reload queue recovery. |
-| `c234def` test(validation): cover review panes, navigation and reload | Chromium E2E tests verify the Evidence side pane, Previous/Next bounds and direct URL reload counter recovery. |
-
-Check: `uv run pre-commit run --all-files`, `node --check`, and 22 Playwright E2E tests (`test_reviews.py` with PostgreSQL and `test_console_e2e.py`) passed.
-
-### 2026-12-31 12:03 UTC+07:00 — Run review contracts and service interfaces
-
-| Commit | Change |
-|---|---|
-| `097ae08` test(runs): pin run review and gate contracts | Tests pin HTTP errors, readiness, persistence, resume and gate behavior. |
-| `20e5a8b` refactor(runs): simplify run and review interfaces | Services own run reads and review count overlays without changing HTTP behavior. |
-
-Check: `uv run pre-commit run --all-files` passed. 555 backend tests passed with PostgreSQL and Chromium. Zero tests skipped. OpenAPI remained byte-identical.

@@ -119,7 +119,7 @@ class RunService:
 
     def _save_with_selection(self, checkpoint: RunCheckpoint) -> None:
         """Save the checkpoint only while its dataset exists, so a delete always sees the reference."""
-        with self._datasets.store.lock():
+        with self._datasets.lock():
             try:
                 self._datasets.get_selection(checkpoint.request.selection_id)
             except (ValueError, DatasetConflict) as error:

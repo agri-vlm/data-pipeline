@@ -69,7 +69,7 @@ class Checkpoints:
         if checkpoint.summary.status != "running":
             return None
         path = self.run_folder(checkpoint.request) / "provider-batches.jsonl"
-        records, _ = read_saved_batches(path)
+        records, _, _ = read_saved_batches(path)
         if not records:
             return None
         latest: dict[str, Batch] = {}

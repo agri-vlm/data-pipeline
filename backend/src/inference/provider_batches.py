@@ -27,29 +27,43 @@ _ENDED_BEFORE_STATUSES = frozenset({400, 404, 409})
 _BATCH_ADAPTER = TypeAdapter(Batch)
 
 
-def read_saved_batches(path: Path) -> tuple[list[tuple[Batch, list[str]]], bool]:
-    """Read the saved batch lines. Returns the (batch, custom_ids) records and whether the last line was partial.
+def read_saved_batches(
+    path: Path,
+) -> tuple[list[tuple[Batch, list[str] | None]], tuple[Batch, list[str] | None] | None, bool]:
+    """Read the saved batch lines.
 
-    A corrupt or partial line is skipped. A missing file gives no records.
+    Returns the records from complete lines, the parsed last line when it lacks the trailing
+    newline, and whether the last line was partial. A corrupt line gives no record. A missing
+    file gives no records. custom_ids is None when the record has no usable custom_ids key.
     """
-    records: list[tuple[Batch, list[str]]] = []
+    records: list[tuple[Batch, list[str] | None]] = []
+    partial: tuple[Batch, list[str] | None] | None = None
     last_partial = False
     try:
         with path.open("rb") as file:
             while line := file.readline():
                 last_partial = not line.endswith(b"\n")
-                if last_partial:
-                    continue
                 try:
                     record = json.loads(line)
                     batch = _BATCH_ADAPTER.validate_python(record["batch"])
-                    custom_ids = [str(custom_id) for custom_id in record["custom_ids"]]
                 except (ValueError, KeyError, TypeError):
                     continue
-                records.append((batch, custom_ids))
+                raw_custom_ids = record.get("custom_ids")
+                if raw_custom_ids is None:
+                    custom_ids = None
+                else:
+                    try:
+                        custom_ids = [str(custom_id) for custom_id in raw_custom_ids]
+                    except TypeError:
+                        continue
+                entry = (batch, custom_ids)
+                if last_partial:
+                    partial = entry
+                else:
+                    records.append(entry)
     except FileNotFoundError:
         pass
-    return records, last_partial
+    return records, partial, last_partial
 
 
 class BatchInterrupted(Exception):
@@ -226,8 +240,12 @@ class ProviderBatches:
 
     def _read_lines(self) -> None:
         """Load the saved batches. A crash can leave a partly written last line, which is skipped."""
-        records, self._needs_newline = read_saved_batches(self._path)
-        for batch, custom_ids in records:
+        records, partial, self._needs_newline = read_saved_batches(self._path)
+        entries = records + ([partial] if partial is not None else [])
+        for batch, custom_ids in entries:
+            if custom_ids is None:
+                # A line without custom_ids was skipped by the old reader (KeyError).
+                continue
             self._remember(batch, custom_ids)
 
     def _remember(self, batch: Batch, custom_ids: Sequence[str]) -> None:

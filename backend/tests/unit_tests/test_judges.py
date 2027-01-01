@@ -10,7 +10,8 @@ from pydantic_ai.models.function import FunctionModel
 
 from src.translation.schema import TranslatedPair
 from src.validation.judges import JudgePanel, JudgeVote
-from src.validation.rules import RuleField, RuleFlag, RuleSeverity, TranslationRule
+from src.validation.rules import TranslationRule
+from src.validation.schema import PersistedRuleFlag
 
 
 def make_pair(**overrides) -> TranslatedPair:
@@ -73,7 +74,11 @@ def test_judges_run_in_parallel_receive_identical_payloads_and_keep_role_order()
         "Judge strictly.",
     )
     glossary = {"tea": "chè", "powdery mildew": "phấn trắng", "downy mildew": "sương mai"}
-    warnings = [RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",), RuleSeverity.WARNING, RuleField.QUESTION)]
+    warnings = [
+        PersistedRuleFlag(
+            rule=TranslationRule.ADDED_LABEL, details=("phấn trắng",), severity="warning", field="question"
+        )
+    ]
 
     votes = asyncio.run(panel.evaluate(make_pair(), glossary=glossary, warning_flags=warnings))
 
@@ -154,8 +159,6 @@ def test_invalid_and_error_judges_do_not_drop_other_votes():
 
 
 def test_blank_correction_normalizes_to_none_and_persisted_warning_flags_serialize():
-    from src.validation.schema import PersistedRuleFlag
-
     seen: list[dict[str, object]] = []
     panel = JudgePanel(
         {"judge_a": _reply({"vote": "pass", "reason": "Accurate.", "correction": "   "}, seen=seen)},

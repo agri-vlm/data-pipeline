@@ -5,7 +5,7 @@ from collections.abc import Mapping
 
 from src.app_config import PipelineConfig
 from src.pipeline.runtime import PipelineRuntimes
-from src.prompts.resolve import apply_prompt_overrides
+from src.prompts.resolve import ResolvedConfig, apply_prompt_overrides
 from src.prompts.store import PromptStore
 from src.settings.schema import ModelsSettings, ModelsSettingsInput, RoleChoice
 from src.settings.store import SettingsStore
@@ -68,7 +68,7 @@ class SettingsService:
         """
         async with self._runtimes.lock:
             config = apply_prompt_overrides(self._apply_choices(body.choices), self._prompt_store)
-            runtime = await self._runtimes.build(config)
+            runtime = await self._runtimes.build(ResolvedConfig(config))
             try:
                 active = self._runtimes.current.run_service.active_run_ids()
                 if active:

@@ -73,7 +73,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | NFR-REP-2 | Reproducibility | A repeated model call is not paid again | Disk cache keyed by request hash | Implemented |
 | NFR-REP-3 | Reproducibility | The same config seed gives the same split assignment | Deterministic assignment by group (design) | Planned |
 | NFR-SEC-1 | Security | The API has no login; bind to localhost only | Image binds `0.0.0.0`; documented `docker run -p 127.0.0.1:8000:8000` limits host exposure | Partial |
-| NFR-SEC-2 | Security | Cross-origin POST requires `application/json` | 415 for browser-origin POST without JSON content type | Implemented |
+| NFR-SEC-2 | Security | Cross-origin POST requires `application/json` | Run, gate and prompt routes use `require_json`; a calibration step checks the type itself, for every origin; the two upload routes need `application/octet-stream`; the other routes with a JSON body return 422 for another type. `POST /api/v1/ingestion/sources/{name}/{revision}/verification` has no body and no check | Partial |
 | NFR-SEC-3 | Security | ZIP members with unsafe paths, symlinks or encryption are refused | Archive validator rejects before reading | Implemented |
 | NFR-SEC-4 | Security | API keys stay in the environment or `.env` | Never committed, saved or returned by the API | Implemented |
 | NFR-OBS-1 | Observability / Cost | Each run records token usage and estimated cost per model | `MeteredModel` accumulates usage in the run summary | Implemented |

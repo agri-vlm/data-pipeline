@@ -16,6 +16,7 @@ from src.calibration.run_directory import RunDirectory
 from src.datasets.service import DatasetService
 from src.inference.model_catalog import ModelCatalog
 from src.inference.model_factory import build_models, build_providers
+from src.prompts.resolve import ResolvedConfig
 from src.reviews.service import ReviewService
 from src.runs.checkpoints import Checkpoints
 from src.runs.policy import ActivePolicy
@@ -69,7 +70,9 @@ class PipelineRuntimes:
     ) -> None:
         self._yaml_config = yaml_config
         # Read the locked file only at startup. A later edit of the file must not turn production on or off.
-        self._yaml_policy = RunDirectory.active_policy(yaml_config, config_path, data_dir=yaml_config.app.data_dir)
+        self._yaml_policy, _ = RunDirectory.verify_active_policy(
+            yaml_config, config_path, data_dir=yaml_config.app.data_dir
+        )
         self._datasets = datasets
         self._checkpoints = checkpoints
         self._reviews = reviews
@@ -77,15 +80,9 @@ class PipelineRuntimes:
         self._stack = AsyncExitStack()
         self.lock = asyncio.Lock()
 
-    async def build(
-        self,
-        config: PipelineConfig,
-        *,
-        active_policy: ActivePolicy | None = None,
-        active_locked_run_id: str | None = None,
-        production_fallback_reason: str | None = None,
-    ) -> PipelineRuntime:
+    async def build(self, resolved: ResolvedConfig) -> PipelineRuntime:
         """Build one runtime. Its clients and run service stay open until close() or adoption."""
+        config = resolved.config
         stack = AsyncExitStack()
         try:
             candidates = config.calibration.build_roles() if config.calibration else {}
@@ -99,8 +96,8 @@ class PipelineRuntimes:
             models = build_models(config.providers, config.models, providers)
             # Console production supplies its verified policy; startup YAML applies when models and prompts match.
             policy = (
-                active_policy
-                if active_policy is not None
+                resolved.active_policy
+                if resolved.active_policy is not None
                 else (self._yaml_policy if self._matches_yaml_policy(config) else None)
             )
             run_service = RunService(config, models, self._datasets, policy, self._checkpoints, self._reviews)
@@ -126,8 +123,8 @@ class PipelineRuntimes:
                 run_service=run_service,
                 translation=translation,
                 validation=validation,
-                active_locked_run_id=active_locked_run_id,
-                production_fallback_reason=production_fallback_reason,
+                active_locked_run_id=resolved.active_locked_run_id,
+                production_fallback_reason=resolved.production_fallback_reason,
                 _stack=stack,
             )
         except BaseException:

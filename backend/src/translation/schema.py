@@ -1,13 +1,11 @@
 """Translation inputs, structured model output and persisted pairs."""
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.ingestion.curated_pair import CuratedColumns, CuratedPair
-
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+from src.ingestion.curated_pair import CuratedColumns, CuratedPair, Text
 
 
 class TranslationSettings(BaseModel):

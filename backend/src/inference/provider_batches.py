@@ -27,6 +27,41 @@ _ENDED_BEFORE_STATUSES = frozenset({400, 404, 409})
 _BATCH_ADAPTER = TypeAdapter(Batch)
 
 
+def read_saved_batches(
+    path: Path,
+) -> tuple[list[tuple[Batch, list[str] | None]], tuple[Batch, list[str] | None] | None, bool]:
+    """Read the saved batch lines.
+
+    Returns the records from complete lines, the parsed last line when it lacks the trailing
+    newline, and whether the last line was partial. A corrupt line gives no record. A missing
+    file gives no records. custom_ids is None when the record has no usable custom_ids key.
+    """
+    records: list[tuple[Batch, list[str] | None]] = []
+    partial: tuple[Batch, list[str] | None] | None = None
+    last_partial = False
+    try:
+        with path.open("rb") as file:
+            while line := file.readline():
+                last_partial = not line.endswith(b"\n")
+                try:
+                    record = json.loads(line)
+                    batch = _BATCH_ADAPTER.validate_python(record["batch"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                try:
+                    custom_ids = [str(custom_id) for custom_id in record["custom_ids"]]
+                except (KeyError, TypeError):
+                    custom_ids = None
+                entry = (batch, custom_ids)
+                if last_partial:
+                    partial = entry
+                else:
+                    records.append(entry)
+    except FileNotFoundError:
+        pass
+    return records, partial, last_partial
+
+
 class BatchInterrupted(Exception):
     """A provider batch gave no answer for a request. The run can be resumed."""
 
@@ -200,20 +235,14 @@ class ProviderBatches:
         return None
 
     def _read_lines(self) -> None:
-        """Load the saved batches. A crash can leave a partly written last line, which is skipped."""
-        try:
-            with self._path.open("rb") as file:
-                while line := file.readline():
-                    self._needs_newline = not line.endswith(b"\n")
-                    try:
-                        record = json.loads(line)
-                        batch = _BATCH_ADAPTER.validate_python(record["batch"])
-                        custom_ids = [str(custom_id) for custom_id in record["custom_ids"]]
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    self._remember(batch, custom_ids)
-        except FileNotFoundError:
-            pass
+        """Load the saved batches, including a last line that a crash left without its newline."""
+        records, partial, self._needs_newline = read_saved_batches(self._path)
+        entries = records + ([partial] if partial is not None else [])
+        for batch, custom_ids in entries:
+            if custom_ids is None:
+                # Without custom IDs no request can find its answer through this row.
+                continue
+            self._remember(batch, custom_ids)
 
     def _remember(self, batch: Batch, custom_ids: Sequence[str]) -> None:
         self._batches[batch.id] = batch

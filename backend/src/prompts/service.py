@@ -10,6 +10,7 @@ import yaml
 from pydantic import SecretStr
 
 from src.app_config import PipelineConfig, load_pipeline_config
+from src.calibration.calibration_runs import CalibrationRuns
 from src.calibration.run_directory import RunDirectory
 from src.pipeline.runtime import PipelineRuntime, PipelineRuntimes
 from src.prompts.resolve import resolve_active_config
@@ -25,6 +26,7 @@ from src.prompts.schema import (
     PromptDiffResponse,
     PromptFamily,
     PromptKind,
+    PromptOrigin,
     PromptRunMetric,
     PromptsOverview,
     PromptVersionDetail,
@@ -75,17 +77,18 @@ class PromptsService:
         settings: SettingsService,
         runtimes: PipelineRuntimes,
         checkpoints: Checkpoints,
+        calibration_runs: CalibrationRuns,
         api_keys: Mapping[str, SecretStr | None],
-        reviews: ReviewService | None = None,
+        reviews: ReviewService | None,
     ) -> None:
         self._yaml_config = yaml_config
         self._store = prompt_store
         self._settings = settings
         self._runtimes = runtimes
         self._checkpoints = checkpoints
+        self._calibration_runs = calibration_runs
         self._api_keys = api_keys
         self._reviews = reviews
-        self._calibration_root = yaml_config.app.data_dir / "calibration"
 
     # ---------- discovery ----------
 
@@ -97,55 +100,46 @@ class PromptsService:
     def _discover(self) -> tuple[PromptRegistry, list[LockedPolicySummary]]:
         """Scan every prompt source in deterministic order. Caller holds the store lock."""
         registry = self._store.load_registry()
-        dirty = False
+        discovered: list[tuple[PromptKind, str, PromptOrigin]] = []
         for summary in self._checkpoints.list_summaries_readonly():
             for kind in FAMILIES:
                 if content := self._read_run_policy(summary, kind):
-                    _, changed = registry.register(kind, content, "run")
-                    dirty |= changed
+                    discovered.append((kind, content, "run"))
         for _, state, run_dir in self._calibration_states():
             for content, kind in self._state_prompts(run_dir, state):
-                _, changed = registry.register(kind, content, "calibration")
-                dirty |= changed
+                discovered.append((kind, content, "calibration"))
         locked_entries: list[tuple[LockedPolicySummary, list[tuple[str, PromptKind]]]] = []
-        for run_dir in self._calibration_run_dirs():
+        for run_dir in self._calibration_runs.list_run_dirs():
             locked_path = run_dir / "locked.yaml"
             if not locked_path.is_file():
                 continue
             summary, prompts = self._locked_policy(run_dir, locked_path)
             locked_entries.append((summary, prompts))
             for content, kind in prompts:
-                _, changed = registry.register(kind, content, "locked")
-                dirty |= changed
+                discovered.append((kind, content, "locked"))
         for kind in FAMILIES:
             if content := self._config_prompt(self._yaml_config, kind):
-                _, changed = registry.register(kind, content, "yaml")
-                dirty |= changed
+                discovered.append((kind, content, "yaml"))
         current = getattr(self._runtimes, "current", None)
         if current is not None and current.active_locked_run_id is None:
             for kind in FAMILIES:
                 content = self._config_prompt(current.config, kind)
                 if content and content != self._config_prompt(self._yaml_config, kind):
-                    _, changed = registry.register(kind, content, "console")
-                    dirty |= changed
+                    discovered.append((kind, content, "console"))
+        dirty = False
+        for kind, content, origin in discovered:
+            _, changed = registry.register(kind, content, origin)
+            dirty |= changed
         if dirty:
             self._store.save_registry(registry)
         return registry, [
             self._attach_locked_versions(summary, prompts, registry) for summary, prompts in locked_entries
         ]
 
-    def _calibration_run_dirs(self) -> list[Path]:
-        if not self._calibration_root.is_dir():
-            return []
-        return sorted(path for path in self._calibration_root.glob("*/") if path.is_dir())
-
     def _calibration_states(self) -> Iterator[tuple[str, dict[str, Any], Path]]:
-        for run_dir in self._calibration_run_dirs():
-            try:
-                state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(state, dict):
+        for run_dir in self._calibration_runs.list_run_dirs():
+            state = self._calibration_runs.read_state(run_dir)
+            if state is not None:
                 yield run_dir.name, state, run_dir
 
     def _state_prompts(self, run_dir: Path, state: dict[str, Any]) -> Iterator[tuple[str, PromptKind]]:
@@ -209,11 +203,8 @@ class PromptsService:
         policy, reason = RunDirectory.verify_active_policy(locked_config, path, data_dir=self._yaml_config.app.data_dir)
         prompts = [(content, kind) for kind in FAMILIES if (content := self._config_prompt(locked_config, kind))]
         final_metrics = None
-        try:
-            state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            state = None
-        final = state.get("final") if isinstance(state, dict) else None
+        state = self._calibration_runs.read_state(run_dir)
+        final = state.get("final") if state is not None else None
         if isinstance(final, dict):
             final_metrics = {key: value for key, value in final.items() if key != "config_sha256"}
         return (
@@ -267,9 +258,7 @@ class PromptsService:
     def version_detail(self, kind: PromptKind, number: int) -> PromptVersionDetail:
         with self._store.lock():
             registry, _ = self._discover()
-        prompt = registry.find_version(kind, number)
-        if prompt is None:
-            raise PromptNotFound(f"{kind} v{number} does not exist")
+        prompt = self._require_version(registry, kind, number)
         other = OTHER_KIND[kind]
         translation_refines: list[TranslationRefineMetric] = []
         validation_refines: list[ValidationRefineMetric] = []
@@ -330,6 +319,14 @@ class PromptsService:
             validation_evaluation_metrics=validation_evaluations,
             runs=self._run_metrics(registry, kind, prompt.sha256),
         )
+
+    @staticmethod
+    def _require_version(registry: PromptRegistry, kind: PromptKind, number: int) -> SavedPromptVersion:
+        """Return one registered version or raise the 404 the API maps."""
+        version = registry.find_version(kind, number)
+        if version is None:
+            raise PromptNotFound(f"{kind} v{number} does not exist")
+        return version
 
     def _translation_evaluations(
         self, registry: PromptRegistry, run_id: str, state: dict[str, Any], run_dir: Path, sha256: str
@@ -468,12 +465,8 @@ class PromptsService:
     def diff(self, kind: PromptKind, from_version: int, to_version: int) -> PromptDiffResponse:
         with self._store.lock():
             registry, _ = self._discover()
-        from_prompt = registry.find_version(kind, from_version)
-        if from_prompt is None:
-            raise PromptNotFound(f"{kind} v{from_version} does not exist")
-        to_prompt = registry.find_version(kind, to_version)
-        if to_prompt is None:
-            raise PromptNotFound(f"{kind} v{to_version} does not exist")
+        from_prompt = self._require_version(registry, kind, from_version)
+        to_prompt = self._require_version(registry, kind, to_version)
         old_lines, new_lines = from_prompt.content.splitlines(), to_prompt.content.splitlines()
         lines: list[DiffLine] = []
         added = removed = 0
@@ -519,9 +512,7 @@ class PromptsService:
             for kind, number in (("translation", body.translation_version), ("validation", body.validation_version)):
                 if number is None:
                     continue
-                version = registry.find_version(kind, number)
-                if version is None:
-                    raise PromptNotFound(f"{kind} v{number} does not exist")
+                version = self._require_version(registry, kind, number)
                 if self._config_prompt(current.config, kind) is None:
                     raise InvalidPromptActivation(f"The config has no {kind} section")
                 requested[kind] = version
@@ -539,24 +530,16 @@ class PromptsService:
         """Register one new immutable version, optionally activating it in the same atomic step."""
         if not body.activate:
             with self._store.lock():
-                registry, _ = self._discover()
-                existing = registry.find(kind, hash_prompt(body.content))
-                if existing is not None:
-                    raise DuplicatePrompt(f"This prompt is already registered as {kind} v{existing.version}")
-                version, _ = registry.register(kind, body.content, "console", note=body.note)
+                registry, version = self._register_version(kind, body)
                 self._store.save_registry(registry)
                 return self._version_summary(version, kind)
         async with self._runtimes.lock:
             with self._store.lock():
-                registry, _ = self._discover()
-                existing = registry.find(kind, hash_prompt(body.content))
-                if existing is not None:
-                    raise DuplicatePrompt(f"This prompt is already registered as {kind} v{existing.version}")
+                registry, version = self._register_version(kind, body)
                 current = self._runtimes.current
                 if self._config_prompt(current.config, kind) is None:
                     raise InvalidPromptActivation(f"The config has no {kind} section")
                 self._check_active_runs(current)
-                version, _ = registry.register(kind, body.content, "console", note=body.note)
             state = self._next_prompt_state(
                 current,
                 {
@@ -566,6 +549,15 @@ class PromptsService:
             )
             await self._apply_state(state, pending_registry=registry)
             return self._version_summary(version, kind)
+
+    def _register_version(self, kind: PromptKind, body: CreatePromptInput) -> tuple[PromptRegistry, SavedPromptVersion]:
+        """Discover, refuse a duplicate and register in memory. Caller holds the store lock."""
+        registry, _ = self._discover()
+        existing = registry.find(kind, hash_prompt(body.content))
+        if existing is not None:
+            raise DuplicatePrompt(f"This prompt is already registered as {kind} v{existing.version}")
+        version, _ = registry.register(kind, body.content, "console", note=body.note)
+        return registry, version
 
     async def activate_production(self, body: ActivateProductionInput) -> PromptsOverview:
         """Verify a locked calibration config and activate it for production live."""
@@ -618,12 +610,7 @@ class PromptsService:
                 raise InvalidPromptActivation(reason)
             raise PromptConflict(reason)
         try:
-            runtime = await self._runtimes.build(
-                resolved.config,
-                active_policy=resolved.active_policy,
-                active_locked_run_id=resolved.active_locked_run_id,
-                production_fallback_reason=resolved.production_fallback_reason,
-            )
+            runtime = await self._runtimes.build(resolved)
         except ValueError as error:
             raise InvalidPromptActivation(str(error)) from error
         try:
@@ -702,20 +689,14 @@ class PromptsService:
         content = PromptsService._config_prompt(config, kind)
         return hash_prompt(content) if content is not None else None
 
-    @staticmethod
-    def _locked_policy_version(run_dir: Path, state: dict[str, Any]) -> str | None:
+    def _locked_policy_version(self, run_dir: Path, state: dict[str, Any]) -> str | None:
         final = state.get("final")
         if not isinstance(final, dict) or not isinstance(final.get("failures"), list) or final["failures"]:
             return None
-        try:
-            locked = yaml.safe_load((run_dir / "locked.yaml").read_text(encoding="utf-8"))
-        except (OSError, ValueError, yaml.YAMLError):
-            return None
-        translation = locked.get("translation") if isinstance(locked, dict) else None
-        return translation.get("policy_version") if isinstance(translation, dict) else None
+        return self._calibration_runs.read_locked_policy_version(run_dir)
 
     def _run_policy_path(self, summary: RunSummary, kind: PromptKind) -> Path:
-        return self._checkpoints.root / summary.mode / summary.run_id / f"{kind}-policy.json"
+        return self._checkpoints.run_folder(summary) / f"{kind}-policy.json"
 
     def _read_run_policy(self, summary: RunSummary, kind: PromptKind) -> str | None:
         return self._read_policy_field(self._run_policy_path(summary, kind), PROMPT_FIELD[kind])

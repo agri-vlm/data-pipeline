@@ -1,6 +1,5 @@
 """Reads the tables and images of a declared source."""
 
-import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import reduce
@@ -9,6 +8,7 @@ from zipfile import ZipFile
 
 from duckdb import ColumnExpression, ConstantExpression, DuckDBPyConnection, DuckDBPyRelation
 
+from src.identifiers import sha256_file
 from src.ingestion.archive import iter_zip_entries
 from src.ingestion.bronze_store import RECORD_FIELDS, Snapshot
 from src.ingestion.source_definition import RecordTable, SourceDefinition, dump_source_definition
@@ -38,10 +38,7 @@ class SourceReader:
         files = {}
         table_paths = [self._resolve_within_root(table.path) for table in self._definition.tables]
         for path in table_paths + self._image_files():
-            with path.open("rb") as file:
-                files[path.resolve().relative_to(root_resolved).as_posix()] = hashlib.file_digest(
-                    file, "sha256"
-                ).hexdigest()
+            files[path.resolve().relative_to(root_resolved).as_posix()] = sha256_file(path)
         return Snapshot(self._definition.key, dump_source_definition(self._definition), files)
 
     def read_records(self, connection: DuckDBPyConnection) -> DuckDBPyRelation:
@@ -129,15 +126,3 @@ class SourceReader:
                 raise ValueError(f"image pattern {pattern} matches no file under {root}")
             files += matched
         return files
-
-    @staticmethod
-    def list_image_ids(paths: list[Path]) -> list[str]:
-        """Inspect archive names without decompressing images during profiling."""
-        names = []
-        for path in paths:
-            if path.suffix.lower() == ".zip":
-                with ZipFile(path) as archive:
-                    names.extend(name for name, _ in iter_zip_entries(archive, path))
-            else:
-                names.append(path.name)
-        return names

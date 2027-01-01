@@ -25,11 +25,7 @@ def decide(
     min_pass_votes: int | None = None,
 ) -> Decision:
     """Apply the ordered validation routing rules to one pair's signals."""
-    if expected_judges < 1:
-        raise ValueError("expected_judges must be at least 1")
     required_passes = expected_judges if min_pass_votes is None else min_pass_votes
-    if not 1 <= required_passes <= expected_judges:
-        raise ValueError("min_pass_votes must be between 1 and expected_judges")
 
     if any(flag.severity == "blocking" for flag in rule_flags):
         return Decision(VerdictRoute.HUMAN, VerdictStatus.PENDING)

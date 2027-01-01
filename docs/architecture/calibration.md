@@ -111,7 +111,7 @@ On the calibration CLI, passing `--config PATH` bypasses console-activated produ
 - The held-out test applies the recall floor, the missed error ceiling, and the two margins against the baseline. The margins use a paired bootstrap by leaf group with one-sided 95% bounds.
 - The judge metrics show each judge alone on the first translations that it voted on. A pair that a blocking rule stopped has no vote. The system metrics count it as caught.
 - Latency is the sum of the call latencies. Parallel judge calls count one after the other.
-- Paths in `locked.yaml` are relative to its folder. Change them when you move the file.
+- Paths in `locked.yaml` are relative to its folder. Do not move or edit a `locked.yaml` that must stay eligible for production. To move data, keep the run folder and the files it refers to in the same relative places. Then set `PIPELINE_DATA_DIR` or `app.data_dir` to the new folder. If you start from the lock, also update `PIPELINE_CONFIG_PATH`.
 - The lock includes only the `app` fields set in the input YAML. Environment values and saved prices stay local.
 
 ## Not measured yet

@@ -1,7 +1,6 @@
 """Exports the unique English training questions as a table for translators to fill in."""
 
 import csv
-import hashlib
 import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
@@ -9,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
+
+from src.identifiers import sha256_file
 
 
 class SourceColumns(BaseModel):
@@ -112,7 +113,7 @@ def export_question_table(
     groups = group_train_questions(_read_rows(source_path, settings.source_columns), settings.source_columns)
     manifest = {
         "release_id": release_id,
-        "source_sha256": _sha256_file(source_path),
+        "source_sha256": sha256_file(source_path),
         "train_pairs": sum(group.train_pair_count for group in groups),
         "question_groups": len(groups),
     }
@@ -144,12 +145,6 @@ def _read_rows(source_path: Path, columns: SourceColumns) -> Iterator[dict[str, 
         if missing_columns:
             raise ValueError(f"missing columns {', '.join(missing_columns)} in {source_path}")
         yield from reader
-
-
-def _sha256_file(file_path: Path) -> str:
-    """Returns the lowercase hexadecimal SHA-256 digest of `file_path`."""
-    with file_path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def _write_question_table(table_path: Path, groups: Iterable[QuestionGroup], columns: TableColumns) -> None:

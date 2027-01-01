@@ -275,6 +275,8 @@ def test_cross_source_join_rejects_unsafe_or_unavailable_inputs(client, tmp_path
         {"metadata_table": "a.csv"},
         {"qa_key": "image_id"},
         {"metadata_key": "photo"},
+        {"columns": {"question_text": "question", "answer": "answer"}},
+        {"metadata_columns": {"crop": "crop"}},
         {"qa_key": "missing", "metadata_key": "photo"},
         {
             "metadata_source": None,
@@ -320,6 +322,14 @@ def test_archive_without_tables_and_optional_image_check(client, tmp_path):
     rechecked = client.post(SOURCE + "/verification").json()
     assert rechecked["verification_status"] == "FAILED"
     assert "hash" in rechecked["verification_issues"][0]
+
+
+def test_profile_counts_staged_images_inside_and_outside_archives(client):
+    archive = make_zip({"folder/a.png": PNG_BYTES, "b.png": PNG_BYTES, "readme.txt": b"survey"})
+    files = {"photos.zip": archive, "leaf.png": PNG_BYTES, "qa.csv": b"question,answer\nCrop?,Rice\n"}
+    ids = [stage(client, name, data)["upload_id"] for name, data in files.items()]
+    profile = client.post("/api/v1/ingestion/sources/profile", json={"upload_ids": ids}).json()
+    assert profile["image_count"] == 3
 
 
 def test_bad_header_does_not_block_publication(client):

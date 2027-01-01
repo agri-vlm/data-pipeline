@@ -125,14 +125,14 @@ class CalibrationService:
         return self.read_run()
 
     async def refine(self) -> str:
-        """Finish one refinement round of the current prompts (3.2)."""
-        with self._open() as state:
+        """Finish one refinement round of the current prompts."""
+        with self._open() as (state, runner):
             if state["grid_prompts_sha256"]:
                 raise CalibrationError("The grid started, so the prompts are frozen. Start a new run to refine.")
             number, current = self._find_or_start_round(state)
             if current["result"] is None:
                 sheet = f"refine-round-{number}.csv"
-                current["result"] = await self._judge_round(number, current["pair_ids"], sheet)
+                current["result"] = await self._judge_round(runner, number, current["pair_ids"], sheet)
                 if current["result"] is None:
                     return f"Grade {self._directory.path / sheet}, then run the refine command again."
             if current["result"]["passed"]:
@@ -140,8 +140,8 @@ class CalibrationService:
             return f"Round {number} failed. See the report. Change the prompts to start a new round."
 
     async def grid(self) -> str:
-        """Measure every combination and the baseline on the tuning pairs, then choose a candidate (3.3, 3.4)."""
-        with self._open() as state:
+        """Measure every combination and the baseline on the tuning pairs, then choose a candidate."""
+        with self._open() as (state, runner):
             self._freeze_prompts(state)
             folds = self._get_remaining_folds(state)
             if not any(folds):
@@ -153,7 +153,7 @@ class CalibrationService:
             ]
             baseline = CalibrationPlan(self._settings.baseline, self._baseline_votes, is_baseline=True)
             plans.append(baseline)
-            verdicts = await self._run_plans(plans, folds, "grid")
+            verdicts = await self._run_plans(runner, plans, folds, "grid")
             if baseline.rejection:
                 raise CalibrationError(f"The baseline cannot be measured: {baseline.rejection}")
             sheet = "grid.csv"
@@ -161,8 +161,8 @@ class CalibrationService:
             if grades is None:
                 return f"Grade {self._directory.path / sheet}, then run the grid command again."
             rows = [plan.score(grades)[0] for plan in plans]
-            judges = self._measure_judges(plans, grades)
-            planted = await self._measure_planted_errors(plans, verdicts, grades)
+            judges = self._measure_judges(runner, plans, grades)
+            planted = await self._measure_planted_errors(runner, plans, verdicts, grades)
             winner = choose_candidate(rows, self._settings.thresholds)
             state["grid"] = {"rows": rows, "judges": judges, "planted": planted, "candidate": None}
             if winner is None:
@@ -171,15 +171,15 @@ class CalibrationService:
             return f"Candidate: {winner['name']}. Run the final command."
 
     async def final(self) -> str:
-        """Test the candidate and the baseline on held-out, and lock the config when all rules pass (3.5)."""
-        with self._open() as state:
+        """Test the candidate and the baseline on held-out, and lock the config when all rules pass."""
+        with self._open() as (state, runner):
             candidate, candidate_sha256 = self._read_candidate(state)
             held_out = state["division"]["held_out"]
             self._directory.open_held_out(candidate_sha256, held_out, self._config.translation)
             state["final"] = None
             baseline = CalibrationPlan(self._settings.baseline, self._baseline_votes, is_baseline=True)
             plans = [candidate, baseline]
-            verdicts = await self._run_plans(plans, [held_out], "final")
+            verdicts = await self._run_plans(runner, plans, [held_out], "final")
             invalid = [f"{plan.name}: {plan.rejection}" for plan in plans if plan.rejection]
             if invalid:
                 state["final"] = {"failures": invalid, "rows": [], "differences": {}}
@@ -211,14 +211,14 @@ class CalibrationService:
             return f"The final test passed. The locked config is {locked}."
 
     @contextmanager
-    def _open(self) -> Iterator[dict[str, Any]]:
+    def _open(self) -> Iterator[tuple[dict[str, Any], CombinationRunner]]:
         """Lock the run, check that nothing pinned changed, and save the state and report afterwards."""
         with self._directory.open() as store:
             state = self._directory.load_state(self._config)
-            self._runner = CombinationRunner(self._config, self._models, self._directory, store)
+            runner = CombinationRunner(self._config, self._models, self._directory, store)
             state["stopped"] = None
             try:
-                yield state
+                yield state, runner
             except (ModelAPIError, ProviderFailure) as error:
                 state["stopped"] = f"A provider call failed: {error}. Run the command again."
                 raise CalibrationError(state["stopped"]) from error
@@ -262,7 +262,9 @@ class CalibrationService:
         used = {pair_id for each in state["rounds"] for pair_id in each["pair_ids"]}
         return [[pair_id for pair_id in fold if pair_id not in used] for fold in state["division"]["folds"]]
 
-    async def _judge_round(self, number: int, pair_ids: Sequence[str], sheet: str) -> dict[str, Any] | None:
+    async def _judge_round(
+        self, runner: CombinationRunner, number: int, pair_ids: Sequence[str], sheet: str
+    ) -> dict[str, Any] | None:
         """Translate the sample, vote on it and on planted copies, and compare with the grades.
 
         Returns:
@@ -271,12 +273,12 @@ class CalibrationService:
         refinement = self._settings.refinement_models
         batch = Path("refine") / f"round{number}"
         try:
-            translations = await self._runner.translate(refinement.translator, pair_ids, batch)
+            translations = await runner.translate(refinement.translator, pair_ids, batch)
         except UnexpectedModelBehavior as error:
             return {"passed": False, "reason": f"The translator gave invalid output: {error}"}
         planted = plant_errors(translations, self._config.glossary.load(), seed=self._settings.seed)
-        seats = self._runner.seat_judges(refinement.judges)
-        ballots = await self._runner.vote(seats, [*translations, *(each.pair for each in planted)])
+        seats = runner.seat_judges(refinement.judges)
+        ballots = await runner.vote(seats, [*translations, *(each.pair for each in planted)])
         grades = self._directory.read_grades(sheet, translations, self._settings.seed)
         if grades is None:
             return None
@@ -320,22 +322,22 @@ class CalibrationService:
         state["grid"] = None
 
     async def _run_plans(
-        self, plans: Sequence[CalibrationPlan], folds: Sequence[Sequence[str]], phase: str
+        self, runner: CombinationRunner, plans: Sequence[CalibrationPlan], folds: Sequence[Sequence[str]], phase: str
     ) -> list[PairVerdict]:
         # Wait for every plan so that a failure cannot lose another plan's paid response.
-        results = await asyncio.gather(
-            *(plan.run(self._runner, folds, phase) for plan in plans), return_exceptions=True
-        )
+        results = await asyncio.gather(*(plan.run(runner, folds, phase) for plan in plans), return_exceptions=True)
         for result in results:
             if isinstance(result, BaseException):
                 raise result
         return [verdict for plan in plans for attempts in plan.attempts for verdict in attempts]
 
-    def _measure_judges(self, plans: Sequence[CalibrationPlan], grades: Mapping[str, Grade]) -> list[dict[str, Any]]:
+    def _measure_judges(
+        self, runner: CombinationRunner, plans: Sequence[CalibrationPlan], grades: Mapping[str, Grade]
+    ) -> list[dict[str, Any]]:
         """The recall and precision of each judge on the first translations that it voted on."""
         votes: dict[str, dict[str, tuple[bool, bool]]] = {}
         for plan in plans:
-            labels = {seat.role: seat.label for seat in self._runner.seat_judges(plan.combination.judges)}
+            labels = {seat.role: seat.label for seat in runner.seat_judges(plan.combination.judges)}
             for attempts in plan.attempts:
                 first = attempts[0]
                 item_id = build_item_id(first)
@@ -351,7 +353,11 @@ class CalibrationService:
         return results
 
     async def _measure_planted_errors(
-        self, plans: Sequence[CalibrationPlan], verdicts: Sequence[PairVerdict], grades: Mapping[str, Grade]
+        self,
+        runner: CombinationRunner,
+        plans: Sequence[CalibrationPlan],
+        verdicts: Sequence[PairVerdict],
+        grades: Mapping[str, Grade],
     ) -> list[dict[str, Any]]:
         """Plant errors in one correct translation of each pair and count which judges fail them."""
         correct: dict[str, PairVerdict] = {}
@@ -359,11 +365,9 @@ class CalibrationService:
             if not grades[build_item_id(verdict)].has_error:
                 correct.setdefault(verdict.pair_id, verdict)
         planted = plant_errors(list(correct.values()), self._config.glossary.load(), seed=self._settings.seed)
-        seats = {
-            seat.label: seat for plan in plans for seat in self._runner.seat_judges(plan.combination.judges)
-        }.values()
+        seats = {seat.label: seat for plan in plans for seat in runner.seat_judges(plan.combination.judges)}.values()
         # Each judge votes under its own label, because roles repeat between combinations.
-        ballots = await self._runner.vote(
+        ballots = await runner.vote(
             [replace(seat, role=seat.label) for seat in seats],
             [each.pair for each in planted],
         )

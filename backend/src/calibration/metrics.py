@@ -1,4 +1,4 @@
-"""Pure calibration metrics (C3): judge recall/precision against human audit labels."""
+"""Pure calibration metrics: judge recall/precision against human audit labels."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass

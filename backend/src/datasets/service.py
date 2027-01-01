@@ -154,6 +154,10 @@ class DatasetService:
     def get_selection(self, selection_id: str) -> Selection:
         return self.store.get_selection(selection_id)
 
+    def lock(self):
+        """The dataset lock. A run holds it shared while it saves its checkpoint."""
+        return self.store.lock()
+
     def load_selection_pairs(self, selection_id: str) -> tuple[Selection, list[CuratedPair]]:
         """Load a confirmed selection and its curated pairs, verifying every saved hash."""
         selection = self.store.get_selection(selection_id)

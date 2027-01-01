@@ -146,6 +146,8 @@ def test_metadata_join_fills_missing_fields_and_quarantines_join_errors_without_
             "disease": "condition",
             "split_group_id": "grp",
         },
+        qa_key="img",
+        metadata_key="photo_id",
     )
 
     usable_rows = rows_as_dicts(usable)
@@ -169,7 +171,12 @@ def test_duplicate_qa_ids_after_metadata_join_are_quarantined(connection):
     qa = connection.sql("SELECT * FROM (VALUES ('a', 'Q1', 'A'), ('b', 'Q2', 'B')) AS t(img, q, a)")
     metadata = connection.sql("SELECT * FROM (VALUES ('a', '001'), ('b', '001')) AS t(img, id)")
     accepted, rejected = SilverTransformer().transform(
-        qa, {"image_id": "img", "question_text": "q", "answer": "a"}, metadata, {"image_id": "img", "qa_id": "id"}
+        qa,
+        {"image_id": "img", "question_text": "q", "answer": "a"},
+        metadata,
+        {"image_id": "img", "qa_id": "id"},
+        qa_key="img",
+        metadata_key="img",
     )
     assert accepted.fetchall() == []
     assert rejected.select("reason").fetchall() == [("duplicate qa_id",)] * 2
@@ -203,6 +210,8 @@ def test_untrusted_source_headers_are_quoted_safely(connection):
             "image_id": 'meta "id"',
             "crop": "crop; SELECT 1",
         },
+        qa_key='img "quoted"',
+        metadata_key='meta "id"',
     )
 
     assert quarantine.fetchall() == []
@@ -234,10 +243,14 @@ def test_validation_rejects_invalid_mappings(connection):
         transformer.transform(qa, {"question_text": "q", "answer": "a"}, None, {"image_id": "img"})
 
     with pytest.raises(ValueError, match="image_id"):
-        transformer.transform(qa, {"question_text": "q", "answer": "a"}, metadata, {"image_id": "img"})
+        transformer.transform(
+            qa, {"question_text": "q", "answer": "a"}, metadata, {"image_id": "img"}, metadata_key="img"
+        )
 
     with pytest.raises(ValueError, match="image_id"):
-        transformer.transform(qa, {"question_text": "q", "answer": "a", "image_id": "img"}, metadata, {"crop": "crop"})
+        transformer.transform(
+            qa, {"question_text": "q", "answer": "a", "image_id": "img"}, metadata, {"crop": "crop"}, qa_key="img"
+        )
 
     with pytest.raises(ValueError, match="Missing metadata source columns"):
         transformer.transform(
@@ -245,6 +258,8 @@ def test_validation_rejects_invalid_mappings(connection):
             {"question_text": "q", "answer": "a", "image_id": "img"},
             metadata,
             {"image_id": "img", "crop": "nope"},
+            qa_key="img",
+            metadata_key="img",
         )
 
 
@@ -335,6 +350,8 @@ def test_quarantines_unsupported_answer_type_from_qa_and_metadata(connection):
         {"qa_id": "qid", "image_id": "img", "question_text": "q", "answer": "a", "answer_type": "atype"},
         metadata,
         {"image_id": "img", "answer_type": "atype"},
+        qa_key="img",
+        metadata_key="img",
     )
 
     usable_rows = rows_as_dicts(usable)

@@ -1,5 +1,19 @@
 # Progress
 
+### 2027-01-02 01:50 UTC+07:00 — Trim the backend without a behavior change
+
+| Commits | Change |
+|---|---|
+| `778a9d9`..`7bdf0f3` shared helpers | One owner for the file hash, the SHA-256 pattern, the `Text` type, text normalization, image files (`src/images.py`) and atomic text writes (`src/file_write.py`). |
+| `6a04008`..`6a65f61` runs and batches | One method names the run folder, one reader reads the saved provider batches, and callers take the dataset lock through `DatasetService`. |
+| `a31ddd3`..`9cde46f` ingestion | Removed a second default for the join keys and two forwarding methods. |
+| `38e405b`..`2eee0d9` prompts and calibration | `CalibrationRuns` reads the saved calibration files for `PromptsService`. `PipelineRuntimes.build` takes the resolved config. |
+| `00bc737`..`f41e5a7` validation | One rule flag type. The batch gate holds each final pair in one type. Deleted `check_translation`, which only tests called. |
+| `d5e2502`..`3ff3737` docs | Corrected the audit limit, the scope of the JSON check, the advice about a moved `locked.yaml` and the full test command. |
+| `be64f89`..`eb1f3d3` cleanup | Shortened the pending batch summary and renamed two tests. |
+
+Check: `uv run pre-commit run --all-files` and 874/874 backend tests with PostgreSQL and Playwright Chromium passed, 0 skipped. `backend/src` has 177 fewer lines. The OpenAPI document changes only in the description of `PersistedRuleFlag`. 20,000 random batches gave the same gate reports before and after the change.
+
 ### 2027-01-01 19:04 UTC+07:00 — List the checks in the requirements
 
 | Commit | Change |
@@ -93,13 +107,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest t
 | `8db8202` docs: describe edit and delete of input data | Documented the new routes, the delete rules and the delete order, and added `FR-ING-5`, `FR-ING-6` and `FR-CUR-6`. |
 
 Check: `uv run pre-commit run --all-files`, `node --check`, and 614/614 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed.
-
-### 2026-12-31 13:30 UTC+07:00 — Source viewer table mode (#58)
-
-| Commit | Change |
-|---|---|
-| TBD feat(console): add reader/table view toggle to source viewer | Added a view mode toggle in the SourceViewer header. Reader mode keeps the vertical layout. Table mode shows pairs as a table with columns for #, pair_id, question, answer, crop, disease, question_type and split. The current page is cached so switching modes does not re-call the API. The viewer is 1400px wide in both modes. |
-| TBD test(console): cover source viewer mode switching | Extended the Chromium E2E test to verify switching between reader and table modes and pagination in both modes. |
-| TBD docs(console): document the source viewer view toggle | Updated the local development guide to describe the Reader and Table view modes in the source window. |
-
-Check: `node --check` passed for `frontend/screens/sources.js`, Python syntax check passed for the E2E test.

@@ -8,22 +8,25 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-from pydantic import TypeAdapter, ValidationError
-from pydantic_ai.models.batch import Batch
+from pydantic import ValidationError
 
-from src.runs.schema import PendingBatchesSummary, RunCheckpoint, RunSummary
+from src.file_write import write_text_atomically
+from src.inference.provider_batches import read_saved_batches
+from src.runs.schema import PendingBatchesSummary, RunCheckpoint, RunIdentity, RunSummary
 from src.runs.store import RunConflict, load_translations_from_directory
 from src.translation.schema import TranslatedPair
 from src.validation.schema import BatchGateReport, PairVerdict
 
 logger = logging.getLogger(__name__)
 
-_BATCH_ADAPTER = TypeAdapter(Batch)
-
 
 class Checkpoints:
     def __init__(self, root: Path):
         self.root = root
+
+    def run_folder(self, identity: RunIdentity) -> Path:
+        """The artifact folder of one run: <root>/<mode>/<run_id>."""
+        return self.root / identity.mode / identity.run_id
 
     def acquire(self, run_id: str) -> TextIO:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -58,27 +61,15 @@ class Checkpoints:
         Returns None for a live run, a terminal run, or when no saved batch is pending.
         The newest line of each batch ID wins, so a batch that ended or entered `canceling`
         after its creation is read with its current status, not the creation-time one.
-        A corrupt line is skipped, like the batch ledger reader does.
+        A corrupt line is skipped by the shared batch ledger reader.
         """
         if checkpoint.request.delivery != "batch":
             return None
         if checkpoint.summary.status != "running":
             return None
-        path = self.root / checkpoint.request.mode / checkpoint.request.run_id / "provider-batches.jsonl"
-        latest: dict[str, Batch] = {}
-        try:
-            with path.open("rb") as file:
-                while line := file.readline():
-                    if not line.endswith(b"\n"):
-                        continue
-                    try:
-                        record = json.loads(line)
-                        batch = _BATCH_ADAPTER.validate_python(record["batch"])
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    latest[batch.id] = batch
-        except FileNotFoundError:
-            return None
+        path = self.run_folder(checkpoint.request) / "provider-batches.jsonl"
+        records, _, _ = read_saved_batches(path)
+        latest = {batch.id: batch for batch, _ in records}
         pending = [batch for batch in latest.values() if batch.status != "ended"]
         if not pending:
             return None
@@ -92,11 +83,9 @@ class Checkpoints:
     def save(self, checkpoint: RunCheckpoint) -> None:
         """Save the checkpoint without the derived pending_batches, which load() recomputes."""
         path = self.root / f"{checkpoint.request.run_id}.json"
-        temporary = path.with_suffix(".tmp")
         # pending_batches is derived from provider-batches.jsonl on load; never persist it.
         checkpoint.summary.pending_batches = None
-        temporary.write_text(checkpoint.model_dump_json(), encoding="utf-8")
-        temporary.replace(path)
+        write_text_atomically(path, checkpoint.model_dump_json())
 
     def get_summary(self, run_id: str) -> RunSummary | None:
         checkpoint = self.load(run_id)
@@ -142,7 +131,7 @@ class Checkpoints:
         return sorted(summaries, key=lambda summary: summary.started_at or oldest)
 
     def read_policy(self, summary: RunSummary) -> dict:
-        path = self.root / summary.mode / summary.run_id / "validation-policy.json"
+        path = self.run_folder(summary) / "validation-policy.json"
         try:
             policy = json.loads(path.read_bytes())
         except (FileNotFoundError, ValueError) as error:
@@ -152,7 +141,7 @@ class Checkpoints:
         return policy
 
     def read_verdicts(self, summary: RunSummary) -> Iterator[PairVerdict]:
-        path = self.root / summary.mode / summary.run_id / "validations.jsonl"
+        path = self.run_folder(summary) / "validations.jsonl"
         if not path.exists():
             return
         with path.open(encoding="utf-8") as rows:
@@ -186,7 +175,7 @@ class Checkpoints:
 
         A missing file returns no verdicts, so the completeness check can name every missing pair.
         """
-        path = self.root / summary.mode / summary.run_id / "validations.jsonl"
+        path = self.run_folder(summary) / "validations.jsonl"
         verdicts = []
         seen = set()
         try:
@@ -213,20 +202,18 @@ class Checkpoints:
 
     def read_translations_strict(self, summary: RunSummary) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
         """Read the translations and the SHA-256 of their policy, rejecting a corrupt artifact."""
-        return load_translations_from_directory(self.root / summary.mode / summary.run_id, summary.run_id)
+        return load_translations_from_directory(self.run_folder(summary), summary.run_id)
 
     def save_gate_report(self, summary: RunSummary, report: BatchGateReport) -> None:
         """Write one gate report atomically under the run folder, never in the api-runs root."""
-        directory = self.root / summary.mode / summary.run_id / "gate-reports"
+        directory = self.run_folder(summary) / "gate-reports"
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{report.gate_run_id}.json"
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(report.model_dump_json(), encoding="utf-8")
-        temporary.replace(path)
+        write_text_atomically(path, report.model_dump_json())
 
     def read_gate_reports(self, summary: RunSummary) -> list[BatchGateReport]:
         """Read every valid saved gate report of a run, newest first."""
-        directory = self.root / summary.mode / summary.run_id / "gate-reports"
+        directory = self.run_folder(summary) / "gate-reports"
         if not directory.is_dir():
             return []
         reports = []

@@ -1,4 +1,4 @@
-"""Deterministic checks (5.1) of translated QA pairs against their English sources.
+"""Deterministic checks of translated QA pairs against their English sources.
 
 A flag is a hint for `decide()`, not a verdict.
 """
@@ -7,7 +7,6 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -15,8 +14,10 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from src.translation.glossary import mentions_term, term_spans
+from src.images import image_media_type, resolve_image_path
+from src.translation.glossary import mentions_term, normalize_text, term_spans
 from src.translation.schema import TranslatedPair
+from src.validation.schema import PersistedRuleFlag, RuleField
 
 _AFFIRMATIVE_MARKERS = ("có", "đúng", "vâng", "phải")
 _NEGATIVE_MARKERS = ("không", "chưa", "sai")
@@ -35,18 +36,6 @@ class TranslationRuleSettings(BaseModel):
     )
 
 
-class RuleSeverity(StrEnum):
-    BLOCKING = "blocking"
-    WARNING = "warning"
-
-
-class RuleField(StrEnum):
-    INPUT = "input"
-    QUESTION = "question"
-    ANSWER = "answer"
-    PAIR = "pair"
-
-
 class TranslationRule(StrEnum):
     INPUT = "input"
     MISSING_LABEL = "missing_label"
@@ -57,77 +46,44 @@ class TranslationRule(StrEnum):
     ANSWER_LEAK = "answer_leak"
 
 
-@dataclass(frozen=True, slots=True)
-class RuleFlag:
-    """One rule that a translation triggered, with what triggered it.
-
-    `details` holds entries such as "missing 2.5" and "extra 3" for a number mismatch, and the lowercased words for
-    leftover English.
-    """
-
-    rule: TranslationRule
-    details: tuple[str, ...]
-    severity: RuleSeverity = RuleSeverity.BLOCKING
-    field: RuleField = RuleField.PAIR
-
-
-def check_translation(
-    english_text: str,
-    vietnamese_text: str,
-    settings: TranslationRuleSettings,
-    *,
-    glossary: Mapping[str, str] | None = None,
-) -> list[RuleFlag]:
-    """Check one field against its source and optional English-to-Vietnamese label map."""
-    details_by_rule = {
-        TranslationRule.NUMBER_MISMATCH: _find_number_differences(english_text, vietnamese_text),
-        TranslationRule.LEFTOVER_ENGLISH: _find_english_words(vietnamese_text, settings.english_words),
-    }
-    if glossary:
-        details_by_rule[TranslationRule.ADDED_LABEL] = _added_terms(english_text, vietnamese_text, glossary)
-    return [
-        RuleFlag(
-            rule,
-            details,
-            severity=RuleSeverity.WARNING if rule is TranslationRule.ADDED_LABEL else RuleSeverity.BLOCKING,
-        )
-        for rule, details in details_by_rule.items()
-        if details
-    ]
-
-
 def check_pair(
     pair: TranslatedPair,
     settings: TranslationRuleSettings,
     glossary: Mapping[str, str] | None = None,
     *,
     images_root: Path | None = None,
-) -> list[RuleFlag]:
-    """Check one translated pair across input, numbers, language, labels, answer type and leaks."""
-    flags: list[RuleFlag] = []
-    if input_details := _check_input(pair, images_root):
-        flags.append(RuleFlag(TranslationRule.INPUT, input_details, RuleSeverity.BLOCKING, RuleField.INPUT))
+) -> list[PersistedRuleFlag]:
+    """Check one translated pair across input, numbers, language, labels, answer type and leaks.
 
-    fields = (
-        (RuleField.QUESTION, pair.question_english, pair.question_vietnamese),
-        (RuleField.ANSWER, pair.answer_english, pair.answer_vietnamese),
+    The details of a flag name what triggered it, such as "missing 2.5" and "extra 3" for a number mismatch, and the
+    lowercased words for leftover English.
+    """
+    flags: list[PersistedRuleFlag] = []
+    if input_details := _check_input(pair, images_root):
+        flags.append(PersistedRuleFlag(rule=TranslationRule.INPUT, details=input_details, field="input"))
+
+    fields: tuple[tuple[RuleField, str, str], ...] = (
+        ("question", pair.question_english, pair.question_vietnamese),
+        ("answer", pair.answer_english, pair.answer_vietnamese),
     )
     for field, english, vietnamese in fields:
-        if number_details := _find_number_differences(english, vietnamese):
-            flags.append(RuleFlag(TranslationRule.NUMBER_MISMATCH, number_details, RuleSeverity.BLOCKING, field))
-        english_found = _find_english_words(vietnamese, settings.english_words)
-        if len(english_found) >= settings.min_english_words:
-            flags.append(RuleFlag(TranslationRule.LEFTOVER_ENGLISH, english_found, RuleSeverity.BLOCKING, field))
+        if numbers := _find_number_differences(english, vietnamese):
+            flags.append(PersistedRuleFlag(rule=TranslationRule.NUMBER_MISMATCH, details=numbers, field=field))
+        words = _find_english_words(vietnamese, settings.english_words)
+        if len(words) >= settings.min_english_words:
+            flags.append(PersistedRuleFlag(rule=TranslationRule.LEFTOVER_ENGLISH, details=words, field=field))
         if glossary:
             if missing := _missing_terms(english, vietnamese, glossary):
-                flags.append(RuleFlag(TranslationRule.MISSING_LABEL, missing, RuleSeverity.BLOCKING, field))
+                flags.append(PersistedRuleFlag(rule=TranslationRule.MISSING_LABEL, details=missing, field=field))
             if added := _added_terms(english, vietnamese, glossary):
-                flags.append(RuleFlag(TranslationRule.ADDED_LABEL, added, RuleSeverity.WARNING, field))
+                flags.append(
+                    PersistedRuleFlag(rule=TranslationRule.ADDED_LABEL, details=added, severity="warning", field=field)
+                )
 
     if answer_details := _check_answer_type(pair):
-        flags.append(RuleFlag(TranslationRule.ANSWER_TYPE, answer_details, RuleSeverity.BLOCKING, RuleField.ANSWER))
+        flags.append(PersistedRuleFlag(rule=TranslationRule.ANSWER_TYPE, details=answer_details, field="answer"))
     if leak_details := _check_answer_leak(pair, settings, glossary):
-        flags.append(RuleFlag(TranslationRule.ANSWER_LEAK, leak_details, RuleSeverity.BLOCKING, RuleField.QUESTION))
+        flags.append(PersistedRuleFlag(rule=TranslationRule.ANSWER_LEAK, details=leak_details, field="question"))
     return flags
 
 
@@ -147,38 +103,6 @@ def _check_input(pair: TranslatedPair, images_root: Path | None) -> tuple[str, .
     elif image_media_type(candidate) is None:
         details.append(f"unreadable image {pair.image_reference}")
     return tuple(details)
-
-
-def resolve_image_path(images_root: Path, image_reference: str, image_id: str) -> Path | None:
-    root = images_root.resolve()
-    for relative_name in (image_reference, image_id):
-        candidate = (root / relative_name).resolve()
-        if candidate.is_relative_to(root) and candidate.is_file():
-            return candidate
-    return None
-
-
-def find_image(images_root: Path, image_reference: str, image_id: str) -> tuple[Path, str] | None:
-    """Find a readable image file and its media type, or None when unavailable."""
-    path = resolve_image_path(images_root, image_reference, image_id)
-    if path and (media_type := image_media_type(path)):
-        return path, media_type
-    return None
-
-
-def image_media_type(path: Path) -> str | None:
-    try:
-        with path.open("rb") as image:
-            header = image.read(12)
-    except OSError:
-        return None
-    if header.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if header.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
-        return "image/webp"
-    return None
 
 
 def _missing_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -> tuple[str, ...]:
@@ -231,14 +155,10 @@ def _check_answer_leak(
     if not disease or mentions_term(pair.question_english, disease):
         return ()
     candidates = [
-        target for source, target in (glossary or {}).items() if _normalize_key(source) == _normalize_key(disease)
+        target for source, target in (glossary or {}).items() if normalize_text(source) == normalize_text(disease)
     ]
     candidates.append(disease)
     return tuple(dict.fromkeys(term for term in candidates if mentions_term(pair.question_vietnamese, term)))
-
-
-def _normalize_key(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
 
 def _added_terms(english: str, vietnamese: str, glossary: Mapping[str, str]) -> tuple[str, ...]:

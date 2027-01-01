@@ -49,11 +49,8 @@ def build_item_id(item: GradingItem | TranslatedPair) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
 
-def export_grading_sheet(items: Iterable[GradingItem], path: Path, *, seed: int) -> int:
+def export_grading_sheet(items: Iterable[GradingItem], path: Path, *, seed: int) -> None:
     """Write each distinct translation once, in seeded random order, with empty grade columns.
-
-    Returns:
-        The number of rows written.
 
     Raises:
         FileExistsError: `path` exists. It can hold grades.
@@ -68,7 +65,6 @@ def export_grading_sheet(items: Iterable[GradingItem], path: Path, *, seed: int)
         for item_id in item_ids:
             texts = [_neutralize(value) for value in unique[item_id].model_dump().values()]
             writer.writerow((item_id, *texts, "", ""))
-    return len(item_ids)
 
 
 def load_grades(path: Path, expected_items: Iterable[GradingItem]) -> dict[str, Grade]:

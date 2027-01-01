@@ -30,8 +30,8 @@ class SilverTransformer:
             columns: Mapping from canonical Silver field name to QA source column name.
             metadata: Optional metadata table.
             metadata_columns: Mapping from canonical Silver field name to metadata source column name.
-            qa_key: Original QA join column. Defaults to the mapped image ID.
-            metadata_key: Original metadata join column. Defaults to the mapped image ID.
+            qa_key: Original QA join column. Required with a metadata table.
+            metadata_key: Original metadata join column. Required with a metadata table.
 
         Returns:
             A `(usable, quarantine)` tuple of DuckDB relations on the same connection.
@@ -39,9 +39,6 @@ class SilverTransformer:
         Raises:
             ValueError: A mapping is invalid, missing a required field, or references an unknown source column.
         """
-        if metadata is not None and qa_key is None and metadata_key is None:
-            qa_key = columns.get("image_id")
-            metadata_key = metadata_columns.get("image_id")
         self._validate_mappings(qa, columns, metadata, metadata_columns, qa_key, metadata_key)
         qa_normalized = self._normalize_qa(qa, columns, qa_key)
         if metadata is not None and metadata_key is not None:

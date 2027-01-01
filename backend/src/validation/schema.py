@@ -3,13 +3,13 @@
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.ingestion.curated_pair import Text
 from src.translation.schema import TranslatedPair
 
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 RuleField = Literal["input", "question", "answer", "pair"]
 RuleSeverity = Literal["blocking", "warning"]
 
@@ -52,7 +52,7 @@ class JudgeVote(BaseModel):
 
 
 class PersistedRuleFlag(BaseModel):
-    """Serializable deterministic rule flag compatible with both old and extended RuleFlag."""
+    """Serializable deterministic rule flag."""
 
     model_config = ConfigDict(extra="forbid")
 

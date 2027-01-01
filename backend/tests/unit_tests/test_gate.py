@@ -456,7 +456,7 @@ def test_mismatched_policy_version_fails_checked_text(env):
     assert "policy_version" in result.findings[0].reason
 
 
-def test_tampered_verdict_after_review_passes_7_1_but_fails_checked_text(env):
+def test_tampered_verdict_after_review_passes_completeness_but_fails_checked_text(env):
     reviewed = verdict(translated(env, "p1"), status=VerdictStatus.PENDING, route=VerdictRoute.HUMAN)
     verdicts = [reviewed, *passing_verdicts(env)[1:]]
     items = [decision(env, reviewed, "accepted")]
@@ -609,7 +609,7 @@ def test_unicode_line_separator_in_verdict_and_translation_passes(env):
     assert report.status == "ready_for_audit"
 
 
-def test_duplicate_verdict_fails_7_1_and_names_pair_and_attempt(env):
+def test_duplicate_verdict_fails_completeness_and_names_pair_and_attempt(env):
     verdicts = passing_verdicts(env)
     write_run(env, [*verdicts, verdicts[0]])
 
@@ -668,6 +668,27 @@ def test_distinct_label_answers_merged_into_one_vietnamese_answer_fail(tmp_path)
     assert (result.numerator, result.denominator) == (2, 4)
     assert {finding.pair_id for finding in result.findings} == {"p1", "p2"}
     assert all("merged into one Vietnamese answer" in finding.reason for finding in result.findings)
+
+
+def test_pair_that_breaks_both_merge_rules_counts_once(tmp_path):
+    rows = [
+        row("p1", image_id="shared", split_group_id="grp", answer="rust", answer_type="closed"),
+        row("p2", image_id="shared", split_group_id="grp"),
+        row("p3", answer="scab", answer_type="closed", disease="scab"),
+        row("p4"),
+    ]
+    env = make_env(tmp_path, rows)
+    verdicts = passing_verdicts(env)
+    verdicts[0] = verdict(translated(env, "p1", question_vi="Bệnh gì?", answer_vi="Gỉ sắt."))
+    verdicts[1] = verdict(translated(env, "p2", question_vi="Bệnh gì?", answer_vi="Cháy lá."))
+    verdicts[2] = verdict(translated(env, "p3", answer_vi="Gỉ sắt."))
+    write_run(env, verdicts)
+
+    report = service(env).run_gate(RUN_ID)
+
+    result = by_id(report)["no_incorrect_merges"]
+    assert sorted(finding.pair_id for finding in result.findings) == ["p1", "p1", "p2", "p3"]
+    assert (result.numerator, result.denominator) == (3, 4)
 
 
 def test_edited_text_is_checked_by_no_incorrect_merges(tmp_path):

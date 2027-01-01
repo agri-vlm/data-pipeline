@@ -715,7 +715,7 @@ class PromptsService:
         return translation.get("policy_version") if isinstance(translation, dict) else None
 
     def _run_policy_path(self, summary: RunSummary, kind: PromptKind) -> Path:
-        return self._checkpoints.root / summary.mode / summary.run_id / f"{kind}-policy.json"
+        return self._checkpoints.run_folder(summary) / f"{kind}-policy.json"
 
     def _read_run_policy(self, summary: RunSummary, kind: PromptKind) -> str | None:
         return self._read_policy_field(self._run_policy_path(summary, kind), PROMPT_FIELD[kind])

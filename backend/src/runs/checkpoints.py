@@ -12,7 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic_ai.models.batch import Batch
 
 from src.file_write import write_text_atomically
-from src.runs.schema import PendingBatchesSummary, RunCheckpoint, RunSummary
+from src.runs.schema import PendingBatchesSummary, RunCheckpoint, RunIdentity, RunSummary
 from src.runs.store import RunConflict, load_translations_from_directory
 from src.translation.schema import TranslatedPair
 from src.validation.schema import BatchGateReport, PairVerdict
@@ -25,6 +25,10 @@ _BATCH_ADAPTER = TypeAdapter(Batch)
 class Checkpoints:
     def __init__(self, root: Path):
         self.root = root
+
+    def run_folder(self, identity: RunIdentity) -> Path:
+        """The artifact folder of one run: <root>/<mode>/<run_id>."""
+        return self.root / identity.mode / identity.run_id
 
     def acquire(self, run_id: str) -> TextIO:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -65,7 +69,7 @@ class Checkpoints:
             return None
         if checkpoint.summary.status != "running":
             return None
-        path = self.root / checkpoint.request.mode / checkpoint.request.run_id / "provider-batches.jsonl"
+        path = self.run_folder(checkpoint.request) / "provider-batches.jsonl"
         latest: dict[str, Batch] = {}
         try:
             with path.open("rb") as file:
@@ -141,7 +145,7 @@ class Checkpoints:
         return sorted(summaries, key=lambda summary: summary.started_at or oldest)
 
     def read_policy(self, summary: RunSummary) -> dict:
-        path = self.root / summary.mode / summary.run_id / "validation-policy.json"
+        path = self.run_folder(summary) / "validation-policy.json"
         try:
             policy = json.loads(path.read_bytes())
         except (FileNotFoundError, ValueError) as error:
@@ -151,7 +155,7 @@ class Checkpoints:
         return policy
 
     def read_verdicts(self, summary: RunSummary) -> Iterator[PairVerdict]:
-        path = self.root / summary.mode / summary.run_id / "validations.jsonl"
+        path = self.run_folder(summary) / "validations.jsonl"
         if not path.exists():
             return
         with path.open(encoding="utf-8") as rows:
@@ -185,7 +189,7 @@ class Checkpoints:
 
         A missing file returns no verdicts, so the completeness check can name every missing pair.
         """
-        path = self.root / summary.mode / summary.run_id / "validations.jsonl"
+        path = self.run_folder(summary) / "validations.jsonl"
         verdicts = []
         seen = set()
         try:
@@ -212,18 +216,18 @@ class Checkpoints:
 
     def read_translations_strict(self, summary: RunSummary) -> tuple[dict[tuple[str, int], TranslatedPair], str]:
         """Read the translations and the SHA-256 of their policy, rejecting a corrupt artifact."""
-        return load_translations_from_directory(self.root / summary.mode / summary.run_id, summary.run_id)
+        return load_translations_from_directory(self.run_folder(summary), summary.run_id)
 
     def save_gate_report(self, summary: RunSummary, report: BatchGateReport) -> None:
         """Write one gate report atomically under the run folder, never in the api-runs root."""
-        directory = self.root / summary.mode / summary.run_id / "gate-reports"
+        directory = self.run_folder(summary) / "gate-reports"
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{report.gate_run_id}.json"
         write_text_atomically(path, report.model_dump_json())
 
     def read_gate_reports(self, summary: RunSummary) -> list[BatchGateReport]:
         """Read every valid saved gate report of a run, newest first."""
-        directory = self.root / summary.mode / summary.run_id / "gate-reports"
+        directory = self.run_folder(summary) / "gate-reports"
         if not directory.is_dir():
             return []
         reports = []

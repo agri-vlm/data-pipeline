@@ -140,7 +140,7 @@ class RunService:
     def _open_batch_run(self, checkpoint: RunCheckpoint) -> None:
         """Build the provider batches of a batch run under its run folder, before its task starts."""
         run_id = checkpoint.request.run_id
-        folder = self._checkpoints.root / checkpoint.request.mode / run_id
+        folder = self._checkpoints.run_folder(checkpoint.request)
         self._batches[run_id] = ProviderBatches(
             folder / "provider-batches.jsonl", self._models.values(), self._config.provider_batches.poll_seconds
         )
@@ -151,7 +151,7 @@ class RunService:
         Also clears the metered cache keys, so the re-sent request is metered again. The accumulated
         usage totals stay, so the summary counts both the failed attempt and the successful retry.
         """
-        folder = self._checkpoints.root / checkpoint.request.mode / checkpoint.request.run_id
+        folder = self._checkpoints.run_folder(checkpoint.request)
         for name in ("provider-batches.jsonl", "responses.jsonl"):
             (folder / name).unlink(missing_ok=True)
         checkpoint.metered_cache_keys.clear()
@@ -208,7 +208,7 @@ class RunService:
             self._reconstruct_usage(checkpoint)
         runs = RunStore(self._checkpoints.root / request.mode, config.glossary, self._policy)
         settings = config.translation.model_copy(update={"source": checkpoint.source})
-        folder = self._checkpoints.root / request.mode / request.run_id
+        folder = self._checkpoints.run_folder(request)
         store_context = closing(ResponseStore(folder / "responses.jsonl")) if together else nullcontext(None)
         with store_context as store:
             models = self._wrap_models(checkpoint, self._batches.get(request.run_id), store)
@@ -324,7 +324,7 @@ class RunService:
         summary = checkpoint.summary
         if summary.usage is None:
             return
-        folder = self._checkpoints.root / checkpoint.request.mode / checkpoint.request.run_id
+        folder = self._checkpoints.run_folder(checkpoint.request)
         path = folder / "responses.jsonl"
         if not path.exists():
             return
@@ -391,7 +391,7 @@ class RunService:
             return
         if checkpoint.summary.status in ("completed", "cancelled"):
             return
-        folder = self._checkpoints.root / checkpoint.request.mode / run_id
+        folder = self._checkpoints.run_folder(checkpoint.request)
         if not (folder / "provider-batches.jsonl").exists():
             return
         lock = self._checkpoints.acquire(run_id)

@@ -21,11 +21,11 @@ from src.audits.schema import (
     OpenAudit,
 )
 from src.audits.store import AuditRepository
+from src.images import find_image
 from src.reviews.service import ReviewService
 from src.runs.policy import hash_json
 from src.runs.store import RunConflict
 from src.statistics import calculate_agreement, calculate_hypergeometric_bound
-from src.validation.rules import find_image
 from src.validation.schema import AUDIT_CHECKS, AuditAgreement, GateFinding, GateResult
 
 

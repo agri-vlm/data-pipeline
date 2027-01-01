@@ -14,8 +14,8 @@ import duckdb
 
 from src.file_lock import hold_lock
 from src.identifiers import SHA256_HEX, sha256_file
+from src.images import image_media_type
 from src.ingestion.archive import IMAGE_SUFFIXES, iter_zip_entries
-from src.validation.rules import image_media_type
 
 
 @dataclass(frozen=True, slots=True)

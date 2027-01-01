@@ -9,6 +9,7 @@ from threading import Lock
 import psycopg
 
 from src.app_config import PipelineConfig
+from src.images import find_image
 from src.reviews.schema import Priority, ReviewDecision, ReviewEvidence, ReviewItem
 from src.reviews.store import ReviewRepository
 from src.runs.checkpoints import Checkpoints
@@ -17,7 +18,7 @@ from src.runs.schema import RunSummary
 from src.runs.store import RunConflict
 from src.translation.glossary import match_glossary_terms
 from src.translation.schema import VietnamesePair
-from src.validation.rules import check_pair, find_image
+from src.validation.rules import check_pair
 from src.validation.schema import PairVerdict, PersistedRuleFlag, VerdictRoute, VerdictStatus
 
 

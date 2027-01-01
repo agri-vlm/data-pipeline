@@ -2,7 +2,7 @@
 
 ## Language
 
-Write issues and PRs in Vietnamese, both title and description. Everything in the repository is in English: code, documentation, branch names and commits, including the squash commit.
+Write everything in English: issues, PRs (title and description), code, documentation, branch names and commits, including the squash commit.
 
 ## Workflow
 
@@ -73,7 +73,7 @@ When a requirement changes during the work, edit the issue and comment the reaso
 
 ## Pull requests
 
-Fill in [.github/pull_request_template.md](.github/pull_request_template.md). Follow the same writing rules as issues, and title the PR `<type>(<scope>): <mô tả tiếng Việt>`. GitHub may propose that title as the squash commit subject; replace it with an English one when merging. Give each check one of the three statuses the template defines. A PR that changes a threshold, model or prompt version states it under "Cấu hình và dữ liệu", because it invalidates cached signals and calibration.
+Fill in [.github/pull_request_template.md](.github/pull_request_template.md). Follow the same writing rules as issues, and title the PR `<type>(<scope>): <english description>` so the squash commit subject follows the commit rules directly. Give each check one of the three statuses the template defines. A PR that changes a threshold, model or prompt version states it under "Configuration and data", because it invalidates cached signals and calibration.
 
 ## Progress log
 

@@ -1,25 +1,25 @@
 ---
-name: Lỗi
-about: Báo một lỗi của hệ thống
+name: Bug
+about: Report a system bug
 labels: bug
 ---
 
-<!-- Viết tên và nội dung issue bằng tiếng Việt. Viết câu ngắn. Mỗi câu nói một ý. Không dán mật khẩu, khóa API hoặc dữ liệu riêng tư. -->
+<!-- Write the issue title and body in English. Use short sentences with one idea each. Do not paste passwords, API keys or private data. -->
 
-## Vấn đề
+## Problem
 
-<!-- Lỗi gì xảy ra? Lỗi ảnh hưởng đến ai? -->
+<!-- What fails and who does it affect? -->
 
-## Các bước gây ra lỗi
+## Steps to reproduce
 
 1.
 
-## Kết quả
+## Result
 
-| Mong đợi | Thực tế |
+| Expected | Actual |
 |---|---|
 |  |  |
 
-## Ghi chú kỹ thuật
+## Technical notes
 
-<!-- Ghi commit, cấu hình và thông báo lỗi. -->
+<!-- Record the commit, configuration and error message. -->

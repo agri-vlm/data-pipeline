@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.file_write import write_text_atomically
 from src.prompts.schema import PromptKind, PromptOrigin
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,4 @@ class PromptStore:
 
     def _write(self, path: Path, content: str) -> None:
         self._root.mkdir(parents=True, exist_ok=True)
-        temporary = path.parent / (path.name + ".tmp")
-        temporary.write_text(content, encoding="utf-8")
-        os.replace(temporary, path)
+        write_text_atomically(path, content)

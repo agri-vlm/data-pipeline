@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from src.file_write import write_text_atomically
+
 
 class SettingsStore:
     """Read and write the saved choices atomically in the settings folder."""
@@ -21,6 +23,4 @@ class SettingsStore:
         """Write the choices atomically: a temporary file, then a rename over the target."""
         self._root.mkdir(parents=True, exist_ok=True)
         path = self._root / "model-choices.json"
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(choices, indent=2), encoding="utf-8")
-        temporary.replace(path)
+        write_text_atomically(path, json.dumps(choices, indent=2))

@@ -11,6 +11,7 @@ from typing import TextIO
 from pydantic import TypeAdapter, ValidationError
 from pydantic_ai.models.batch import Batch
 
+from src.file_write import write_text_atomically
 from src.runs.schema import PendingBatchesSummary, RunCheckpoint, RunSummary
 from src.runs.store import RunConflict, load_translations_from_directory
 from src.translation.schema import TranslatedPair
@@ -92,11 +93,9 @@ class Checkpoints:
     def save(self, checkpoint: RunCheckpoint) -> None:
         """Save the checkpoint without the derived pending_batches, which load() recomputes."""
         path = self.root / f"{checkpoint.request.run_id}.json"
-        temporary = path.with_suffix(".tmp")
         # pending_batches is derived from provider-batches.jsonl on load; never persist it.
         checkpoint.summary.pending_batches = None
-        temporary.write_text(checkpoint.model_dump_json(), encoding="utf-8")
-        temporary.replace(path)
+        write_text_atomically(path, checkpoint.model_dump_json())
 
     def get_summary(self, run_id: str) -> RunSummary | None:
         checkpoint = self.load(run_id)
@@ -220,9 +219,7 @@ class Checkpoints:
         directory = self.root / summary.mode / summary.run_id / "gate-reports"
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{report.gate_run_id}.json"
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(report.model_dump_json(), encoding="utf-8")
-        temporary.replace(path)
+        write_text_atomically(path, report.model_dump_json())
 
     def read_gate_reports(self, summary: RunSummary) -> list[BatchGateReport]:
         """Read every valid saved gate report of a run, newest first."""

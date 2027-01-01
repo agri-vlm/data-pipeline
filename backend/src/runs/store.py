@@ -10,6 +10,7 @@ from typing import Literal, TextIO
 
 from pydantic import ValidationError
 
+from src.file_write import write_text_atomically
 from src.runs.policy import ActivePolicy, hash_json
 from src.translation.glossary import GlossarySettings
 from src.translation.schema import TranslatedPair
@@ -96,9 +97,7 @@ class RunStore:
             if has_rows:
                 rows = "translations" if stage == "translation" else "verdicts"
                 raise RunConflict(f"Missing policy for existing {rows}. Start a new run.")
-            temporary = path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(policy, ensure_ascii=False, indent=2), encoding="utf-8")
-            temporary.replace(path)
+            write_text_atomically(path, json.dumps(policy, ensure_ascii=False, indent=2))
             return
         try:
             existing = json.loads(path.read_text(encoding="utf-8"))

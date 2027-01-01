@@ -18,6 +18,7 @@ from src.calibration.grading_sheet import Grade, GradingItem, export_grading_she
 from src.calibration.report import render_report
 from src.calibration.sample_division import divide_sample
 from src.calibration.schema import CalibrationError, CalibrationSettings
+from src.file_write import write_text_atomically
 from src.identifiers import sha256_file
 from src.inference.cached_model import ResponseStore
 from src.ingestion.curated_pair import list_pair_ids, load_pairs
@@ -252,6 +253,4 @@ class RunDirectory:
 
     @staticmethod
     def _write(path: Path, content: dict[str, Any]) -> None:
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(path)
+        write_text_atomically(path, json.dumps(content, ensure_ascii=False, indent=2))

@@ -70,7 +70,9 @@ class PipelineRuntimes:
     ) -> None:
         self._yaml_config = yaml_config
         # Read the locked file only at startup. A later edit of the file must not turn production on or off.
-        self._yaml_policy = RunDirectory.active_policy(yaml_config, config_path, data_dir=yaml_config.app.data_dir)
+        self._yaml_policy, _ = RunDirectory.verify_active_policy(
+            yaml_config, config_path, data_dir=yaml_config.app.data_dir
+        )
         self._datasets = datasets
         self._checkpoints = checkpoints
         self._reviews = reviews

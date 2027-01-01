@@ -161,19 +161,13 @@ class RunDirectory:
         return locked["translation"]["policy_version"]
 
     @classmethod
-    def active_policy(cls, config: PipelineConfig, path: Path, data_dir: Path | None = None) -> ActivePolicy | None:
-        """Only a successful final test can enable production with the exact file it wrote."""
-        policy, _ = cls.verify_active_policy(config, path, data_dir=data_dir)
-        return policy
-
-    @classmethod
     def verify_active_policy(
-        cls, config: PipelineConfig, path: Path, data_dir: Path | None = None
+        cls, config: PipelineConfig, path: Path, data_dir: Path
     ) -> tuple[ActivePolicy | None, str | None]:
         """Return the verified policy, or None with the reason the file is ineligible.
 
         `data_dir` is the trusted data directory of the caller. A locked file can omit
-        `app.data_dir`, so the caller's directory decides where the run state lives.
+        `app.data_dir`, so `data_dir` decides where the run state lives.
         """
         if not (config.calibration and config.translation and config.validation and config.glossary):
             return None, "The config lacks the calibration, translation, validation or glossary section"
@@ -185,8 +179,7 @@ class RunDirectory:
         seated_models = [config.models[role].model for role in seated_roles if role in config.models]
         if len(seated_models) != len(seated_roles) or len(set(seated_models)) != len(seated_models):
             return None, "The locked config seats one model in several roles"
-        root = data_dir if data_dir is not None else config.app.data_dir
-        directory = cls(root / "calibration", path.resolve().parent.name)
+        directory = cls(data_dir / "calibration", path.resolve().parent.name)
         if path.resolve() != (directory.path / "locked.yaml").resolve():
             return None, "The locked file sits outside its calibration run directory"
         try:

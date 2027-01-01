@@ -37,7 +37,7 @@ OpenAI is the only supported provider; any other stops startup.
 |---|---|
 | `uv run uvicorn src.main:app --reload` | Serve the app at `http://localhost:8000`; feature endpoints under `/api/v1`, API docs at `/docs` |
 | `uv run pre-commit run --all-files` | Hygiene checks, Ruff fix and format on every tracked file |
-| `uv run pytest` | Run the tests. The PostgreSQL and browser tests skip without a warning. For the full suite, see [Test the console offline](#test-the-console-offline) |
+| `uv run pytest` | Run the tests. Pytest skips the PostgreSQL and browser tests when their setup is missing. For the full suite, see [Test the console offline](#test-the-console-offline) |
 
 ## Export the question table
 

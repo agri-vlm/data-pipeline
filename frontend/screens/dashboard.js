@@ -50,7 +50,9 @@ function sourceName(id) {
   return pipeline.datasets.filter(d => d.name === name).length > 1 ? `${name} (${id.slice(0, 4)})` : name;
 }
 const runStart = run => run.started_at ? new Date(run.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-const describeRun = run => [modeName(run), runStart(run)].filter(Boolean).join(', ');
+const describeRun = run => [modeName(run), run.delivery === 'batch' ? 'Batch delivery' : '', runStart(run)].filter(Boolean).join(', ');
+// The delivery of a run stays visible in the history, next to its type.
+const deliveryTag = run => run.delivery === 'batch' ? ' <span class="tag t-info">Batch</span>' : '';
 const isNamed = run => !/^run_[0-9a-f-]{36}$/.test(run.run_id);
 // An automatic ID shows as a number. The API lists the newest run first, so the oldest run is number 1.
 const runName = run => isNamed(run) ? run.run_id : `Run ${fmt(pipeline.runs.length - pipeline.runs.findIndex(item => item.run_id === run.run_id))}`;
@@ -141,7 +143,7 @@ function renderHistory() {
   const { source } = edaState();
   const rows = pipeline.runs.filter(run => !source || run.dataset_id === source).map(run => `<tr>
     <td class="id"><a href="#/dashboard?run=${encodeURIComponent(run.run_id)}" title="${esc(run.run_id)}">${esc(runName(run))}</a></td>
-    <td class="one-line">${modeName(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
+    <td class="one-line">${modeName(run)}${deliveryTag(run)}</td><td class="one-line">${runStart(run)}</td><td>${status(run.status.toUpperCase())}</td>
     <td class="id" title="${esc(run.dataset_id)}">${esc(sourceName(run.dataset_id))}</td>
     <td>${renderResult(run)}</td><td class="num">${renderCost(run)}</td></tr>`).join('');
   const list = `${serviceStrip()}${head('Dashboard', '',
@@ -166,13 +168,17 @@ function renderRunProgress(run) {
     <span>${label} <b>${fmt(count)} / ${fmt(total)}</b></span>
     <div class="run-meter" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${total}"
       aria-valuenow="${count}" style="--parts:${Math.min(60, total)}"><i style="width:${100 * count / total}%"></i></div></div>`;
+  // A batch run waits on the provider between chunks. Say so, so the wait is not read as a hang.
+  const batches = run.pending_batches;
+  const pending = batches ? `<p class="run-meta" role="status">Waiting on the provider Batch API: <b>${fmt(batches.count)}</b> pending ${batches.count === 1 ? 'batch' : 'batches'}${batches.phase ? ` (${esc(batches.phase.replaceAll('_', ' '))})` : ''}.${batches.oldest_created_at ? ` Oldest submitted ${esc(runStart({ started_at: batches.oldest_created_at }))}.` : ''} The run waits for the provider. It is not hung.</p>` : '';
   return `<section class="run-progress" data-phase="${running ? phase : ''}">
     <div class="row" role="status">${status(run.status.toUpperCase())}<span class="muted">${activity}</span>
       <strong>${Math.floor(100 * validated / total)}%</strong></div>
     ${track('Translated', translated, 'gen')}${track('Validated', validated, 'val')}
+    ${pending}
     ${run.usage?.length ? `<ul class="run-usage">${run.usage.map(usage => `<li><b>${esc(usage.model)}</b>
       <span>${fmt(usage.input_tokens)} input tokens, ${fmt(usage.output_tokens)} output tokens</span>
-      <span>${usage.cost_usd === null ? 'No price in the configuration' : `Estimated cost ${usd(usage.cost_usd)}`}</span></li>`).join('')}</ul>` : ''}
+      <span>${usage.cost_usd === null ? 'No price in the configuration' : `Estimated cost ${usd(usage.cost_usd)}${run.delivery === 'batch' ? ' at the batch rate' : ''}`}</span></li>`).join('')}</ul>` : ''}
     ${run.error ? `<p role="alert">${esc(run.error)}</p>` : ''}
     </section>`;
 }
@@ -239,8 +245,12 @@ function renderPairActivity(run) {
 function renderRun() {
   const run = pipeline.run;
   const running = run?.status === 'running';
+  // A failed batch run can still hold pending provider batches, so it offers both actions.
+  const orphaned = run?.status === 'failed' && run?.delivery === 'batch';
   const control = run && run.status !== 'completed' ?
-    `<button class="btn primary" data-act="pipeline_control" data-id="${running ? 'cancel' : 'resume'}" ${pipeline.pending ? 'disabled' : ''}>${running ? 'Cancel' : 'Resume'}</button>` : '';
+    `<button class="btn primary" data-act="pipeline_control" data-id="${running ? 'cancel' : 'resume'}" ${pipeline.pending ? 'disabled' : ''}>${running ? 'Cancel' : 'Resume'}</button>` +
+    (orphaned ? `<button class="btn" data-act="pipeline_control" data-id="cancel" title="Cancel the pending provider batches. Completed results are kept." ${pipeline.pending ? 'disabled' : ''}>Cancel batches</button>` : '')
+    : '';
   const title = run ? runName(run) : 'Run';
   const policy = run?.policy_version ? ', policy ' + esc(run.policy_version) : '';
   const promptLinks = pipeline.runLinks

@@ -168,8 +168,7 @@ class ReviewService:
             or policy.get("images_root") != (str(settings.images_root) if settings.images_root else None)
         ):
             raise RunConflict("Restore the original validation policy before reviewing this run.")
-        flags = check_pair(pair, rules, self._load_glossary(policy), images_root=settings.images_root)
-        return [PersistedRuleFlag.model_validate(flag, from_attributes=True) for flag in flags]
+        return check_pair(pair, rules, self._load_glossary(policy), images_root=settings.images_root)
 
     def apply_counts(self, summaries: list[RunSummary]) -> None:
         pending = {summary.run_id: summary for summary in summaries if summary.counts_by_status.get("pending")}

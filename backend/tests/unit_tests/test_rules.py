@@ -5,24 +5,18 @@ import pytest
 
 from src.app_config import load_pipeline_config
 from src.translation.schema import TranslatedPair
-from src.validation.rules import (
-    RuleField,
-    RuleFlag,
-    RuleSeverity,
-    TranslationRule,
-    TranslationRuleSettings,
-    check_pair,
-)
+from src.validation.rules import TranslationRule, TranslationRuleSettings, check_pair
+from src.validation.schema import PersistedRuleFlag
 
 DEFAULT_SETTINGS = load_pipeline_config(Path("configs/default.yaml")).translation_rules
 
 
 def number_mismatch(*details):
-    return [RuleFlag(TranslationRule.NUMBER_MISMATCH, details, field=RuleField.QUESTION)]
+    return [PersistedRuleFlag(rule=TranslationRule.NUMBER_MISMATCH, details=details, field="question")]
 
 
 def leftover_english(*details):
-    return [RuleFlag(TranslationRule.LEFTOVER_ENGLISH, details, field=RuleField.QUESTION)]
+    return [PersistedRuleFlag(rule=TranslationRule.LEFTOVER_ENGLISH, details=details, field="question")]
 
 
 @pytest.mark.parametrize(
@@ -122,11 +116,11 @@ def test_word_that_could_never_match_is_rejected(word):
 def test_added_labels_are_checked_per_field():
     terms = {"tea": "chè", "red leaf spot": "đốm lá đỏ"}
     assert check_question("What disease?", "Chè bị đốm lá đỏ?", glossary=terms) == [
-        RuleFlag(
-            TranslationRule.ADDED_LABEL,
-            ("chè", "đốm lá đỏ"),
-            severity=RuleSeverity.WARNING,
-            field=RuleField.QUESTION,
+        PersistedRuleFlag(
+            rule=TranslationRule.ADDED_LABEL,
+            details=("chè", "đốm lá đỏ"),
+            severity="warning",
+            field="question",
         )
     ]
     assert not check_question("Red LEAF spot", "Đốm lá đỏ", glossary=terms)
@@ -140,7 +134,9 @@ def test_disease_from_answer_is_flagged_when_inserted_into_question():
         glossary=glossary,
     )
     assert flags == [
-        RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",), severity=RuleSeverity.WARNING, field=RuleField.QUESTION)
+        PersistedRuleFlag(
+            rule=TranslationRule.ADDED_LABEL, details=("phấn trắng",), severity="warning", field="question"
+        )
     ]
     assert not check_question("It is powdery mildew.", "Đây là phấn trắng.", glossary=glossary)
 
@@ -150,7 +146,7 @@ def test_shared_translations_and_nested_terms_do_not_raise_duplicate_warnings():
     assert not check_question("Burned leaf", "Cháy lá", glossary=glossary)
     assert not check_question("Gray blight", "Cháy lá xám", glossary=glossary)
     assert check_question("Gray blight", "Cháy lá xám và cháy lá", glossary=glossary) == [
-        RuleFlag(TranslationRule.ADDED_LABEL, ("cháy lá",), severity=RuleSeverity.WARNING, field=RuleField.QUESTION)
+        PersistedRuleFlag(rule=TranslationRule.ADDED_LABEL, details=("cháy lá",), severity="warning", field="question")
     ]
 
 
@@ -158,9 +154,9 @@ def test_rule_settings_and_flag_defaults():
     settings = TranslationRuleSettings(english_words=["leaf"])
     assert settings.min_english_words == 1
     assert settings.diagnosis_question_types == frozenset({"diagnosis", "specific disease identification"})
-    flag = RuleFlag(TranslationRule.NUMBER_MISMATCH, ("missing 1",))
-    assert flag.severity == RuleSeverity.BLOCKING
-    assert flag.field == RuleField.PAIR
+    flag = PersistedRuleFlag(rule=TranslationRule.NUMBER_MISMATCH, details=("missing 1",))
+    assert flag.severity == "blocking"
+    assert flag.field == "pair"
     assert {rule.value for rule in TranslationRule} == {
         "input",
         "missing_label",
@@ -210,18 +206,18 @@ def check_question(english_text, vietnamese_text, settings=DEFAULT_SETTINGS, *, 
 def test_check_pair_flags_blank_fields_and_bad_images(tmp_path):
     blank = make_pair().model_copy(update={"answer_vietnamese": "   "})
     assert check_pair(blank, DEFAULT_SETTINGS) == [
-        RuleFlag(TranslationRule.INPUT, ("empty answer_vietnamese",), RuleSeverity.BLOCKING, RuleField.INPUT)
+        PersistedRuleFlag(rule=TranslationRule.INPUT, details=("empty answer_vietnamese",), field="input")
     ]
 
     pair = make_pair()
     assert check_pair(pair, DEFAULT_SETTINGS, images_root=tmp_path) == [
-        RuleFlag(TranslationRule.INPUT, ("missing image img1.jpg",), RuleSeverity.BLOCKING, RuleField.INPUT)
+        PersistedRuleFlag(rule=TranslationRule.INPUT, details=("missing image img1.jpg",), field="input")
     ]
 
     bad_image = tmp_path / "img1.jpg"
     bad_image.write_bytes(b"not an image")
     assert check_pair(pair, DEFAULT_SETTINGS, images_root=tmp_path) == [
-        RuleFlag(TranslationRule.INPUT, ("unreadable image img1.jpg",), RuleSeverity.BLOCKING, RuleField.INPUT)
+        PersistedRuleFlag(rule=TranslationRule.INPUT, details=("unreadable image img1.jpg",), field="input")
     ]
 
     bad_image.unlink()
@@ -249,17 +245,15 @@ def test_check_pair_separates_question_and_answer_fields_for_numbers_and_english
     )
     flags = check_pair(pair, settings)
     assert flags == [
-        RuleFlag(
-            TranslationRule.NUMBER_MISMATCH,
-            ("missing 3", "extra 2"),
-            RuleSeverity.BLOCKING,
-            RuleField.QUESTION,
+        PersistedRuleFlag(
+            rule=TranslationRule.NUMBER_MISMATCH,
+            details=("missing 3", "extra 2"),
+            field="question",
         ),
-        RuleFlag(
-            TranslationRule.LEFTOVER_ENGLISH,
-            ("leaf", "spot"),
-            RuleSeverity.BLOCKING,
-            RuleField.ANSWER,
+        PersistedRuleFlag(
+            rule=TranslationRule.LEFTOVER_ENGLISH,
+            details=("leaf", "spot"),
+            field="answer",
         ),
     ]
 
@@ -288,7 +282,7 @@ def test_check_pair_missing_and_added_labels_with_shared_translation_and_warning
     )
     flags = check_pair(pair, DEFAULT_SETTINGS, glossary=glossary)
     assert flags == [
-        RuleFlag(TranslationRule.MISSING_LABEL, ("cháy lá",), RuleSeverity.BLOCKING, RuleField.QUESTION),
+        PersistedRuleFlag(rule=TranslationRule.MISSING_LABEL, details=("cháy lá",), field="question"),
     ]
 
     added_pair = make_pair(
@@ -298,7 +292,12 @@ def test_check_pair_missing_and_added_labels_with_shared_translation_and_warning
         answer_vietnamese="Hình bầu dục.",
     )
     flags = check_pair(added_pair, DEFAULT_SETTINGS, glossary=glossary)
-    assert RuleFlag(TranslationRule.ADDED_LABEL, ("phấn trắng",), RuleSeverity.WARNING, RuleField.QUESTION) in flags
+    assert (
+        PersistedRuleFlag(
+            rule=TranslationRule.ADDED_LABEL, details=("phấn trắng",), severity="warning", field="question"
+        )
+        in flags
+    )
 
 
 @pytest.mark.parametrize(
@@ -325,11 +324,11 @@ def test_check_pair_answer_type(answer_english, answer_vietnamese, answer_type, 
         answer_vietnamese=answer_vietnamese,
         answer_type=answer_type,
     )
-    flags = [flag for flag in check_pair(pair, DEFAULT_SETTINGS) if flag.rule is TranslationRule.ANSWER_TYPE]
+    flags = [flag for flag in check_pair(pair, DEFAULT_SETTINGS) if flag.rule == TranslationRule.ANSWER_TYPE]
     assert bool(flags) is expected_flagged
     if expected_flagged:
-        assert flags[0].severity is RuleSeverity.BLOCKING
-        assert flags[0].field is RuleField.ANSWER
+        assert flags[0].severity == "blocking"
+        assert flags[0].field == "answer"
 
 
 def test_check_pair_answer_leak_flags_diagnosis_but_protects_comparison():
@@ -343,9 +342,9 @@ def test_check_pair_answer_leak_flags_diagnosis_but_protects_comparison():
     flags = [
         flag
         for flag in check_pair(leaked_vi, DEFAULT_SETTINGS, glossary=glossary)
-        if flag.rule is TranslationRule.ANSWER_LEAK
+        if flag.rule == TranslationRule.ANSWER_LEAK
     ]
-    assert flags == [RuleFlag(TranslationRule.ANSWER_LEAK, ("phấn trắng",), RuleSeverity.BLOCKING, RuleField.QUESTION)]
+    assert flags == [PersistedRuleFlag(rule=TranslationRule.ANSWER_LEAK, details=("phấn trắng",), field="question")]
 
     leaked_en = make_pair(
         question_type="specific disease identification",
@@ -355,11 +354,9 @@ def test_check_pair_answer_leak_flags_diagnosis_but_protects_comparison():
     flags = [
         flag
         for flag in check_pair(leaked_en, DEFAULT_SETTINGS, glossary=glossary)
-        if flag.rule is TranslationRule.ANSWER_LEAK
+        if flag.rule == TranslationRule.ANSWER_LEAK
     ]
-    assert flags == [
-        RuleFlag(TranslationRule.ANSWER_LEAK, ("powdery mildew",), RuleSeverity.BLOCKING, RuleField.QUESTION)
-    ]
+    assert flags == [PersistedRuleFlag(rule=TranslationRule.ANSWER_LEAK, details=("powdery mildew",), field="question")]
 
     comparison = make_pair(
         question_type="diagnosis",
@@ -369,7 +366,7 @@ def test_check_pair_answer_leak_flags_diagnosis_but_protects_comparison():
     assert not [
         flag
         for flag in check_pair(comparison, DEFAULT_SETTINGS, glossary=glossary)
-        if flag.rule is TranslationRule.ANSWER_LEAK
+        if flag.rule == TranslationRule.ANSWER_LEAK
     ]
 
     non_diagnosis = make_pair(
@@ -380,7 +377,7 @@ def test_check_pair_answer_leak_flags_diagnosis_but_protects_comparison():
     assert not [
         flag
         for flag in check_pair(non_diagnosis, DEFAULT_SETTINGS, glossary=glossary)
-        if flag.rule is TranslationRule.ANSWER_LEAK
+        if flag.rule == TranslationRule.ANSWER_LEAK
     ]
 
 
@@ -396,7 +393,7 @@ def test_missing_label_ignores_shorter_english_term_covered_by_longer_phrase():
     assert not [
         flag
         for flag in check_pair(pair, DEFAULT_SETTINGS, glossary=glossary)
-        if flag.rule is TranslationRule.MISSING_LABEL
+        if flag.rule == TranslationRule.MISSING_LABEL
     ]
 
 

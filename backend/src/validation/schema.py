@@ -52,7 +52,7 @@ class JudgeVote(BaseModel):
 
 
 class PersistedRuleFlag(BaseModel):
-    """Serializable deterministic rule flag compatible with both old and extended RuleFlag."""
+    """Serializable deterministic rule flag."""
 
     model_config = ConfigDict(extra="forbid")
 

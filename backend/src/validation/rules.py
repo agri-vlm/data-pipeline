@@ -7,7 +7,6 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -18,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from src.images import image_media_type, resolve_image_path
 from src.translation.glossary import mentions_term, normalize_text, term_spans
 from src.translation.schema import TranslatedPair
+from src.validation.schema import PersistedRuleFlag, RuleField
 
 _AFFIRMATIVE_MARKERS = ("có", "đúng", "vâng", "phải")
 _NEGATIVE_MARKERS = ("không", "chưa", "sai")
@@ -36,18 +36,6 @@ class TranslationRuleSettings(BaseModel):
     )
 
 
-class RuleSeverity(StrEnum):
-    BLOCKING = "blocking"
-    WARNING = "warning"
-
-
-class RuleField(StrEnum):
-    INPUT = "input"
-    QUESTION = "question"
-    ANSWER = "answer"
-    PAIR = "pair"
-
-
 class TranslationRule(StrEnum):
     INPUT = "input"
     MISSING_LABEL = "missing_label"
@@ -58,52 +46,44 @@ class TranslationRule(StrEnum):
     ANSWER_LEAK = "answer_leak"
 
 
-@dataclass(frozen=True, slots=True)
-class RuleFlag:
-    """One rule that a translation triggered, with what triggered it.
-
-    `details` holds entries such as "missing 2.5" and "extra 3" for a number mismatch, and the lowercased words for
-    leftover English.
-    """
-
-    rule: TranslationRule
-    details: tuple[str, ...]
-    severity: RuleSeverity = RuleSeverity.BLOCKING
-    field: RuleField = RuleField.PAIR
-
-
 def check_pair(
     pair: TranslatedPair,
     settings: TranslationRuleSettings,
     glossary: Mapping[str, str] | None = None,
     *,
     images_root: Path | None = None,
-) -> list[RuleFlag]:
-    """Check one translated pair across input, numbers, language, labels, answer type and leaks."""
-    flags: list[RuleFlag] = []
-    if input_details := _check_input(pair, images_root):
-        flags.append(RuleFlag(TranslationRule.INPUT, input_details, RuleSeverity.BLOCKING, RuleField.INPUT))
+) -> list[PersistedRuleFlag]:
+    """Check one translated pair across input, numbers, language, labels, answer type and leaks.
 
-    fields = (
-        (RuleField.QUESTION, pair.question_english, pair.question_vietnamese),
-        (RuleField.ANSWER, pair.answer_english, pair.answer_vietnamese),
+    The details of a flag name what triggered it, such as "missing 2.5" and "extra 3" for a number mismatch, and the
+    lowercased words for leftover English.
+    """
+    flags: list[PersistedRuleFlag] = []
+    if input_details := _check_input(pair, images_root):
+        flags.append(PersistedRuleFlag(rule=TranslationRule.INPUT, details=input_details, field="input"))
+
+    fields: tuple[tuple[RuleField, str, str], ...] = (
+        ("question", pair.question_english, pair.question_vietnamese),
+        ("answer", pair.answer_english, pair.answer_vietnamese),
     )
     for field, english, vietnamese in fields:
-        if number_details := _find_number_differences(english, vietnamese):
-            flags.append(RuleFlag(TranslationRule.NUMBER_MISMATCH, number_details, RuleSeverity.BLOCKING, field))
-        english_found = _find_english_words(vietnamese, settings.english_words)
-        if len(english_found) >= settings.min_english_words:
-            flags.append(RuleFlag(TranslationRule.LEFTOVER_ENGLISH, english_found, RuleSeverity.BLOCKING, field))
+        if numbers := _find_number_differences(english, vietnamese):
+            flags.append(PersistedRuleFlag(rule=TranslationRule.NUMBER_MISMATCH, details=numbers, field=field))
+        words = _find_english_words(vietnamese, settings.english_words)
+        if len(words) >= settings.min_english_words:
+            flags.append(PersistedRuleFlag(rule=TranslationRule.LEFTOVER_ENGLISH, details=words, field=field))
         if glossary:
             if missing := _missing_terms(english, vietnamese, glossary):
-                flags.append(RuleFlag(TranslationRule.MISSING_LABEL, missing, RuleSeverity.BLOCKING, field))
+                flags.append(PersistedRuleFlag(rule=TranslationRule.MISSING_LABEL, details=missing, field=field))
             if added := _added_terms(english, vietnamese, glossary):
-                flags.append(RuleFlag(TranslationRule.ADDED_LABEL, added, RuleSeverity.WARNING, field))
+                flags.append(
+                    PersistedRuleFlag(rule=TranslationRule.ADDED_LABEL, details=added, severity="warning", field=field)
+                )
 
     if answer_details := _check_answer_type(pair):
-        flags.append(RuleFlag(TranslationRule.ANSWER_TYPE, answer_details, RuleSeverity.BLOCKING, RuleField.ANSWER))
+        flags.append(PersistedRuleFlag(rule=TranslationRule.ANSWER_TYPE, details=answer_details, field="answer"))
     if leak_details := _check_answer_leak(pair, settings, glossary):
-        flags.append(RuleFlag(TranslationRule.ANSWER_LEAK, leak_details, RuleSeverity.BLOCKING, RuleField.QUESTION))
+        flags.append(PersistedRuleFlag(rule=TranslationRule.ANSWER_LEAK, details=leak_details, field="question"))
     return flags
 
 

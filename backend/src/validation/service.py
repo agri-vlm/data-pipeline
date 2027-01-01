@@ -19,7 +19,6 @@ from src.validation.judges import JudgePanel
 from src.validation.rules import TranslationRuleSettings, check_pair
 from src.validation.schema import (
     PairVerdict,
-    PersistedRuleFlag,
     ValidationRequest,
     ValidationSettings,
     ValidationSummary,
@@ -191,8 +190,7 @@ class ValidationService:
         return request.pair_ids
 
     async def _evaluate(self, pair: TranslatedPair, glossary: Mapping[str, str]) -> PairVerdict:
-        flags = check_pair(pair, self._rule_settings, glossary, images_root=self._settings.images_root)
-        rule_flags = [PersistedRuleFlag.model_validate(flag, from_attributes=True) for flag in flags]
+        rule_flags = check_pair(pair, self._rule_settings, glossary, images_root=self._settings.images_root)
         judges_skipped = any(flag.severity == "blocking" for flag in rule_flags)
         judge_votes = [] if judges_skipped else await self._judges.evaluate(pair, glossary, rule_flags)
 

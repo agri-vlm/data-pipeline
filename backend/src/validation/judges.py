@@ -15,7 +15,6 @@ from src.inference.provider_batches import BatchInterrupted
 from src.runs.policy import describe_model
 from src.translation.glossary import match_glossary_terms
 from src.translation.schema import TranslatedPair
-from src.validation.rules import RuleFlag
 from src.validation.schema import JudgeVote, PersistedRuleFlag, Text
 
 
@@ -53,7 +52,7 @@ class JudgePanel:
         self,
         pair: TranslatedPair,
         glossary: Mapping[str, str] | None = None,
-        warning_flags: Sequence[RuleFlag | PersistedRuleFlag] = (),
+        warning_flags: Sequence[PersistedRuleFlag] = (),
     ) -> list[JudgeVote]:
         """Collect one independent vote per role while preserving configured role order."""
         payload: dict[str, object] = {

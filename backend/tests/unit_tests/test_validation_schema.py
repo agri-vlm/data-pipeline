@@ -3,7 +3,6 @@
 import pytest
 from pydantic import ValidationError
 
-from src.validation.rules import RuleField, RuleFlag, TranslationRule
 from src.validation.schema import (
     JudgeVote,
     PairVerdict,
@@ -74,17 +73,10 @@ def test_judge_vote_rejects_inconsistent_fields(payload):
         JudgeVote.model_validate(payload)
 
 
-def test_persisted_rule_flag_defaults_and_converts_rule_flag():
+def test_persisted_rule_flag_defaults():
     flag = PersistedRuleFlag(rule="number_mismatch", details=("missing 2",))
     assert flag.severity == "blocking"
     assert flag.field == "pair"
-
-    rule = RuleFlag(TranslationRule.LEFTOVER_ENGLISH, ("spot",), field=RuleField.ANSWER)
-    converted = PersistedRuleFlag.model_validate(rule, from_attributes=True)
-    assert converted.rule == "leftover_english"
-    assert converted.details == ("spot",)
-    assert converted.severity == "blocking"
-    assert converted.field == "answer"
 
 
 def test_pair_verdict_forbids_votes_when_judges_skipped():

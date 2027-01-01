@@ -1,5 +1,14 @@
 # Progress
 
+### 2027-01-01 18:16 UTC+07:00 — Name the batch checks instead of numbering them
+
+| Commit | Change |
+|---|---|
+| `1fc6894` refactor(validation)!: name the batch checks instead of numbering them | Renamed the gate checks `7.1` to `one_result_per_pair` and `7.6` to `error_rate_group_2` in the code, the console and the tests. Removed the unused `GATES` list from `frontend/data.js`. The API skips saved reports that have the old IDs. |
+| `b58b3f4` docs: remove the diagram step numbers from the checks | Removed the check numbers and the stage step numbers from the architecture pages. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, 825 backend tests with PostgreSQL and 41 Playwright Chromium tests passed.
+
 ### 2027-01-01 16:12 UTC+07:00 — Blind audit of a batch sample (#39)
 
 | Commit | Change |
@@ -97,14 +106,3 @@ Check: `node --check` passed for `frontend/screens/sources.js`, Python syntax ch
 | `6b3a608` docs(ids): document uuidv7 ids and review display keys | Documented `display_id`, `gate_<uuid7>` and automatic `run_<uuid7>` formats. |
 
 Check: `uv run pre-commit run --all-files`, `node --check`, and 565/565 pytest tests (including PostgreSQL and Playwright Chromium, 0 skipped) passed; independent review found 0 blocking issues.
-
-### 2026-12-31 12:54 UTC+07:00 — System requirements (FR/NFR) and architecture docs alignment
-
-| Commit | Change |
-|---|---|
-| `ee7cdb1` docs: add functional and non-functional requirements | Added `docs/architecture/requirements.md` with 40 FRs and 22 NFRs linked from `docs/README.md` and `README.md`. |
-| `8358ba8` docs: align stage pages with implemented pipeline | Synchronized stage architecture docs and `hld.excalidraw.svg` with recent PRs (#47, #49, #50, #52, #54) and Miro LLD v10. |
-| `9a3d126` docs: update local development guide for review panes and batch gate | Documented the two-pane review workflow, batch gate procedure, 503/415 routes and localhost Docker binding. |
-| `18b367b` docs: apply review precision fixes to requirements and local guide | Tightened pane naming, run artifact paths, NOT RUN conditions and Docker binding status from independent review. |
-
-Check: `uv run pre-commit run --all-files` passed, 133/133 links and anchors resolved, and independent review found 0 blocking issues.

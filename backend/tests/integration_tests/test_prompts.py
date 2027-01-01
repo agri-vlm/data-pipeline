@@ -402,6 +402,36 @@ def test_run_policies_are_discovered_in_order(api_env):
     assert [v["version"] for v in version_summaries(body, "validation")] == [1]
 
 
+def test_rebuilt_registry_numbers_prompts_by_source_order(api_env):
+    with TestClient(app) as client:
+        start_run(client, api_env, "run1")
+        assert wait_run(client, "run1")["status"] == "completed"
+
+    calibration = api_env.root / "calibration"
+    for name, content in (
+        ("b", json.dumps({"grid_translation_prompt": "From b."})),
+        ("a", json.dumps({"grid_translation_prompt": "From a."})),
+        ("corrupt", "{corrupt"),
+    ):
+        (calibration / name).mkdir(parents=True)
+        (calibration / name / "state.json").write_text(content, encoding="utf-8")
+    locked = yaml.safe_load(api_env.config_path.read_text(encoding="utf-8"))
+    locked["translation"]["prompt"] = "Locked."
+    (calibration / "a" / "locked.yaml").write_text(yaml.safe_dump(locked), encoding="utf-8")
+    api_env.edit_config(lambda config: config["translation"].update({"prompt": "From YAML."}))
+    (api_env.root / "prompts" / "registry.json").unlink()
+
+    with TestClient(app) as client:
+        versions = version_summaries(overview(client), "translation")
+    assert [(version["version"], version["sha256"], version["origins"]) for version in versions] == [
+        (1, prompt_sha256("Translate."), ["run"]),
+        (2, prompt_sha256("From a."), ["calibration"]),
+        (3, prompt_sha256("From b."), ["calibration"]),
+        (4, prompt_sha256("Locked."), ["locked"]),
+        (5, prompt_sha256("From YAML."), ["yaml"]),
+    ]
+
+
 def test_create_version_strips_whitespace_and_stores_the_note(api_env):
     with TestClient(app) as client:
         response = client.post(

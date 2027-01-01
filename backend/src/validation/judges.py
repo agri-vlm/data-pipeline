@@ -11,6 +11,7 @@ from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
 from pydantic_ai.run import AgentRunResult
 
+from src.inference.provider_batches import BatchInterrupted
 from src.runs.policy import describe_model
 from src.translation.glossary import match_glossary_terms
 from src.translation.schema import TranslatedPair
@@ -92,6 +93,9 @@ class JudgePanel:
             )
         # Cancellation and other BaseExceptions must stop the run, not become a vote.
         if not isinstance(result, Exception):
+            raise result
+        # A provider batch that gave no answer stops the run; a resume can collect it.
+        if isinstance(result, BatchInterrupted):
             raise result
         # A malformed output is "invalid"; ModelAPIError and other provider failures are "error".
         status = "invalid" if isinstance(result, (UnexpectedModelBehavior, ValidationError)) else "error"

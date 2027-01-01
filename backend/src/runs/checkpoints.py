@@ -8,14 +8,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
+from pydantic_ai.models.batch import Batch
 
-from src.runs.schema import RunCheckpoint, RunSummary
+from src.runs.schema import PendingBatchesSummary, RunCheckpoint, RunSummary
 from src.runs.store import RunConflict, load_translations_from_directory
 from src.translation.schema import TranslatedPair
 from src.validation.schema import BatchGateReport, PairVerdict
 
 logger = logging.getLogger(__name__)
+
+_BATCH_ADAPTER = TypeAdapter(Batch)
 
 
 class Checkpoints:
@@ -38,18 +41,60 @@ class Checkpoints:
         except FileNotFoundError:
             return None
         checkpoint = RunCheckpoint.model_validate_json(content)
-        # Older summaries lack the source and the chunk size.
+        # Older summaries lack the source, the chunk size and the delivery.
         checkpoint.summary.dataset_id = checkpoint.dataset_id
         checkpoint.summary.processing_size = checkpoint.request.processing_size
+        checkpoint.summary.delivery = checkpoint.request.delivery
+        checkpoint.summary.pending_batches = self._read_pending_batches(checkpoint)
         lock = self.root / f"{run_id}.lock"
         if checkpoint.summary.started_at is None and lock.exists():
             # The first start creates the empty lock file, and nothing writes to it later.
             checkpoint.summary.started_at = datetime.fromtimestamp(lock.stat().st_mtime, UTC)
         return checkpoint
 
+    def _read_pending_batches(self, checkpoint: RunCheckpoint) -> PendingBatchesSummary | None:
+        """Summarize the saved provider batches that still wait for a result, read-only.
+
+        Returns None for a live run, a terminal run, or when no saved batch is pending.
+        The newest line of each batch ID wins, so a batch that ended or entered `canceling`
+        after its creation is read with its current status, not the creation-time one.
+        A corrupt line is skipped, like the batch ledger reader does.
+        """
+        if checkpoint.request.delivery != "batch":
+            return None
+        if checkpoint.summary.status != "running":
+            return None
+        path = self.root / checkpoint.request.mode / checkpoint.request.run_id / "provider-batches.jsonl"
+        latest: dict[str, Batch] = {}
+        try:
+            with path.open("rb") as file:
+                while line := file.readline():
+                    if not line.endswith(b"\n"):
+                        continue
+                    try:
+                        record = json.loads(line)
+                        batch = _BATCH_ADAPTER.validate_python(record["batch"])
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    latest[batch.id] = batch
+        except FileNotFoundError:
+            return None
+        pending = [batch for batch in latest.values() if batch.status != "ended"]
+        if not pending:
+            return None
+        oldest = min(pending, key=lambda batch: batch.created_at)
+        return PendingBatchesSummary(
+            count=len(pending),
+            oldest_created_at=oldest.created_at,
+            phase=oldest.status,
+        )
+
     def save(self, checkpoint: RunCheckpoint) -> None:
+        """Save the checkpoint without the derived pending_batches, which load() recomputes."""
         path = self.root / f"{checkpoint.request.run_id}.json"
         temporary = path.with_suffix(".tmp")
+        # pending_batches is derived from provider-batches.jsonl on load; never persist it.
+        checkpoint.summary.pending_batches = None
         temporary.write_text(checkpoint.model_dump_json(), encoding="utf-8")
         temporary.replace(path)
 
@@ -65,6 +110,7 @@ class Checkpoints:
                     if checkpoint.summary.status == "running":
                         checkpoint.summary.status = "failed"
                         checkpoint.summary.error = "Worker stopped before completion"
+                        checkpoint.summary.pending_batches = None
             except RunConflict:
                 pass
         return checkpoint.summary

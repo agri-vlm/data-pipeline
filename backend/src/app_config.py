@@ -63,6 +63,15 @@ class AppSettings(BaseModel):
     data_dir: Path = Field(default_factory=lambda: app_config.pipeline.data_dir)
 
 
+class ProviderBatchesSettings(BaseModel):
+    """Price ratio and poll interval of provider batch delivery."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    price_ratio: float = Field(default=0.5, gt=0, le=1)
+    poll_seconds: float = Field(default=60, gt=0)
+
+
 class PipelineConfig(BaseModel):
     """The whole pipeline YAML file, one field per section."""
 
@@ -79,6 +88,7 @@ class PipelineConfig(BaseModel):
     translation_rules: TranslationRuleSettings | None = None
     validation: ValidationSettings | None = None
     review_priorities: ReviewPriorities = Field(default_factory=ReviewPriorities)
+    provider_batches: ProviderBatchesSettings = Field(default_factory=ProviderBatchesSettings)
     calibration: CalibrationSettings | None = None
 
     @field_validator("models", "model_options", mode="before")

@@ -12,6 +12,11 @@ review_priorities:
   failed_repair: P1
   judge: P2
 
+# Batch delivery sends every model request of a run in a provider batch, at price_ratio times the live price.
+provider_batches:
+  price_ratio: 0.5
+  poll_seconds: 60
+
 # One shared client per provider. `settings` apply to every role that uses the provider; a role can override them.
 # Setting names are those of Pydantic AI, in OpenAIResponsesModelSettings for openai.
 providers:

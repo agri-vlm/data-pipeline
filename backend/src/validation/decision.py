@@ -1,4 +1,4 @@
-"""Pure routing policy (step 4.5 / 6): combines rule flags and judge votes into PASS, REPAIR, or HUMAN."""
+"""Pure routing policy: combines rule flags and judge votes into PASS, REPAIR, or HUMAN."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass

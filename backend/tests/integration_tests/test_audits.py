@@ -457,7 +457,7 @@ def test_evaluate_complete_census_results_and_findings(audit_env):
 
     evaluation = service.evaluate("run-complete", BATCH_ID, MODE, pairs)
 
-    assert [result.gate_id for result in evaluation.results] == ["error_rate_group_1", "7.6"]
+    assert [result.gate_id for result in evaluation.results] == ["error_rate_group_1", "error_rate_group_2"]
     group_1, group_2 = evaluation.results
     assert group_1.numerator == 1
     assert group_1.denominator == 4
@@ -528,7 +528,7 @@ def test_evaluate_passes_an_empty_group(audit_env):
 
     group_1, group_2 = evaluation.results
     assert group_1.passed is True
-    assert group_2.gate_id == "7.6"
+    assert group_2.gate_id == "error_rate_group_2"
     assert group_2.numerator == 0
     assert group_2.denominator == 0
     assert group_2.upper_bound is None
@@ -746,7 +746,14 @@ def test_gate_report_saved_without_the_audit_fields_still_loads():
             "status": "ready_for_audit",
             "counts_by_status": {"pass": 3},
             "results": [
-                {"gate_id": "7.1", "numerator": 0, "denominator": 3, "passed": True, "reason": None, "findings": []}
+                {
+                    "gate_id": "one_result_per_pair",
+                    "numerator": 0,
+                    "denominator": 3,
+                    "passed": True,
+                    "reason": None,
+                    "findings": [],
+                }
             ],
         }
     )

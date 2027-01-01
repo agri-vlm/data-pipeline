@@ -261,7 +261,7 @@ def test_batch_gate_console(tmp_path, monkeypatch):
                 assert audit_card.locator("tbody tr").count() == 2
                 assert audit_card.locator("tbody tr", has_text="REVIEW_DATABASE_URL").count() == 2
 
-                # A verdict changed after the run blocks the next gate run at check 7.1.
+                # A verdict changed after the run blocks the next gate run.
                 artifact = tmp_path / "api-runs" / "dry_run" / "e2e_trial-run" / "validations.jsonl"
                 lines = [json.loads(line) for line in artifact.read_text(encoding="utf-8").splitlines()]
                 for line in lines:
@@ -1826,7 +1826,12 @@ def test_audit_old_report_with_four_results_still_renders(audit_console):
                         "reason": None,
                         "findings": [],
                     }
-                    for gate_id in ("7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges")
+                    for gate_id in (
+                        "one_result_per_pair",
+                        "same_english_source",
+                        "checked_text_unchanged",
+                        "no_incorrect_merges",
+                    )
                 ],
             }
         ),
@@ -2004,7 +2009,7 @@ def test_audit_open_button_needs_a_sample(audit_console):
             "reason": None,
             "findings": [],
         }
-        for gate_id in ("7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges")
+        for gate_id in ("one_result_per_pair", "same_english_source", "checked_text_unchanged", "no_incorrect_merges")
     ] + [
         {
             "gate_id": gate_id,
@@ -2016,7 +2021,7 @@ def test_audit_open_button_needs_a_sample(audit_console):
             "upper_bound": None,
             "ceiling": None,
         }
-        for gate_id in ("error_rate_group_1", "7.6")
+        for gate_id in ("error_rate_group_1", "error_rate_group_2")
     ]
     (directory / "gate_nosample.json").write_text(
         json.dumps(

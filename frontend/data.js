@@ -35,16 +35,6 @@ const OUTCOMES = [['Passed', '--s-pass'], ['Accepted', '--s-accepted'], ['Pendin
 const GLOSSARY = [];      // { key, en, vi, alias }
 const UNSEEN = [];        // { term, n, src }
 
-// Batches. Gate wording follows docs/architecture/pipeline-overview.md.
-const GATE_BATCH = null;  // the batch that the gate results below belong to
-const GATES = [
-  { id: '7.1', name: 'Every EN pair has a final outcome', detail: '', state: 'NOT RUN', go: 'queue' },
-  { id: '7.2', name: 'Aliases do not leak answers', detail: '', state: 'NOT RUN' },
-  { id: '7.3', name: 'One EN answer, one translation', detail: '', state: 'NOT RUN' },
-  { id: '7.4', name: 'EN ↔ VI templates one-to-one', detail: '', state: 'NOT RUN' },
-  { id: '7.5', name: 'Text-only model: VI no easier than EN', detail: '', state: 'NOT RUN' },
-  { id: '7.6', name: 'Human-audited error rate', detail: '', state: 'NOT RUN', go: 'qa_validation' },
-  { id: '7.7', name: 'Answers need the image', detail: '', state: 'NOT RUN' }
-];
+// Batches
 const ALIAS_LEAKS = [];   // [question type, TRAIN, VAL, TEST]
 const QUALITY = [];       // [measure, value]

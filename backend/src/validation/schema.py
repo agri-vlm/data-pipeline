@@ -129,10 +129,15 @@ class ValidationSummary(BaseModel):
 
 
 GateCheckId = Literal[
-    "7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges", "error_rate_group_1", "7.6"
+    "one_result_per_pair",
+    "same_english_source",
+    "checked_text_unchanged",
+    "no_incorrect_merges",
+    "error_rate_group_1",
+    "error_rate_group_2",
 ]
 # The error rate checks of group 1 and group 2, in this order.
-AUDIT_CHECKS: tuple[GateCheckId, GateCheckId] = ("error_rate_group_1", "7.6")
+AUDIT_CHECKS: tuple[GateCheckId, GateCheckId] = ("error_rate_group_1", "error_rate_group_2")
 BatchGateStatus = Literal["ready_for_audit", "blocked", "passed"]
 
 

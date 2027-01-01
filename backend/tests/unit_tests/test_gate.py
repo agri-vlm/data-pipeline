@@ -212,7 +212,7 @@ def passing_verdicts(env):
 
 
 def test_ready_for_audit_with_mixed_final_statuses(env):
-    """Sample R: 0/4 on check 7.1 when three pairs survive and one pair was rejected."""
+    """Sample R: 0/4 on check one_result_per_pair when three pairs survive and one pair was rejected."""
     raw = {pair_id: translated(env, pair_id) for pair_id in env.selection.pair_ids}
     verdicts = [
         verdict(raw["p1"]),
@@ -229,14 +229,18 @@ def test_ready_for_audit_with_mixed_final_statuses(env):
     assert report.batch_id == env.selection_id
     assert report.counts_by_status == {VerdictStatus.PASS: 2, VerdictStatus.ACCEPTED: 1, VerdictStatus.REJECTED: 1}
     results = by_id(report)
-    assert (results["7.1"].numerator, results["7.1"].denominator, results["7.1"].passed) == (0, 4, True)
+    assert (
+        results["one_result_per_pair"].numerator,
+        results["one_result_per_pair"].denominator,
+        results["one_result_per_pair"].passed,
+    ) == (0, 4, True)
     assert [result.gate_id for result in report.results] == [
-        "7.1",
+        "one_result_per_pair",
         "same_english_source",
         "checked_text_unchanged",
         "no_incorrect_merges",
         "error_rate_group_1",
-        "7.6",
+        "error_rate_group_2",
     ]
     assert all(result.passed is True for result in report.results[:4])
     # No audits service is wired, so both audit results wait for REVIEW_DATABASE_URL.
@@ -259,7 +263,7 @@ def test_pending_pair_blocks_completeness_and_skips_the_other_checks(env):
 
     assert report.status == "blocked"
     results = by_id(report)
-    first = results["7.1"]
+    first = results["one_result_per_pair"]
     assert (first.numerator, first.denominator, first.passed) == (1, 4, False)
     assert first.findings[0].pair_id == "p2"
     assert "pending human review" in first.findings[0].reason
@@ -267,9 +271,9 @@ def test_pending_pair_blocks_completeness_and_skips_the_other_checks(env):
         skipped = results[gate_id]
         assert skipped.passed is None
         assert skipped.numerator is None and skipped.denominator is None
-        assert skipped.reason == "Skipped because check 7.1 failed."
+        assert skipped.reason == "Skipped because check one_result_per_pair failed."
     # The failed deterministic check appends both audit results without drawing a sample.
-    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "7.6"]
+    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "error_rate_group_2"]
     for result in report.results[4:]:
         assert result.passed is None
         assert result.numerator is None and result.denominator is None
@@ -284,7 +288,7 @@ def test_repair_pair_names_the_auto_repair_fix(env):
 
     report = service(env).run_gate(RUN_ID)
 
-    finding = by_id(report)["7.1"].findings[0]
+    finding = by_id(report)["one_result_per_pair"].findings[0]
     assert finding.pair_id == "p1"
     assert "auto_repair" in finding.reason
 
@@ -294,7 +298,7 @@ def test_missing_pair_reports_its_curated_group(env):
 
     report = service(env).run_gate(RUN_ID)
 
-    finding = by_id(report)["7.1"].findings[0]
+    finding = by_id(report)["one_result_per_pair"].findings[0]
     assert finding.pair_id == "p4"
     assert finding.group_id == env.curated["p4"].group_id
     assert finding.reason == "Missing validation verdict"
@@ -307,7 +311,7 @@ def test_rejection_without_a_review_decision_fails_completeness(env):
 
     report = service(env).run_gate(RUN_ID)
 
-    finding = by_id(report)["7.1"].findings[0]
+    finding = by_id(report)["one_result_per_pair"].findings[0]
     assert finding.pair_id == "p1"
     assert "no matching review decision" in finding.reason
 
@@ -320,7 +324,7 @@ def test_acceptance_without_a_review_decision_fails_checked_text(env):
     report = service(env).run_gate(RUN_ID)
 
     results = by_id(report)
-    assert results["7.1"].passed is True
+    assert results["one_result_per_pair"].passed is True
     assert results["checked_text_unchanged"].passed is False
     assert "no matching review decision" in results["checked_text_unchanged"].findings[0].reason
 
@@ -467,7 +471,7 @@ def test_tampered_verdict_after_review_passes_7_1_but_fails_checked_text(env):
     report = service(env, items).run_gate(RUN_ID)
 
     results = by_id(report)
-    assert results["7.1"].passed is True
+    assert results["one_result_per_pair"].passed is True
     assert results["checked_text_unchanged"].passed is False
     reasons = " ".join(finding.reason for finding in results["checked_text_unchanged"].findings)
     assert "changed after the human decision" in reasons
@@ -611,7 +615,7 @@ def test_duplicate_verdict_fails_7_1_and_names_pair_and_attempt(env):
 
     report = service(env).run_gate(RUN_ID)
 
-    result = by_id(report)["7.1"]
+    result = by_id(report)["one_result_per_pair"]
     assert result.passed is False
     assert "p1" in (result.reason or "")
     assert "attempt 1" in (result.reason or "")
@@ -697,7 +701,7 @@ def test_all_rejected_batch_is_blocked_without_surviving_pairs(env):
 
     assert report.status == "blocked"
     results = by_id(report)
-    assert (results["7.1"].numerator, results["7.1"].passed) == (0, True)
+    assert (results["one_result_per_pair"].numerator, results["one_result_per_pair"].passed) == (0, True)
     assert results["same_english_source"].passed is True
     for gate_id in ("checked_text_unchanged", "no_incorrect_merges"):
         skipped = results[gate_id]
@@ -711,7 +715,7 @@ def test_truncated_validations_file_blocks_and_persists_the_report(env):
     report = service(env).run_gate(RUN_ID)
 
     assert report.status == "blocked"
-    first = by_id(report)["7.1"]
+    first = by_id(report)["one_result_per_pair"]
     assert (first.numerator, first.denominator, first.passed) == (4, 4, False)
     assert "Truncated" in first.reason
     saved = env.checkpoints.read_gate_reports(summary)
@@ -731,7 +735,7 @@ def test_gate_without_an_audits_service_names_the_database_url(env):
     report = service(env).run_gate(RUN_ID)
 
     assert report.status == "ready_for_audit"
-    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "7.6"]
+    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "error_rate_group_2"]
     for result in report.results[4:]:
         assert result.passed is None
         assert result.numerator is None and result.denominator is None
@@ -748,7 +752,7 @@ def test_failed_deterministic_check_draws_no_sample(env):
 
     assert report.status == "blocked"
     assert audits.calls == []
-    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "7.6"]
+    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "error_rate_group_2"]
     for result in report.results[4:]:
         assert result.passed is None
         assert "deterministic" in (result.reason or "").lower()
@@ -758,7 +762,7 @@ def audit_evaluation(passed) -> AuditEvaluation:
     return AuditEvaluation(
         results=[
             GateResult(gate_id="error_rate_group_1", numerator=0, denominator=4, passed=passed, reason="Group 1."),
-            GateResult(gate_id="7.6", numerator=0, denominator=0, passed=passed, reason="Group 2."),
+            GateResult(gate_id="error_rate_group_2", numerator=0, denominator=0, passed=passed, reason="Group 2."),
         ],
         agreement=None,
     )
@@ -776,12 +780,12 @@ def test_gate_status_follows_the_audit_results(env, audit_passed, status):
 
     assert report.status == status
     assert [result.gate_id for result in report.results] == [
-        "7.1",
+        "one_result_per_pair",
         "same_english_source",
         "checked_text_unchanged",
         "no_incorrect_merges",
         "error_rate_group_1",
-        "7.6",
+        "error_rate_group_2",
     ]
 
 
@@ -833,7 +837,9 @@ def test_audit_findings_gain_the_group_id_from_the_verdict(env):
                 upper_bound=0.5,
                 ceiling=0.3,
             ),
-            GateResult(gate_id="7.6", numerator=0, denominator=0, passed=True, reason="The group has no pairs."),
+            GateResult(
+                gate_id="error_rate_group_2", numerator=0, denominator=0, passed=True, reason="The group has no pairs."
+            ),
         ],
         agreement=None,
     )

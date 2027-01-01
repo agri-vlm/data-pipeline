@@ -2,45 +2,10 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import sqrt
 from random import Random
-from statistics import NormalDist
 from typing import Literal
 
-
-@dataclass(frozen=True)
-class Rate:
-    """A proportion that keeps its counts, so that a bound stays computable."""
-
-    numerator: int
-    denominator: int
-
-    @property
-    def value(self) -> float | None:
-        """The proportion, or None when the denominator is 0."""
-        return self.numerator / self.denominator if self.denominator else None
-
-    def calculate_bound(self, side: Literal["lower", "upper"], confidence: float = 0.95) -> float | None:
-        """Calculate a one-sided Wilson score bound.
-
-        Wilson stays informative at 0 errors, where a bootstrap interval collapses to a point.
-
-        Args:
-            side: Which bound to return.
-            confidence: One-sided confidence level.
-
-        Returns:
-            The bound, or None when the denominator is 0.
-        """
-        if not self.denominator:
-            return None
-        z = NormalDist().inv_cdf(confidence)
-        trials = self.denominator
-        proportion = self.numerator / trials
-        center = proportion + z**2 / (2 * trials)
-        margin = z * sqrt(proportion * (1 - proportion) / trials + z**2 / (4 * trials**2))
-        signed_margin = margin if side == "upper" else -margin
-        return (center + signed_margin) / (1 + z**2 / trials)
+from src.statistics import Rate
 
 
 @dataclass(frozen=True)
@@ -64,40 +29,6 @@ class OutcomeMetrics:
     precision: Rate
     missed_errors: Rate
     repair_success: Rate
-
-
-@dataclass(frozen=True)
-class Agreement:
-    """How much a panel of judges agrees."""
-
-    raw_agreement: float
-    kappa: float | None
-
-
-def calculate_agreement(votes: Sequence[Sequence[bool]]) -> Agreement:
-    """Calculate the mean raw agreement and Fleiss' kappa of pass/fail votes.
-
-    Args:
-        votes: The votes of each item. Every item has the same number of raters, at least two.
-
-    Returns:
-        The agreement. Kappa is None when every vote is the same, because it is undefined there.
-
-    Raises:
-        ValueError: There are no items, or the rater counts differ or are below two.
-    """
-    rater_counts = {len(item) for item in votes}
-    if len(rater_counts) != 1 or min(rater_counts) < 2:
-        raise ValueError("Every item needs the same number of votes, at least two")
-    raters = rater_counts.pop()
-    pass_counts = [sum(item) for item in votes]
-    agreeing_pairs = sum(count * (count - 1) + (raters - count) * (raters - count - 1) for count in pass_counts)
-    raw_agreement = agreeing_pairs / (len(votes) * raters * (raters - 1))
-    true_share = sum(pass_counts) / (len(votes) * raters)
-    if true_share in (0.0, 1.0):
-        return Agreement(raw_agreement, None)
-    chance = true_share**2 + (1 - true_share) ** 2
-    return Agreement(raw_agreement, (raw_agreement - chance) / (1 - chance))
 
 
 def calculate_outcome_metrics(outcomes: Sequence[GradedOutcome]) -> OutcomeMetrics:

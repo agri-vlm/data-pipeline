@@ -320,7 +320,7 @@ An API shutdown stops the local polling of a batch run but leaves its provider b
 | `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. The start request takes `delivery: "live"` (default) or `"batch"`. |
 | `GET /runs/{run_id}`, `GET /runs/{run_id}/pairs` | Read progress or verdicts. |
 | `POST /runs/{run_id}/cancel`, `POST /runs/{run_id}/resume` | Send `{}` as JSON to stop or resume. The cancel also works on a failed batch run that still has pending provider batches. |
-| `POST /runs/{run_id}/gate` | Send `{}` as JSON to run the deterministic [batch gate](../architecture/batch-gate.md) and save its report. Returns the report; `404` for an unknown run, `409` while the run is active, `503` when the review database fails. |
+| `POST /runs/{run_id}/gate` | Send `{}` as JSON to run the [batch gate](../architecture/batch-gate.md) and save its report. Returns the report; `404` for an unknown run, `409` while the run is active, `503` when the review database fails. |
 | `GET /runs/{run_id}/gates` | List the saved gate reports of a run, newest first. |
 
 A run or gate POST from a browser origin without `application/json` returns 415.
@@ -373,9 +373,30 @@ A stale decision returns 409. An invalid edit returns 422 and leaves the review 
 ### Run the batch gate
 
 1. Open **Batches** and select a run that is not running (typically a completed run).
-2. Click **Run batch gate**. The API runs the deterministic [batch gate](../architecture/batch-gate.md) and saves the report.
-3. Read each check as PASS, FAIL or NOT RUN. A check is NOT RUN when check `7.1` failed first or when no pairs survived.
-4. The result is READY FOR AUDIT or BLOCKED. **Gate history** keeps each report.
+2. Click **Run batch gate**. The API runs the [batch gate](../architecture/batch-gate.md) and saves the report. The first successful run also draws the blind audit sample.
+3. Read each check as PASS, FAIL or NOT RUN. The report gives the reason when a check has no result.
+4. The result is READY FOR AUDIT, PASSED or BLOCKED. **Gate history** keeps each report.
+
+### Grade the blind audit
+
+The blind audit needs `REVIEW_DATABASE_URL`, as in [Review translations](#review-translations), and the `audit` section of the pipeline YAML. Graders need the images in `validation.images_root`.
+
+1. Run the batch gate until the result is READY FOR AUDIT. Click **Open blind audit**.
+2. Type your name. Use the same name as on the Review screen, because the audit does not give you a pair that you reviewed.
+3. Compare the image, the English text and the Vietnamese text. Choose **Error** (key `1`) or **No error** (key `2`), and add a note if necessary.
+4. Click **Save grade**. You cannot change a saved grade.
+5. If the image does not load, click **Try again**. If the image is not on your machine, skip the pair. Another grader must grade it, or you can grade it on a machine that has the image.
+6. Some pairs need a second grader. When no pair is left, the screen shows if other people must still grade.
+7. After the last grade, run the batch gate again to get PASSED or BLOCKED.
+
+[Batch gate](../architecture/batch-gate.md#settings) explains the ceilings, the sample sizes and the limit of samples.
+
+| Route under `/api/v1/audits` | Purpose |
+|---|---|
+| `GET` on the collection | List the samples that still need grades, with their progress. |
+| `GET /{run_id}/next?grader=&skip=` | Get the next pair for this grader. `skip` is an optional item ID and can repeat. Returns `404` for a run without a sample and `409` when the batch used all its samples. |
+| `GET /items/{item_id}/image` | Read the local JPEG, PNG or WebP image. |
+| `POST /items/{item_id}/grade` | Send `grader`, `has_error` and an optional `note`. The same grade again succeeds. Another grade, a pair that the grader reviewed or already graded, and a used sample limit return `409`. |
 
 ### Calibrate from the console
 
@@ -406,7 +427,7 @@ TEST_REVIEW_DATABASE_URL=postgresql:///pipeline_reviews_test uv run --with playw
 
 ### Screens without an API
 
-These screens hold their state only in the browser: Glossary, Activity, Relabel, Groups, Blind audit, Image pair and Quarantine. A reload loses their changes.
+These screens hold their state only in the browser: Glossary, Activity, Relabel, Groups, Image pair and Quarantine. A reload loses their changes.
 
 ## Hooks
 

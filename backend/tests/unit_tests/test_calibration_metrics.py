@@ -3,12 +3,11 @@ import pytest
 from src.calibration.metrics import (
     Difference,
     GradedOutcome,
-    Rate,
     bootstrap_difference,
-    calculate_agreement,
     calculate_judge_metrics,
     calculate_outcome_metrics,
 )
+from src.statistics import Rate, calculate_agreement
 
 
 def make_outcome(

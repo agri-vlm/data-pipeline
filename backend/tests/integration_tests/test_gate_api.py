@@ -169,8 +169,14 @@ def test_gate_route_runs_and_lists_reports_newest_first(client):
         "same_english_source",
         "checked_text_unchanged",
         "no_incorrect_merges",
+        "error_rate_group_1",
+        "7.6",
     ]
-    assert all(result["passed"] is True for result in report["results"])
+    assert all(result["passed"] is True for result in report["results"][:4])
+    # Without a database no audit sample is drawn; the reason names the missing URL.
+    for result in report["results"][4:]:
+        assert result["passed"] is None
+        assert "REVIEW_DATABASE_URL" in (result["reason"] or "")
 
     second = client.post(f"{URL}/{RUN_ID}/gate", json={})
     assert second.status_code == 200
@@ -233,6 +239,14 @@ def test_blocked_report_lists_the_offending_pairs(client):
     assert response.status_code == 200
     report = response.json()
     assert report["status"] == "blocked"
+    assert [result["gate_id"] for result in report["results"]] == [
+        "7.1",
+        "same_english_source",
+        "checked_text_unchanged",
+        "no_incorrect_merges",
+        "error_rate_group_1",
+        "7.6",
+    ]
     first = report["results"][0]
     assert first["gate_id"] == "7.1"
     assert first["passed"] is False

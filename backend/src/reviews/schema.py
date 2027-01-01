@@ -11,7 +11,7 @@ from src.translation.schema import Text, VietnamesePair
 from src.validation.schema import PairVerdict, PersistedRuleFlag
 
 Priority = Literal["P0", "P1", "P2"]
-ReviewKind = Literal["qa_validation", "link_pair", "quarantine", "label_conflict", "qa_audit", "leakage_audit"]
+ReviewKind = Literal["qa_validation", "link_pair", "quarantine", "label_conflict", "leakage_audit"]
 
 
 class ReviewPriorities(BaseModel):

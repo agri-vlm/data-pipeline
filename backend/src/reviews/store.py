@@ -207,3 +207,21 @@ class ReviewRepository:
                    WHERE run_id = ANY(%s) AND label IS NOT NULL GROUP BY run_id, label""",
                 (run_ids,),
             ).fetchall()
+
+    def list_reviewers(self, pair_ids: list[str]) -> dict[str, set[str]]:
+        """Map each pair ID to the names that saved a decision on it, in any run."""
+        if not pair_ids:
+            return {}
+        wanted = set(pair_ids)
+        with self._pool.connection() as connection:
+            rows = connection.execute(
+                """SELECT target_ids, reviewer FROM review_queue
+                   WHERE label IS NOT NULL AND target_ids && %s""",
+                (pair_ids,),
+            ).fetchall()
+        reviewers: dict[str, set[str]] = {}
+        for target_ids, reviewer in rows:
+            for pair_id in target_ids:
+                if pair_id in wanted:
+                    reviewers.setdefault(pair_id, set()).add(reviewer)
+        return reviewers

@@ -17,6 +17,16 @@ provider_batches:
   price_ratio: 0.5
   poll_seconds: 60
 
+# Blind audit of a translated batch. These are starting values, not calibrated on real data.
+# Group 1: pairs that passed at attempt 1. Group 2: pairs that passed at attempt 2 and every accepted pair.
+# max_samples limits how many samples one batch and mode can start, so repeated gates cannot fish for a pass.
+audit:
+  confidence: 0.95
+  group_1: {ceiling: 0.03, sample_size: 300}
+  group_2: {ceiling: 0.05, sample_size: 200}
+  double_graded_share: 0.2
+  max_samples: 2
+
 # One shared client per provider. `settings` apply to every role that uses the provider; a role can override them.
 # Setting names are those of Pydantic AI, in OpenAIResponsesModelSettings for openai.
 providers:

@@ -7,6 +7,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.audits.schema import AuditSettings
 from src.calibration.schema import CalibrationSettings
 from src.inference.metered_model import ModelPrice
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
@@ -90,6 +91,7 @@ class PipelineConfig(BaseModel):
     review_priorities: ReviewPriorities = Field(default_factory=ReviewPriorities)
     provider_batches: ProviderBatchesSettings = Field(default_factory=ProviderBatchesSettings)
     calibration: CalibrationSettings | None = None
+    audit: AuditSettings | None = None
 
     @field_validator("models", "model_options", mode="before")
     @classmethod

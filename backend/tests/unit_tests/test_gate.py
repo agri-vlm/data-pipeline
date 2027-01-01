@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
+from src.audits.service import AuditEvaluation
 from src.calibration.calibration_runs import CalibrationRuns
 from src.datasets.schema import SelectionRequest
 from src.datasets.service import DatasetService
@@ -18,7 +19,7 @@ from src.runs.checkpoints import Checkpoints
 from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
 from src.translation.schema import TranslatedPair, VietnamesePair
 from src.validation.gate import BatchGateService
-from src.validation.schema import PairVerdict, PersistedRuleFlag, VerdictRoute, VerdictStatus
+from src.validation.schema import GateFinding, GateResult, PairVerdict, PersistedRuleFlag, VerdictRoute, VerdictStatus
 
 RUN_ID = "run1"
 MODE = "dry_run"
@@ -36,6 +37,18 @@ class FakeReviews:
 
     def load_decisions(self, run_id: str) -> dict[tuple[str, int], ReviewItem]:
         return {(item.target_ids[0], item.evidence.pair.attempt): item for item in self.items}
+
+
+class FakeAudits:
+    """Stand-in for AuditService that records the evaluate calls and returns a canned evaluation."""
+
+    def __init__(self, evaluation: AuditEvaluation | None = None) -> None:
+        self.evaluation = evaluation
+        self.calls = []
+
+    def evaluate(self, run_id, batch_id, mode, pairs):
+        self.calls.append((run_id, batch_id, mode, pairs))
+        return self.evaluation
 
 
 def write_source(path, rows) -> None:
@@ -217,7 +230,20 @@ def test_ready_for_audit_with_mixed_final_statuses(env):
     assert report.counts_by_status == {VerdictStatus.PASS: 2, VerdictStatus.ACCEPTED: 1, VerdictStatus.REJECTED: 1}
     results = by_id(report)
     assert (results["7.1"].numerator, results["7.1"].denominator, results["7.1"].passed) == (0, 4, True)
-    assert all(result.passed is True for result in report.results)
+    assert [result.gate_id for result in report.results] == [
+        "7.1",
+        "same_english_source",
+        "checked_text_unchanged",
+        "no_incorrect_merges",
+        "error_rate_group_1",
+        "7.6",
+    ]
+    assert all(result.passed is True for result in report.results[:4])
+    # No audits service is wired, so both audit results wait for REVIEW_DATABASE_URL.
+    for result in report.results[4:]:
+        assert result.passed is None
+        assert result.numerator is None and result.denominator is None
+        assert "REVIEW_DATABASE_URL" in (result.reason or "")
     saved = env.checkpoints.read_gate_reports(summary)
     assert [saved_report.gate_run_id for saved_report in saved] == [report.gate_run_id]
     assert (env.checkpoints.root / MODE / RUN_ID / "gate-reports" / f"{report.gate_run_id}.json").is_file()
@@ -242,6 +268,12 @@ def test_pending_pair_blocks_completeness_and_skips_the_other_checks(env):
         assert skipped.passed is None
         assert skipped.numerator is None and skipped.denominator is None
         assert skipped.reason == "Skipped because check 7.1 failed."
+    # The failed deterministic check appends both audit results without drawing a sample.
+    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "7.6"]
+    for result in report.results[4:]:
+        assert result.passed is None
+        assert result.numerator is None and result.denominator is None
+        assert "deterministic" in (result.reason or "").lower()
     assert len(env.checkpoints.read_gate_reports(summary)) == 1
 
 
@@ -691,3 +723,128 @@ def test_unknown_run_raises_key_error_without_a_lock_file(env):
     with pytest.raises(KeyError):
         service(env).run_gate("missing")
     assert not (env.checkpoints.root / "missing.lock").exists()
+
+
+def test_gate_without_an_audits_service_names_the_database_url(env):
+    write_run(env, passing_verdicts(env))
+
+    report = service(env).run_gate(RUN_ID)
+
+    assert report.status == "ready_for_audit"
+    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "7.6"]
+    for result in report.results[4:]:
+        assert result.passed is None
+        assert result.numerator is None and result.denominator is None
+        assert "REVIEW_DATABASE_URL" in (result.reason or "")
+
+
+def test_failed_deterministic_check_draws_no_sample(env):
+    audits = FakeAudits()
+    verdicts = passing_verdicts(env)
+    verdicts[1] = verdict(translated(env, "p2"), status=VerdictStatus.PENDING, route=VerdictRoute.HUMAN)
+    write_run(env, verdicts)
+
+    report = BatchGateService(env.checkpoints, env.datasets, None, audits).run_gate(RUN_ID)
+
+    assert report.status == "blocked"
+    assert audits.calls == []
+    assert [result.gate_id for result in report.results[4:]] == ["error_rate_group_1", "7.6"]
+    for result in report.results[4:]:
+        assert result.passed is None
+        assert "deterministic" in (result.reason or "").lower()
+
+
+def audit_evaluation(passed) -> AuditEvaluation:
+    return AuditEvaluation(
+        results=[
+            GateResult(gate_id="error_rate_group_1", numerator=0, denominator=4, passed=passed, reason="Group 1."),
+            GateResult(gate_id="7.6", numerator=0, denominator=0, passed=passed, reason="Group 2."),
+        ],
+        agreement=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("audit_passed", "status"),
+    [(True, "passed"), (False, "blocked"), (None, "ready_for_audit")],
+)
+def test_gate_status_follows_the_audit_results(env, audit_passed, status):
+    audits = FakeAudits(audit_evaluation(audit_passed))
+    write_run(env, passing_verdicts(env))
+
+    report = BatchGateService(env.checkpoints, env.datasets, None, audits).run_gate(RUN_ID)
+
+    assert report.status == status
+    assert [result.gate_id for result in report.results] == [
+        "7.1",
+        "same_english_source",
+        "checked_text_unchanged",
+        "no_incorrect_merges",
+        "error_rate_group_1",
+        "7.6",
+    ]
+
+
+def test_gate_passes_the_group_mapping_and_the_effective_text_to_the_audit(env):
+    first_repair = verdict(translated(env, "p2", attempt=1), status=VerdictStatus.REPAIR, route=VerdictRoute.REPAIR)
+    second_pass = verdict(translated(env, "p2", attempt=2, answer_vi="Trả lời đã sửa."))
+    reviewed = verdict(translated(env, "p3"), status=VerdictStatus.PENDING, route=VerdictRoute.HUMAN)
+    verdicts = [
+        verdict(translated(env, "p1")),
+        first_repair,
+        second_pass,
+        reviewed,
+        verdict(translated(env, "p4")),
+    ]
+    edited = VietnamesePair(question_vietnamese="Câu hỏi đã sửa?", answer_vietnamese="Trả lời đã sửa.")
+    items = [decision(env, reviewed, "accepted", edited=edited)]
+    write_run(env, verdicts)
+    audits = FakeAudits(audit_evaluation(True))
+
+    report = BatchGateService(env.checkpoints, env.datasets, FakeReviews(items), audits).run_gate(RUN_ID)
+
+    assert report.status == "passed"
+    assert len(audits.calls) == 1
+    run_id, batch_id, mode, pairs = audits.calls[0]
+    assert (run_id, batch_id, mode) == (RUN_ID, env.selection_id, MODE)
+    by_pair = {pair.pair_id: pair for pair in pairs}
+    assert set(by_pair) == {"p1", "p2", "p3", "p4"}
+    # Group 1 is a pass at attempt 1; group 2 is a pass at attempt 2 and every accepted pair.
+    assert by_pair["p1"].group == 1 and by_pair["p1"].accepted is False
+    assert by_pair["p4"].group == 1 and by_pair["p4"].accepted is False
+    assert by_pair["p2"].group == 2 and by_pair["p2"].accepted is False
+    assert by_pair["p3"].group == 2 and by_pair["p3"].accepted is True
+    # The Vietnamese text is the effective text, with the human edit included.
+    assert by_pair["p3"].question_vietnamese == "Câu hỏi đã sửa?"
+    assert by_pair["p3"].answer_vietnamese == "Trả lời đã sửa."
+    assert by_pair["p1"].question_vietnamese == "Câu hỏi p1?"
+
+
+def test_audit_findings_gain_the_group_id_from_the_verdict(env):
+    evaluation = AuditEvaluation(
+        results=[
+            GateResult(
+                gate_id="error_rate_group_1",
+                numerator=1,
+                denominator=4,
+                passed=False,
+                reason="Sampled 4 of 4 pairs.",
+                findings=[GateFinding(pair_id="p1", reason="Error found.")],
+                upper_bound=0.5,
+                ceiling=0.3,
+            ),
+            GateResult(gate_id="7.6", numerator=0, denominator=0, passed=True, reason="The group has no pairs."),
+        ],
+        agreement=None,
+    )
+    audits = FakeAudits(evaluation)
+    write_run(env, passing_verdicts(env))
+
+    report = BatchGateService(env.checkpoints, env.datasets, None, audits).run_gate(RUN_ID)
+
+    assert report.status == "blocked"
+    finding = report.results[4].findings[0]
+    assert finding.pair_id == "p1"
+    assert finding.group_id == env.curated["p1"].group_id
+    assert report.results[4].upper_bound == 0.5
+    assert report.results[4].ceiling == 0.3

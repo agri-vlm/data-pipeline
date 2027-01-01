@@ -7,8 +7,7 @@ function activityRows() {
   return ACTIVITY.filter((e) => (!st.who || (st.who === 'person') === isPerson(e.by))
     && (!q || [e.by, e.did, e.on, e.run].some((x) => x?.toLowerCase().includes(q))));
 }
-// Blind audit answers stay sealed until every pair is graded, so the log cannot sway the next grader.
-const shown = (e, value) => (e.sealed && auditLeft() ? 'Hidden until the audit ends' : value || 'None');
+const shown = (value) => value || 'None';
 const actorMark = (by) => (isPerson(by) ? '<i class="ph ph-user"></i>' : `<i class="hue" data-hue="${hueOf({ actor: by })}"></i>`);
 
 ACTIONS.ac_who = (el) => { Object.assign(activityState(), { who: el.dataset.id, sel: null }); };
@@ -25,9 +24,9 @@ function activityDetail(e) {
   return `
     <div><h2 class="step-name">${esc(e.on)}</h2><p class="sub">${esc(e.by)} ${esc(e.did)} this item</p></div>
     <dl class="facts"><div><dt>When</dt><dd>${esc(e.day)}<br>${esc(e.t)}</dd></div><div><dt>By</dt><dd>${isPerson(e.by) ? 'Reviewer' : 'Pipeline'}</dd></div><div><dt>Entry</dt><dd>${e.seq}</dd></div></dl>
-    ${part('Before', `<p>${esc(shown(e, e.from))}</p>`)}
-    ${part('After', `<p>${esc(shown(e, e.to))}</p>`)}
-    ${e.why && !(e.sealed && auditLeft()) ? part('Reason', `<p>${esc(e.why)}</p>`) : ''}
+    ${part('Before', `<p>${esc(shown(e.from))}</p>`)}
+    ${part('After', `<p>${esc(shown(e.to))}</p>`)}
+    ${e.why ? part('Reason', `<p>${esc(e.why)}</p>`) : ''}
     ${e.run ? part('Run', `<p>${runRef(e.run)}</p>`) : ''}
     ${part(`${same.length} ${same.length === 1 ? 'change' : 'changes'} to this item`, same.map((x) => `<button class="hist" data-act="ac_sel" data-id="${x.seq}" aria-pressed="${x === e}">
       ${actorMark(x.by)}<span>${esc(x.by)} ${esc(x.did)}</span><span class="act-side">${x.day === 'Yesterday' || x.day === '2 days ago' ? `${x.day} ` : ''}${esc(x.t)}</span></button>`).join(''))}`;

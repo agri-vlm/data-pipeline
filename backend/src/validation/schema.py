@@ -128,8 +128,12 @@ class ValidationSummary(BaseModel):
     verdicts: list[PairVerdict]
 
 
-GateCheckId = Literal["7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges"]
-BatchGateStatus = Literal["ready_for_audit", "blocked"]
+GateCheckId = Literal[
+    "7.1", "same_english_source", "checked_text_unchanged", "no_incorrect_merges", "error_rate_group_1", "7.6"
+]
+# The error rate checks of group 1 and group 2, in this order.
+AUDIT_CHECKS: tuple[GateCheckId, GateCheckId] = ("error_rate_group_1", "7.6")
+BatchGateStatus = Literal["ready_for_audit", "blocked", "passed"]
 
 
 class GateFinding(BaseModel):
@@ -141,10 +145,12 @@ class GateFinding(BaseModel):
 
 
 class GateResult(BaseModel):
-    """The outcome of one deterministic check.
+    """The outcome of one gate check.
 
     `numerator` counts the offending pairs, so `0/N` passes and `N/N` means batch-level corruption.
-    `passed` is None when the check did not run: check `7.1` failed first, or there was nothing to check.
+    `passed` is None when the check did not run or has no conclusion yet.
+    `notes`, `upper_bound` and `ceiling` apply to the audit error-rate checks. `notes` holds the grader notes on
+    pairs without an error.
     """
 
     gate_id: GateCheckId
@@ -153,6 +159,19 @@ class GateResult(BaseModel):
     passed: bool | None
     reason: str | None = None
     findings: list[GateFinding] = Field(default_factory=list)
+    notes: list[GateFinding] = Field(default_factory=list)
+    upper_bound: float | None = None
+    ceiling: float | None = None
+
+
+class AuditAgreement(BaseModel):
+    """The agreement between graders on double-graded pairs."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    double_graded: int
+    raw_agreement: float | None
+    kappa: float | None
 
 
 class BatchGateReport(BaseModel):
@@ -165,3 +184,4 @@ class BatchGateReport(BaseModel):
     status: BatchGateStatus
     counts_by_status: dict[VerdictStatus, int]
     results: list[GateResult]
+    agreement: AuditAgreement | None = None

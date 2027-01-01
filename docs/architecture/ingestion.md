@@ -165,7 +165,7 @@ An image is `held` (assigned to no split) when:
 - it bridges groups that already sit in different splits, or
 - its licence or rights basis is unclear.
 
-All manual work goes through one shared review queue. `ReviewItem.kind` selects the view. The code creates only `qa_validation` items.
+All manual work goes through one shared review queue. `ReviewItem.kind` selects the view. The code creates only `qa_validation` items. The [blind audit](batch-gate.md#blind-audit) of a batch has its own tables, because its graders must not see the review evidence.
 
 | `kind` | Use |
 |---|---|
@@ -173,7 +173,6 @@ All manual work goes through one shared review queue. `ReviewItem.kind` selects 
 | `quarantine` | Held image that bridges two splits |
 | `label_conflict` | Conflicting labels on one image or same-leaf group |
 | `qa_validation` | Translated pair with the route `HUMAN` |
-| `qa_audit` | Blind audit sample for the [batch gate](batch-gate.md#blind-audit) |
 | `leakage_audit` | Blind audit sample for the [release condition `7.8`](release.md#conditions). The grader does not see scores, splits, or IDs. |
 
 The fields of a `ReviewItem` are `review_id`, `run_id`, `kind`, `target_ids`, `priority`, `created_at`, `evidence`, `label`, `note`, `reviewer`, `labeled_at`, `edited_pair`, and `rule_flags`.

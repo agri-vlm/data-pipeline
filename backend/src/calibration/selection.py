@@ -4,8 +4,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
-from src.calibration.metrics import GradedOutcome, Rate, bootstrap_difference, calculate_outcome_metrics
+from src.calibration.metrics import GradedOutcome, bootstrap_difference, calculate_outcome_metrics
 from src.calibration.schema import CalibrationThresholds
+from src.statistics import Rate
 
 # 90% two-sided gives one-sided 95% bounds.
 _BOOTSTRAP_CONFIDENCE = 0.90

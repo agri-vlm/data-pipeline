@@ -26,6 +26,7 @@ from src.prompts.schema import (
     PromptDiffResponse,
     PromptFamily,
     PromptKind,
+    PromptOrigin,
     PromptRunMetric,
     PromptsOverview,
     PromptVersionDetail,
@@ -99,16 +100,14 @@ class PromptsService:
     def _discover(self) -> tuple[PromptRegistry, list[LockedPolicySummary]]:
         """Scan every prompt source in deterministic order. Caller holds the store lock."""
         registry = self._store.load_registry()
-        dirty = False
+        discovered: list[tuple[PromptKind, str, PromptOrigin]] = []
         for summary in self._checkpoints.list_summaries_readonly():
             for kind in FAMILIES:
                 if content := self._read_run_policy(summary, kind):
-                    _, changed = registry.register(kind, content, "run")
-                    dirty |= changed
+                    discovered.append((kind, content, "run"))
         for _, state, run_dir in self._calibration_states():
             for content, kind in self._state_prompts(run_dir, state):
-                _, changed = registry.register(kind, content, "calibration")
-                dirty |= changed
+                discovered.append((kind, content, "calibration"))
         locked_entries: list[tuple[LockedPolicySummary, list[tuple[str, PromptKind]]]] = []
         for run_dir in self._calibration_runs.list_run_dirs():
             locked_path = run_dir / "locked.yaml"
@@ -117,19 +116,20 @@ class PromptsService:
             summary, prompts = self._locked_policy(run_dir, locked_path)
             locked_entries.append((summary, prompts))
             for content, kind in prompts:
-                _, changed = registry.register(kind, content, "locked")
-                dirty |= changed
+                discovered.append((kind, content, "locked"))
         for kind in FAMILIES:
             if content := self._config_prompt(self._yaml_config, kind):
-                _, changed = registry.register(kind, content, "yaml")
-                dirty |= changed
+                discovered.append((kind, content, "yaml"))
         current = getattr(self._runtimes, "current", None)
         if current is not None and current.active_locked_run_id is None:
             for kind in FAMILIES:
                 content = self._config_prompt(current.config, kind)
                 if content and content != self._config_prompt(self._yaml_config, kind):
-                    _, changed = registry.register(kind, content, "console")
-                    dirty |= changed
+                    discovered.append((kind, content, "console"))
+        dirty = False
+        for kind, content, origin in discovered:
+            _, changed = registry.register(kind, content, origin)
+            dirty |= changed
         if dirty:
             self._store.save_registry(registry)
         return registry, [

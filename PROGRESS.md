@@ -1,5 +1,13 @@
 # Progress
 
+### 2027-01-01 19:04 UTC+07:00 — List the checks in the requirements
+
+| Commit | Change |
+|---|---|
+| `01d6c2a` docs: list the validation and batch checks in the requirements | Added the section Checks to `requirements.md`: purpose, effect, status and gap of the pair rules, the deterministic batch checks and the statistical checks. Set `FR-VAL-1`, `FR-GAT-2` and `FR-GAT-4` to Partial, because the code does not cover a part of each. |
+
+Check: `uv run pre-commit run --all-files` passed. All links and anchors of `requirements.md` resolve, and its check IDs match the code.
+
 ### 2027-01-01 18:16 UTC+07:00 — Name the batch checks instead of numbering them
 
 | Commit | Change |
@@ -95,14 +103,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, and 614/614 pytest t
 | TBD docs(console): document the source viewer view toggle | Updated the local development guide to describe the Reader and Table view modes in the source window. |
 
 Check: `node --check` passed for `frontend/screens/sources.js`, Python syntax check passed for the E2E test.
-
-### 2026-12-31 12:55 UTC+07:00 — Standardize system IDs and review display keys (#53)
-
-| Commit | Change |
-|---|---|
-| `c6cf44c` feat(ids): standardize system ids on uuidv7 and review display_id | Added RFC 9562 `generate_uuid7()`, wired system-generated IDs (`review_id`, `silver_run_id`, `Source.run_id`, `gate_run_id`, default `run_id`), and added PostgreSQL `seq` + `REV-0001` `display_id` on `ReviewItem`. |
-| `45321f9` feat(console): render compact ids, display keys and copy actions | Rendered `REV-` display keys, head+tail `compactId`, and one-click copy buttons across Queue, Review, Batches, Sources and Silver tables; moved default `run_id` generation to the server. |
-| `c68f5af` test(ids): cover uuidv7 generator, review seq migration and console copy | Added unit, PostgreSQL migration, Runs API and Playwright clipboard tests. |
-| `6b3a608` docs(ids): document uuidv7 ids and review display keys | Documented `display_id`, `gate_<uuid7>` and automatic `run_<uuid7>` formats. |
-
-Check: `uv run pre-commit run --all-files`, `node --check`, and 565/565 pytest tests (including PostgreSQL and Playwright Chromium, 0 skipped) passed; independent review found 0 blocking issues.

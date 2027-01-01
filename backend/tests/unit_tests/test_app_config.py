@@ -113,3 +113,68 @@ def test_pipeline_config_reads_the_commented_calibration_example(write_config):
 
 def test_default_pipeline_config_leaves_calibration_off():
     assert load_pipeline_config(Path("configs/default.yaml")).calibration is None
+
+
+AUDIT_SECTION = """
+audit:
+  confidence: 0.95
+  group_1: {ceiling: 0.03, sample_size: 300}
+  group_2: {ceiling: 0.05, sample_size: 200}
+  double_graded_share: 0.2
+  max_samples: 2
+"""
+
+
+def test_default_pipeline_config_loads_the_audit_section():
+    audit = load_pipeline_config(Path("configs/default.yaml")).audit
+
+    assert audit is not None
+    assert audit.confidence == 0.95
+    assert audit.group_1.ceiling == 0.03
+    assert audit.group_1.sample_size == 300
+    assert audit.group_2.ceiling == 0.05
+    assert audit.group_2.sample_size == 200
+    assert audit.double_graded_share == 0.2
+    assert audit.max_samples == 2
+
+
+def test_pipeline_config_without_the_audit_section_leaves_it_off(write_config):
+    assert load_pipeline_config(write_config("app: {title: Pilot}")).audit is None
+
+
+def test_audit_section_requires_every_field(write_config):
+    without_max_samples = AUDIT_SECTION.replace("  max_samples: 2\n", "")
+
+    with pytest.raises(ValueError) as error:
+        load_pipeline_config(write_config(without_max_samples))
+
+    assert "audit.max_samples" in str(error.value)
+
+
+def test_audit_section_rejects_an_unknown_field(write_config):
+    with pytest.raises(ValueError) as error:
+        load_pipeline_config(write_config(AUDIT_SECTION + "  unknown_option: 1\n"))
+
+    assert "audit.unknown_option" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "location"),
+    [
+        ("confidence: 0.95", "confidence: 0", "audit.confidence"),
+        ("confidence: 0.95", "confidence: 1", "audit.confidence"),
+        ("ceiling: 0.03", "ceiling: 0", "audit.group_1.ceiling"),
+        ("ceiling: 0.03", "ceiling: 1", "audit.group_1.ceiling"),
+        ("ceiling: 0.05", "ceiling: 1", "audit.group_2.ceiling"),
+        ("sample_size: 300", "sample_size: 0", "audit.group_1.sample_size"),
+        ("sample_size: 200", "sample_size: 0", "audit.group_2.sample_size"),
+        ("double_graded_share: 0.2", "double_graded_share: -0.1", "audit.double_graded_share"),
+        ("double_graded_share: 0.2", "double_graded_share: 1.1", "audit.double_graded_share"),
+        ("max_samples: 2", "max_samples: 0", "audit.max_samples"),
+    ],
+)
+def test_audit_section_rejects_out_of_range_values(write_config, old, new, location):
+    with pytest.raises(ValueError) as error:
+        load_pipeline_config(write_config(AUDIT_SECTION.replace(old, new)))
+
+    assert location in str(error.value)

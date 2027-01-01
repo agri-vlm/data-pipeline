@@ -17,7 +17,7 @@ from src.runs.schema import RunSummary
 from src.runs.store import RunConflict
 from src.translation.glossary import match_glossary_terms
 from src.translation.schema import VietnamesePair
-from src.validation.rules import check_pair, image_media_type, resolve_image_path
+from src.validation.rules import check_pair, find_image
 from src.validation.schema import PairVerdict, PersistedRuleFlag, VerdictRoute, VerdictStatus
 
 
@@ -124,10 +124,7 @@ class ReviewService:
         if not validation or not validation.images_root:
             return None
         pair = item.evidence.pair
-        path = resolve_image_path(validation.images_root, pair.image_reference, pair.image_id)
-        if path and (media_type := image_media_type(path)):
-            return path, media_type
-        return None
+        return find_image(validation.images_root, pair.image_reference, pair.image_id)
 
     def decide(self, item: ReviewItem, decision: ReviewDecision) -> ReviewItem:
         if item.label is not None:

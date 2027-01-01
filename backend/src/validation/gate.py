@@ -1,8 +1,10 @@
-"""Batch-level release gate (7): the deterministic checks and the persisted batch report."""
+"""Batch-level release gate (7): deterministic checks, blind audit, and the persisted batch report."""
 
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
+from src.audits.schema import AuditPair
+from src.audits.service import AuditService
 from src.datasets.service import DatasetService
 from src.datasets.store import DatasetConflict, Selection
 from src.identifiers import generate_uuid7
@@ -15,7 +17,10 @@ from src.runs.store import RunConflict
 from src.translation.glossary import normalize_text
 from src.translation.schema import TranslatedPair
 from src.validation.schema import (
+    AUDIT_CHECKS,
+    AuditAgreement,
     BatchGateReport,
+    BatchGateStatus,
     GateCheckId,
     GateFinding,
     GateResult,
@@ -25,20 +30,23 @@ from src.validation.schema import (
 
 SKIPPED_REASON = "Skipped because check 7.1 failed."
 REMAINING_CHECKS: tuple[GateCheckId, ...] = ("same_english_source", "checked_text_unchanged", "no_incorrect_merges")
+AUDIT_SKIPPED_REASON = "The deterministic checks must pass first."
 
 
 class BatchGateService:
-    """Run the deterministic batch checks under the run lock and save one report per gate run."""
+    """Run the deterministic checks and the blind audit under the run lock, and save one report per gate run."""
 
     def __init__(
         self,
         checkpoints: Checkpoints,
         datasets: DatasetService,
         reviews: ReviewService | None = None,
+        audits: AuditService | None = None,
     ) -> None:
         self._checkpoints = checkpoints
         self._datasets = datasets
         self._reviews = reviews
+        self._audits = audits
 
     def run_gate(self, run_id: str) -> BatchGateReport:
         # Load before the lock, so an unknown run leaves no orphan lock file behind.
@@ -76,23 +84,99 @@ class BatchGateService:
                 checkpoint, latest, effective, decisions, curated_by_id, verdicts_error
             )
             if not completeness.passed:
-                results = [completeness, *(self._skipped(gate_id) for gate_id in REMAINING_CHECKS)]
+                results = [completeness, *self._skip_results(REMAINING_CHECKS, SKIPPED_REASON)]
+                results.extend(self._skip_results(AUDIT_CHECKS, AUDIT_SKIPPED_REASON))
                 return self._save(summary, counts, results)
 
             surviving = self._surviving_pairs(checkpoint.pair_ids, latest, effective, decisions)
-            results = [
+            deterministic_results = [
                 completeness,
                 self._check_english_source(checkpoint, selection, source_error, latest, curated_by_id),
                 self._check_checked_text(summary, surviving, effective),
                 self._check_no_incorrect_merges(surviving, latest),
             ]
-            return self._save(summary, counts, results)
+
+            audit_results, agreement = self._evaluate_audit(
+                summary, surviving, effective, latest, deterministic_results
+            )
+            results = deterministic_results + audit_results
+            return self._save(summary, counts, results, agreement)
 
     def list_reports(self, run_id: str) -> list[BatchGateReport]:
         summary = self._checkpoints.get_summary(run_id)
         if summary is None:
             raise KeyError(run_id)
         return self._checkpoints.read_gate_reports(summary)
+
+    def _evaluate_audit(
+        self,
+        summary: RunSummary,
+        surviving: list[tuple[str, PairVerdict, ReviewItem | None]],
+        effective: dict[str, VerdictStatus],
+        latest: dict[str, PairVerdict],
+        deterministic_results: list[GateResult],
+    ) -> tuple[list[GateResult], AuditAgreement | None]:
+        """Run the blind audit when the deterministic checks pass, or skip it."""
+        if any(result.passed is not True for result in deterministic_results):
+            return self._skip_results(AUDIT_CHECKS, AUDIT_SKIPPED_REASON), None
+
+        if self._audits is None:
+            return self._skip_results(AUDIT_CHECKS, "Set REVIEW_DATABASE_URL to enable the blind audit."), None
+
+        audit_pairs = self._build_audit_pairs(surviving, effective)
+        evaluation = self._audits.evaluate(summary.run_id, summary.selection_id, summary.mode, audit_pairs)
+        # Fill group_id of audit findings and notes from the verdict.
+        for result in evaluation.results:
+            for finding in [*result.findings, *result.notes]:
+                if finding.pair_id and finding.pair_id in latest:
+                    finding.group_id = latest[finding.pair_id].group_id
+        return evaluation.results, evaluation.agreement
+
+    def _build_audit_pairs(
+        self,
+        surviving: list[tuple[str, PairVerdict, ReviewItem | None]],
+        effective: dict[str, VerdictStatus],
+    ) -> list[AuditPair]:
+        """Map surviving pairs to audit pairs. Group 1: pass at attempt 1. Group 2: pass at attempt 2 or accepted."""
+        texts = self._effective_vietnamese_texts(surviving)
+        audit_pairs = []
+        for pair_id, raw, _ in surviving:
+            status = effective[pair_id]
+            if status is VerdictStatus.PASS and raw.attempt == 1:
+                group = 1
+            else:
+                # Pass at attempt 2, or accepted by a human reviewer.
+                group = 2
+            question_vietnamese, answer_vietnamese = texts[pair_id]
+            audit_pairs.append(
+                AuditPair(
+                    pair_id=pair_id,
+                    group=group,
+                    accepted=status is VerdictStatus.ACCEPTED,
+                    question_english=raw.question_english,
+                    answer_english=raw.answer_english,
+                    question_vietnamese=question_vietnamese,
+                    answer_vietnamese=answer_vietnamese,
+                    image_id=raw.image_id,
+                    image_reference=raw.image_reference,
+                )
+            )
+        return audit_pairs
+
+    @staticmethod
+    def _effective_vietnamese_texts(
+        surviving: list[tuple[str, PairVerdict, ReviewItem | None]],
+    ) -> dict[str, tuple[str, str]]:
+        """Return the effective Vietnamese text of each surviving pair, including human edits."""
+        texts = {}
+        for pair_id, raw, decision in surviving:
+            edited = decision.edited_pair if decision else None
+            texts[pair_id] = (
+                (edited.question_vietnamese, edited.answer_vietnamese)
+                if edited
+                else (raw.question_vietnamese, raw.answer_vietnamese)
+            )
+        return texts
 
     @staticmethod
     def _latest_verdicts(verdicts: list[PairVerdict]) -> dict[str, PairVerdict]:
@@ -296,15 +380,7 @@ class BatchGateService:
                 passed=None,
                 reason="No surviving pairs to check.",
             )
-        # The effective Vietnamese text includes a human edit when the review saved one.
-        texts: dict[str, tuple[str, str]] = {}
-        for pair_id, raw, decision in surviving:
-            edited = decision.edited_pair if decision else None
-            texts[pair_id] = (
-                (edited.question_vietnamese, edited.answer_vietnamese)
-                if edited
-                else (raw.question_vietnamese, raw.answer_vietnamese)
-            )
+        texts = self._effective_vietnamese_texts(surviving)
         findings: list[GateFinding] = []
         offending: set[str] = set()
 
@@ -380,23 +456,47 @@ class BatchGateService:
         )
 
     @staticmethod
-    def _skipped(gate_id: GateCheckId) -> GateResult:
-        return GateResult(gate_id=gate_id, numerator=None, denominator=None, passed=None, reason=SKIPPED_REASON)
+    def _skip_results(gate_ids: tuple[GateCheckId, ...], reason: str) -> list[GateResult]:
+        return [
+            GateResult(gate_id=gate_id, numerator=None, denominator=None, passed=None, reason=reason)
+            for gate_id in gate_ids
+        ]
 
     @staticmethod
     def _normalize(text: str) -> str:
         return normalize_text(text).rstrip(".,!?;: ")
 
-    def _save(self, summary: RunSummary, counts: Counter[VerdictStatus], results: list[GateResult]) -> BatchGateReport:
+    @staticmethod
+    def _compute_status(results: list[GateResult]) -> BatchGateStatus:
+        """Compute the report status from the deterministic and audit results."""
+        audit_ids = set(AUDIT_CHECKS)
+        deterministic = [result for result in results if result.gate_id not in audit_ids]
+        audit = [result for result in results if result.gate_id in audit_ids]
+        if any(result.passed is not True for result in deterministic):
+            return "blocked"
+        if any(result.passed is False for result in audit):
+            return "blocked"
+        if any(result.passed is None for result in audit):
+            return "ready_for_audit"
+        return "passed"
+
+    def _save(
+        self,
+        summary: RunSummary,
+        counts: Counter[VerdictStatus],
+        results: list[GateResult],
+        agreement: AuditAgreement | None = None,
+    ) -> BatchGateReport:
         """Build the report and save it before the caller releases the run lock."""
         report = BatchGateReport(
             gate_run_id=f"gate_{generate_uuid7()}",
             run_id=summary.run_id,
             batch_id=summary.selection_id,
             created_at=datetime.now(UTC),
-            status="ready_for_audit" if all(result.passed is True for result in results) else "blocked",
+            status=self._compute_status(results),
             counts_by_status=dict(counts),
             results=results,
+            agreement=agreement,
         )
         self._checkpoints.save_gate_report(summary, report)
         return report

@@ -10,6 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from psycopg_pool import ConnectionPool
 
 from src.app_config import app_config, load_pipeline_config
+from src.audits.router import router as audits_router
+from src.audits.service import AuditService
+from src.audits.store import AuditRepository
 from src.calibration.calibration_runs import CalibrationRuns
 from src.calibration.router import router as calibration_router
 from src.datasets.router import router as datasets_router
@@ -63,6 +66,7 @@ async def lifespan(app: FastAPI):
         app.state.sources = SourceService(sources, SourceProfiler(), bronze, silver, dataset_store)
         app.state.silver = SilverService(sources, bronze, SilverTransformer(), silver, datasets)
         reviews = None
+        audits = None
         if app_config.review_database_url:
             pool = ConnectionPool(
                 app_config.review_database_url.get_secret_value(),
@@ -77,8 +81,11 @@ async def lifespan(app: FastAPI):
             pool.open()
             reviews = ReviewService(config, ReviewRepository(pool), checkpoints)
             await asyncio.to_thread(reviews.start)
+            images_root = config.validation.images_root if config.validation else None
+            audits = AuditService(AuditRepository(pool), reviews, config.audit, images_root)
         app.state.reviews = reviews
-        app.state.batch_gate = BatchGateService(checkpoints, datasets, reviews)
+        app.state.audits = audits
+        app.state.batch_gate = BatchGateService(checkpoints, datasets, reviews, audits)
         api_keys = {"openai": app_config.openai.api_key}
         runtimes = PipelineRuntimes(
             app_config.pipeline.config_path,
@@ -120,6 +127,7 @@ api_v1.include_router(runs_router)
 api_v1.include_router(translation_router)
 api_v1.include_router(validation_router)
 api_v1.include_router(reviews_router)
+api_v1.include_router(audits_router)
 api_v1.include_router(settings_router)
 api_v1.include_router(prompts_router)
 

@@ -158,6 +158,14 @@ def resolve_image_path(images_root: Path, image_reference: str, image_id: str) -
     return None
 
 
+def find_image(images_root: Path, image_reference: str, image_id: str) -> tuple[Path, str] | None:
+    """Find a readable image file and its media type, or None when unavailable."""
+    path = resolve_image_path(images_root, image_reference, image_id)
+    if path and (media_type := image_media_type(path)):
+        return path, media_type
+    return None
+
+
 def image_media_type(path: Path) -> str | None:
     try:
         with path.open("rb") as image:

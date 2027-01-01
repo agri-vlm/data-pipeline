@@ -5,6 +5,8 @@ from collections.abc import Mapping
 
 from src.app_config import PipelineConfig
 from src.pipeline.runtime import PipelineRuntimes
+from src.prompts.resolve import apply_prompt_overrides
+from src.prompts.store import PromptStore
 from src.settings.schema import ModelsSettings, ModelsSettingsInput, RoleChoice
 from src.settings.store import SettingsStore
 
@@ -21,10 +23,17 @@ class ActiveRuns(Exception):
 class SettingsService:
     """Hold the valid model choices and apply them to the YAML config."""
 
-    def __init__(self, yaml_config: PipelineConfig, store: SettingsStore, runtimes: PipelineRuntimes) -> None:
+    def __init__(
+        self,
+        yaml_config: PipelineConfig,
+        store: SettingsStore,
+        runtimes: PipelineRuntimes,
+        prompt_store: PromptStore,
+    ) -> None:
         self._yaml_config = yaml_config
         self._store = store
         self._runtimes = runtimes
+        self._prompt_store = prompt_store
         self._choices: dict[str, str] = {}
 
     def load_config(self) -> PipelineConfig:
@@ -38,6 +47,10 @@ class SettingsService:
         self._choices = choices
         return self._apply_choices(choices)
 
+    def current_base_config(self) -> PipelineConfig:
+        """The YAML config with the current saved model choices applied."""
+        return self._apply_choices(self._choices)
+
     def read_models(self) -> ModelsSettings:
         """Assemble the option names and the roles that the console shows."""
         roles = []
@@ -48,19 +61,38 @@ class SettingsService:
         return ModelsSettings(options=list(self._yaml_config.model_options), roles=roles)
 
     async def save_models(self, body: ModelsSettingsInput) -> ModelsSettings:
-        """Build the new runtime, check the active runs, write the file, swap the runtime.
+        """Build the new runtime, check the active runs, write the files, swap the runtime.
 
-        No await lies between the check and the swap, so no lock is needed.
+        Saving model choices clears any console-activated production lock and keeps active prompt overrides.
+        Serialized with prompt and production switches through `runtimes.lock`.
         """
-        runtime = await self._runtimes.build(self._apply_choices(body.choices))
-        active = self._runtimes.current.run_service.active_run_ids()
-        if active:
-            raise ActiveRuns(active)
-        choices = {role: option for role, option in body.choices.items() if option is not None}
-        self._store.save_choices(choices)
-        self._runtimes.current = runtime
-        self._choices = choices
-        return self.read_models()
+        async with self._runtimes.lock:
+            config = apply_prompt_overrides(self._apply_choices(body.choices), self._prompt_store)
+            runtime = await self._runtimes.build(config)
+            try:
+                active = self._runtimes.current.run_service.active_run_ids()
+                if active:
+                    raise ActiveRuns(active)
+                choices = {role: option for role, option in body.choices.items() if option is not None}
+                cleared_active = None
+                with self._prompt_store.lock():
+                    saved = self._prompt_store.load_active()
+                    if saved.active_locked_run_id is not None:
+                        cleared_active = saved
+                        self._prompt_store.save_active(saved.model_copy(update={"active_locked_run_id": None}))
+                try:
+                    self._store.save_choices(choices)
+                except BaseException:
+                    if cleared_active is not None:
+                        with self._prompt_store.lock():
+                            self._prompt_store.save_active(cleared_active)
+                    raise
+                self._runtimes.adopt(runtime)
+                self._choices = choices
+            except BaseException:
+                await runtime.close()
+                raise
+            return self.read_models()
 
     def _apply_choices(self, choices: Mapping[str, str | None]) -> PipelineConfig:
         """Put each chosen option over the YAML model of its role. Refuse an unknown role or option."""

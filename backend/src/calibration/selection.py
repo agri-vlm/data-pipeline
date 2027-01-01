@@ -18,6 +18,7 @@ def measure(outcomes: Sequence[GradedOutcome], human: int, cost: float, latency_
     return {
         "pairs": pairs,
         **asdict(metrics),
+        "translation_errors": asdict(Rate(sum(outcome.first_has_error for outcome in outcomes), pairs)),
         "human": asdict(Rate(human, pairs)),
         "recall_bound": metrics.recall.calculate_bound("lower"),
         "missed_bound": metrics.missed_errors.calculate_bound("upper"),

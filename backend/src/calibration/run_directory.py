@@ -160,25 +160,67 @@ class RunDirectory:
         return locked["translation"]["policy_version"]
 
     @classmethod
-    def active_policy(cls, config: PipelineConfig, path: Path) -> ActivePolicy | None:
+    def active_policy(cls, config: PipelineConfig, path: Path, data_dir: Path | None = None) -> ActivePolicy | None:
         """Only a successful final test can enable production with the exact file it wrote."""
+        policy, _ = cls.verify_active_policy(config, path, data_dir=data_dir)
+        return policy
+
+    @classmethod
+    def verify_active_policy(
+        cls, config: PipelineConfig, path: Path, data_dir: Path | None = None
+    ) -> tuple[ActivePolicy | None, str | None]:
+        """Return the verified policy, or None with the reason the file is ineligible.
+
+        `data_dir` is the trusted data directory of the caller. A locked file can omit
+        `app.data_dir`, so the caller's directory decides where the run state lives.
+        """
         if not (config.calibration and config.translation and config.validation and config.glossary):
-            return None
-        if path.name != "locked.yaml" or config.calibration.has_repeated_models():
-            return None
-        directory = cls(config.app.data_dir / "calibration", path.resolve().parent.name)
+            return None, "The config lacks the calibration, translation, validation or glossary section"
+        if path.name != "locked.yaml":
+            return None, "The policy file is not a locked.yaml"
+        if config.calibration.has_repeated_models():
+            return None, "The locked config uses repeated models during calibration"
+        seated_roles = ("translation", *config.validation.judge_roles)
+        seated_models = [config.models[role].model for role in seated_roles if role in config.models]
+        if len(seated_models) != len(seated_roles) or len(set(seated_models)) != len(seated_models):
+            return None, "The locked config seats one model in several roles"
+        root = data_dir if data_dir is not None else config.app.data_dir
+        directory = cls(root / "calibration", path.resolve().parent.name)
         if path.resolve() != (directory.path / "locked.yaml").resolve():
-            return None
-        state = directory.read_state()
-        if not state or not state["final"] or state["final"]["failures"]:
-            return None
-        if state["final"].get("config_sha256") != hashlib.sha256(path.read_bytes()).hexdigest():
-            return None
+            return None, "The locked file sits outside its calibration run directory"
+        try:
+            state = directory.read_state()
+        except (OSError, ValueError, TypeError):
+            return None, "The calibration state file is unreadable"
+        if not isinstance(state, dict):
+            return None, "The run has no valid calibration state"
+        final = state.get("final")
+        if not isinstance(final, dict):
+            return None, "The run has no final test result"
+        failures = final.get("failures")
+        if not isinstance(failures, list):
+            return None, "The final test result has no failures list"
+        if failures:
+            details = "; ".join(str(item) for item in failures)
+            return None, f"The final test failed: {details}"
+        try:
+            locked_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            return None, "The locked file is unreadable"
+        if final.get("config_sha256") != locked_sha256:
+            return None, "The locked file changed after the final test"
         if config.translation.policy_version != config.validation.policy_version:
-            return None
-        if state["pins"]["glossary"] != hash_json([config.glossary.version, sorted(config.glossary.load().items())]):
-            return None
-        return ActivePolicy(config.translation.policy_version, state["pins"]["glossary"])
+            return None, "The translation and validation policy versions differ"
+        pins = state.get("pins")
+        if not isinstance(pins, dict):
+            return None, "The calibration state has no pinned hashes"
+        try:
+            glossary_sha256 = hash_json([config.glossary.version, sorted(config.glossary.load().items())])
+        except (OSError, ValueError):
+            return None, "The glossary is unreadable"
+        if pins.get("glossary") != glossary_sha256:
+            return None, "The glossary changed after calibration"
+        return ActivePolicy(config.translation.policy_version, pins["glossary"]), None
 
     def open_held_out(self, candidate_sha256: str, pair_ids: Sequence[str], translation: TranslationSettings) -> None:
         """Reserve the groups before any model call and let only the same candidate resume."""

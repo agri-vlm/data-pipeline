@@ -25,6 +25,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-CAL-1 | Calibration | Refine prompts on tuning folds with Fleiss' kappa agreement | Implemented | [Calibration](calibration.md#prompt-refinement) |
 | FR-CAL-2 | Calibration | Run a grid search over model combinations on tuning folds | Implemented | [Calibration](calibration.md#grid-search) |
 | FR-CAL-3 | Calibration | Test the candidate on held-out data and lock the configuration | Partial | [Calibration](calibration.md#not-measured-yet) |
+| FR-CAL-4 | Calibration | Attribute refine, grid and held-out final metrics separately to translation and validation prompt versions | Implemented | [Pipeline overview](pipeline-overview.md#prompts-and-production-policy) |
 | FR-TRN-1 | Translation | Load Curated English pairs and assign gate batches | Implemented | [Translation](translation.md) |
 | FR-TRN-2 | Translation | Translate each pair with glossary term matching per field | Implemented | [Translation](translation.md#glossary) |
 | FR-TRN-3 | Translation | Save each translation immediately to the full artifact | Implemented | [Translation](translation.md#full-artifact) |
@@ -50,6 +51,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-CON-3 | Review Console | Review pending translations in a two-pane layout | Implemented | [Local development](../development/local-development.md#review-translations) |
 | FR-CON-4 | Review Console | Run the batch gate and read its report | Implemented | [Local development](../development/local-development.md#run-the-batch-gate) |
 | FR-CON-5 | Review Console | Choose the model of each role from the configured list without a restart | Implemented | [Local development](../development/local-development.md#choose-the-models-on-the-console) |
+| FR-CON-6 | Review Console | Version, compare and activate prompts live, inspect separated metrics and activate a verified production policy without a restart | Implemented | [Local development](../development/local-development.md#manage-prompts-and-production) |
 
 ## Non-functional requirements
 

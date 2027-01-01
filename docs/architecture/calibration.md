@@ -72,21 +72,30 @@ Calibration writes each run to `<app.data_dir>/calibration/<run_id>/`.
 |---|---|
 | `report.md` | Calibration Report. A stopped command also writes it. |
 | `locked.yaml` | Locked configuration. It exists only when all `C4` rules pass. |
-| `state.json` | Pinned hashes, sample division, rounds, and results |
+| `state.json` | Pinned hashes, sample division, rounds (with prompts and models), and results |
 | `held-out.json` | Marker that held-out is open, with the candidate hash |
 | `responses.jsonl` | Each paid model response. A rerun reads it and does not pay again. |
 | `runs/` | Translation and validation files of each combination |
 
 ### Active policy
 
-The `locked` status identifies a tested policy. The running API does not load a new `locked.yaml`.
-Final records the SHA-256 digest of `locked.yaml` in the run state.
-Production requires a restart with that exact file in its original run directory.
-Older locks without a digest and tests with repeated models do not enable production.
-The API verifies the glossary at startup. A different glossary leaves production off.
-[Model choices](pipeline-overview.md#model-choices) that differ from `models` in the locked file also turn production off.
+The `locked` status identifies a tested policy. Final records the SHA-256 digest of `locked.yaml` in `state.json`.
+You can activate a verified `locked.yaml` in two ways:
+
+1. **Live from the console:** Select **Activate for production** on the **Calibration** or **Prompts** screen (`POST /api/v1/prompts/production/activate`). The API verifies the lock, saves `active_locked_run_id` in `<app.data_dir>/prompts/active.json`, and swaps the runtime without a restart.
+2. **At startup:** Set `PIPELINE_CONFIG_PATH` to that exact `locked.yaml` in its original run directory and restart the API.
+
+Both paths run the same verification checks. A policy is ineligible when its `locked.yaml` digest does not match `state.json`, `final.failures` is not empty, the locked `models` or calibration candidates repeat a model, or the glossary digest changed.
+If a console-activated lock fails verification or lacks a required API key on restart, the API starts with production off and reports the reason on `/api/v1/prompts`.
+
+While console production is active, the locked models and prompts win over `settings/model-choices.json`.
+Saving new [model choices](pipeline-overview.md#model-choices) or switching to a different prompt turns console production off immediately.
+Deactivating production clears `active_locked_run_id`, restores the saved `model-choices.json` selections, and returns to the YAML prompts.
+When the startup YAML is itself a `locked.yaml`, choosing models or prompts that differ from the lock turns production off until you select the locked models and prompts again.
+
 While a policy is active, each [API run](pipeline-overview.md#api-runs) verifies the glossary again before each stage of a chunk. This includes trial runs.
 Direct requests to `/translation` and `/validation` do not check the active policy.
+On the calibration CLI, passing `--config PATH` bypasses console-activated production and console prompt overrides so the command runs against the chosen YAML file.
 
 ### How the code applies the steps
 

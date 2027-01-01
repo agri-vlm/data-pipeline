@@ -632,3 +632,13 @@ details.card > summary { cursor: pointer; }
 .source-dialog-form h2 { font-size: 16px; }
 .source-dialog-form p { margin: 0; line-height: 1.55; }
 .source-dialog-form .row { justify-content: flex-end; }
+
+/* Prompt versioning: diff lines, version rows and the prompt content block. */
+.diff { border: 1px solid var(--line); padding: 6px 0; max-height: 420px; overflow: auto; font-size: 13px; }
+.diff-line { font-family: ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 10px; }
+.diff-line.add { background: var(--add); color: var(--ok); }
+.diff-line.remove { background: var(--del); color: var(--bad); }
+.diff-line.equal { color: var(--muted); }
+.prompt-content { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 10px 12px; border: 1px solid var(--line); background: var(--surface-2); font-size: 13px; }
+tr.selected { background: var(--hover); }
+[role="tab"][aria-selected="true"] { border-color: var(--focus); color: var(--link); font-weight: 600; }

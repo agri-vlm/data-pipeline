@@ -897,3 +897,100 @@ def test_settings_role_without_a_yaml_model_shows_not_set_as_its_first_entry(set
     judge_options = select_labels(page.get_by_label("Judge a model"))
     assert judge_options[0] == "Not set"
     assert judge_options[1:] == ["gpt-6-luna", "gpt-6-sol", "gpt-5.5"]
+
+
+def test_console_prompt_versioning_and_production_activation(tmp_path, monkeypatch):
+    """Version a prompt on #/prompts, calibrate with it, activate production live, and follow run links."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    workspace = Workspace(tmp_path)
+    config = workspace.config.model_dump(mode="json", exclude_none=True)
+    config["app"]["data_dir"] = str(tmp_path)
+    config["translation"]["source"] = "unselected.parquet"
+    config["models"] = {"translation": {"model": "openai:alpha"}, "a": {"model": "openai:beta"}}
+    path = tmp_path / "pilot.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    monkeypatch.setattr(app_config.pipeline, "config_path", path)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+
+    def build_fakes(providers, roles, clients):
+        models = workspace.world.build_models(workspace.config)
+        return {name: models[role.model.split(":")[1]] for name, role in roles.items()}
+
+    async def retrieve(self, model):
+        return Model(id=model, object="model", created=0, owned_by="openai")
+
+    monkeypatch.setattr("src.pipeline.runtime.build_models", build_fakes)
+    monkeypatch.setattr(AsyncModels, "retrieve", retrieve)
+    frontend = Path(__file__).resolve().parents[3] / "frontend"
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+        page = browser.new_page()
+        page.set_default_timeout(15000)
+        page.route("https://**/*", lambda route: route.abort())
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            with serve(StaticFiles(directory=frontend, html=True), page, 5173), serve(app, page, 8000):
+                # The YAML prompts are discovered as v1 of each family.
+                page.goto("http://127.0.0.1:5173/#/prompts")
+                page.get_by_role("tab", name="Translation", exact=True).wait_for()
+                page.locator("[data-version='1']", has_text="v1").first.wait_for()
+                page.get_by_role("tab", name="Validation", exact=True).click()
+                page.locator("[data-version='1']", has_text="v1").first.wait_for()
+                page.get_by_role("tab", name="Translation", exact=True).click()
+
+                # Create v2 of the translation prompt and compare it against v1.
+                page.locator('textarea[name="content"]').fill("Translate carefully.\nKeep the glossary terms.")
+                page.locator('input[name="note"]').fill("Clearer wording")
+                page.get_by_role("button", name="Create", exact=True).click()
+                page.locator("[data-version='2']", has_text="v2").first.wait_for()
+                page.get_by_label("Compare from").select_option("1")
+                page.get_by_label("Compare to").select_option("2")
+                page.locator(".diff-line.add", has_text="Keep the glossary terms.").wait_for()
+                page.locator(".diff-line.remove", has_text="Translate.").first.wait_for()
+
+                # Activate v2 live, without an API restart.
+                page.locator("[data-version='2']").get_by_role("button", name="Pick active").click()
+                page.locator("[data-version='2']", has_text="ACTIVE").wait_for()
+
+                # Calibrate with the active v2 prompt.
+                page.goto("http://127.0.0.1:5173/#/sources")
+                page.locator('input[type="file"]:enabled').set_input_files(tmp_path / "curated.parquet")
+                page.locator(".p-side").get_by_text("Samples by split").wait_for()
+                select_sample(page, 40)
+                page.get_by_role("button", name="Open Calibration").click()
+                page.get_by_text("Translation v2", exact=False).first.wait_for()
+                grade_calibration(page)
+
+                # Activate the locked policy for production, live.
+                page.get_by_role("button", name="Activate for production").click()
+                page.get_by_text("ACTIVE IN PRODUCTION", exact=False).first.wait_for()
+                assert app.state.runtimes.current.active_policy_version.startswith("cal-pilot-")
+
+                # The prompts screen shows the production strip and the separated metrics.
+                page.goto("http://127.0.0.1:5173/#/prompts")
+                page.get_by_role("button", name="Deactivate").wait_for()
+                page.get_by_text("cal-pilot-", exact=False).first.wait_for()
+                page.get_by_text("Error rate", exact=False).first.wait_for()
+                page.get_by_text("Translation errors", exact=False).first.wait_for()
+                page.get_by_role("tab", name="Validation", exact=True).click()
+                page.get_by_text("Kappa", exact=False).first.wait_for()
+                page.get_by_text("Recall", exact=False).first.wait_for()
+                assert page.get_by_text("Translation errors", exact=False).count() == 0
+
+                # A production run starts on the live policy, and its page links the prompt versions.
+                page.goto("http://127.0.0.1:5173/#/newbatch")
+                select_sample(page, 4)
+                run_batch(page, "production")
+                page.get_by_role("link", name="Translation v2").wait_for()
+                page.get_by_role("link", name="Validation v1").wait_for()
+                page.get_by_role("link", name="Translation v2").click()
+                page.wait_for_url("**/#/prompts?kind=translation&version=2**")
+                page.locator("[data-version='2']", has_text="ACTIVE").wait_for()
+                page.get_by_text("Keep the glossary terms.", exact=False).first.wait_for()
+            assert not errors
+        except Exception:
+            print(errors, page.locator("body").inner_text()[-1600:])
+            raise
+        finally:
+            browser.close()

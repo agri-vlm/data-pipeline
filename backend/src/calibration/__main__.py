@@ -12,6 +12,8 @@ from src.calibration.run_directory import RunDirectory
 from src.calibration.schema import CalibrationError
 from src.calibration.service import CalibrationService
 from src.inference.model_factory import MissingApiKeyError, build_models, build_providers
+from src.prompts.resolve import resolve_active_config
+from src.prompts.store import PromptStore
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
@@ -23,16 +25,28 @@ def main(arguments: Sequence[str] | None = None) -> None:
     try:
         config = load_pipeline_config(options.config)
         logging.basicConfig(level=config.app.log_level, format="%(asctime)s %(levelname)-8s %(name)s: %(message)s")
-        print(asyncio.run(_run_step(options.command, config, options.run_id)))
+        print(
+            asyncio.run(_run_step(options.command, config, options.run_id, explicit_config=options.config is not None))
+        )
     except (CalibrationError, MissingApiKeyError) as error:
         raise SystemExit(str(error)) from error
 
 
-async def _run_step(command: str, config: PipelineConfig, run_id: str) -> str:
+async def _run_step(command: str, config: PipelineConfig, run_id: str, *, explicit_config: bool = False) -> str:
     if config.calibration is None:
         raise CalibrationError("The config needs the sections: calibration")
+    api_keys = {"openai": app_config.openai.api_key}
+    if not explicit_config:
+        resolved = resolve_active_config(config, config, PromptStore(config.app.data_dir / "prompts"), api_keys)
+        if resolved.active_locked_run_id is not None and resolved.active_policy is not None:
+            logging.getLogger(__name__).info(
+                "Using console production policy %s from calibration run %s (pass --config to bypass).",
+                resolved.active_policy.version,
+                resolved.active_locked_run_id,
+            )
+        config = resolved.config
     candidates = config.calibration.build_roles()
-    providers = build_providers(config.providers, candidates, api_keys={"openai": app_config.openai.api_key})
+    providers = build_providers(config.providers, candidates, api_keys=api_keys)
     async with AsyncExitStack() as stack:
         for provider in providers.values():
             await stack.enter_async_context(provider)

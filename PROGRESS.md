@@ -1,5 +1,16 @@
 # Progress
 
+### 2027-01-01 11:12 UTC+07:00 — Prompt versioning, separated metrics and live production activation (#41)
+
+| Commit | Change |
+|---|---|
+| `36b4ff8` feat(api): add prompt versioning, metrics and live production | Added `backend/src/prompts/` for immutable `translation` and `validation` prompt versions, line diffs, separated calibration (`refine`, `grid`, `final`, per-judge and planted) and API run metrics, and live activation/deactivation of verified `locked.yaml` policies serialized with `SettingsService` through `PipelineRuntimes.lock`. |
+| `62e5f96` feat(console): add prompts screen, live production and run links | Added the Prompts screen with version creation, diffing, live activation, separated metrics and production controls, plus active prompt links on Calibration and exact run prompt links on Dashboard. |
+| `4e30e36` test(api): cover prompt versioning, production and console e2e | Added 34 integration tests in `test_prompts.py` (including concurrent switches, corrupt-file quarantine, tamper fallback and `model-choices.json` precedence) and the Playwright console workflow test in `test_console_e2e.py`. |
+| `e46eba6` docs: document prompt versioning and live production activation | Updated `AGENTS.md`, `calibration.md`, `pipeline-overview.md`, `requirements.md` (`FR-CAL-4`, `FR-CON-6`), `translation.md` and `local-development.md`. |
+
+Check: `uv run pre-commit run --all-files`, `node --check`, backend pytest (including rebased `main` #64; 13 PostgreSQL tests skipped without `TEST_REVIEW_DATABASE_URL`) and 21/21 Playwright Chromium E2E tests passed. Independent pre-merge review findings (MF1, SF1–SF7, N1–N4, N6) were fixed and re-verified.
+
 ### 2027-01-01 01:12 UTC+07:00 — Report a translation that writes the same run (#33)
 
 | Commit | Change |
@@ -93,14 +104,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, and 22 Playwright E2
 | `20e5a8b` refactor(runs): simplify run and review interfaces | Services own run reads and review count overlays without changing HTTP behavior. |
 
 Check: `uv run pre-commit run --all-files` passed. 555 backend tests passed with PostgreSQL and Chromium. Zero tests skipped. OpenAPI remained byte-identical.
-
-### 2026-12-31 10:05 UTC+07:00 — Deterministic batch gate and batch report (#38)
-
-| Commit | Change |
-|---|---|
-| `27b7d0e` feat(validation): add deterministic batch gate and report storage | The gate runs the four deterministic checks under the run lock and saves one atomic report per gate run. |
-| `c763c66` feat(console): connect batches screen to batch gate api | Operators run the batch gate and inspect findings and gate history from the Batches screen. |
-| `a2ea26c` test(validation): cover deterministic batch gate and console flow | Unit, API and Chromium tests verify completeness, source integrity, text tampering, merge conflicts and UI state. |
-| `ff0391c` docs(validation): document deterministic batch gate and routes | Architecture and local guides record the deterministic rules, report schema and run gate endpoints. |
-
-Check: `uv run pre-commit run --all-files`, `node --check`, 509 backend tests and 11 Chromium E2E tests passed; live console UI verified.

@@ -14,6 +14,7 @@ from src.datasets.service import DatasetService
 from src.datasets.store import DatasetStore
 from src.ingestion.curated_pair import CuratedColumns
 from src.runs.checkpoints import Checkpoints
+from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
 
 
 @pytest.fixture
@@ -190,7 +191,8 @@ def test_rename_dataset_unknown_id_returns_404(client: TestClient):
     assert client.patch("datasets/not-hex", json={"name": "x"}).status_code == 404
 
 
-def test_delete_dataset_removes_files_and_selections(client: TestClient, tmp_path: Path):
+def test_delete_dataset_marks_deleted_and_hides_it(client: TestClient, tmp_path: Path):
+    """AC 1: Soft delete writes a marker file, keeps the files on disk, hides the dataset."""
     dataset = upload(client, make_parquet(tmp_path)).json()
     dataset_id = dataset["dataset_id"]
     payload = dict(dataset_id=dataset_id, method="all", seed=1, sample_size=1)
@@ -202,8 +204,10 @@ def test_delete_dataset_removes_files_and_selections(client: TestClient, tmp_pat
     response = client.delete(f"datasets/{dataset_id}")
     assert response.status_code == 200, response.text
     assert response.json() == {"dataset_id": dataset_id, "selection_ids": [selection["selection_id"]]}
-    assert not (data_dir / f"{dataset_id}.parquet").exists()
-    assert not (data_dir / f"{selection['selection_id']}.json").exists()
+    # Soft delete: the files stay on disk, a marker file hides the dataset.
+    assert (data_dir / f"{dataset_id}.deleted").is_file()
+    assert (data_dir / f"{dataset_id}.parquet").is_file()
+    assert (data_dir / f"{selection['selection_id']}.json").is_file()
     assert client.get("datasets").json() == []
 
 
@@ -212,30 +216,19 @@ def test_delete_dataset_unknown_id_returns_404(client: TestClient):
     assert client.delete("datasets/not-hex").status_code == 404
 
 
-def test_delete_corrupt_snapshot_repairs_listing(client: TestClient, tmp_path: Path):
+def test_delete_corrupt_snapshot_keeps_file_on_disk(client: TestClient, tmp_path: Path):
+    """A corrupt snapshot can still be soft-deleted. The file stays for the cleanup."""
     dataset = upload(client, make_parquet(tmp_path)).json()
     dataset_id = dataset["dataset_id"]
     snapshot = tmp_path / "datasets" / f"{dataset_id}.parquet"
     snapshot.write_bytes(snapshot.read_bytes() + b" ")
-    # The listing reports a corrupt snapshot. A delete still accepts it as the repair.
+    # The listing reports a corrupt snapshot. A delete still accepts it.
     assert client.get("datasets").status_code == 409
     response = client.delete(f"datasets/{dataset_id}")
     assert response.status_code == 200, response.text
-    assert client.get("datasets").json() == []
-
-
-def test_interrupted_delete_stays_listed_and_retries(client: TestClient, tmp_path: Path):
-    dataset = upload(
-        client,
-        make_parquet(tmp_path),
-    ).json()
-    dataset_id = dataset["dataset_id"]
-    client.patch(f"datasets/{dataset_id}", json={"name": "named"})
-    # Simulate an interrupted delete: the name file is gone but the snapshot remains.
-    (tmp_path / "datasets" / f"{dataset_id}.name").unlink()
-    assert len(client.get("datasets").json()) == 1
-    response = client.delete(f"datasets/{dataset_id}")
-    assert response.status_code == 200, response.text
+    # Soft delete keeps the corrupt file on disk and hides the dataset.
+    assert snapshot.is_file()
+    assert (tmp_path / "datasets" / f"{dataset_id}.deleted").is_file()
     assert client.get("datasets").json() == []
 
 
@@ -253,25 +246,211 @@ def test_delete_with_held_shared_lock_returns_409(client: TestClient, tmp_path: 
 @pytest.mark.parametrize(
     "record", ["api-runs/run.json", "calibration/pilot/state.json", "calibration/pilot/locked.yaml"]
 )
-def test_unreadable_run_record_blocks_delete(client: TestClient, tmp_path: Path, record: str):
-    """A record that cannot be read can still reference the dataset."""
+def test_unreadable_run_record_does_not_block_soft_delete(client: TestClient, tmp_path: Path, record: str):
+    """An unreadable record does not block a soft delete. It matters for the cleanup."""
     dataset = upload(client, make_parquet(tmp_path)).json()
     path = tmp_path / record
     path.parent.mkdir(parents=True)
     path.write_text("{", encoding="utf-8")
     response = client.delete(f"datasets/{dataset['dataset_id']}")
-    assert response.status_code == 409
-    assert "not readable" in response.json()["detail"]
-    assert client.get("datasets").json() == [dataset]
+    assert response.status_code == 200, response.text
+    assert client.get("datasets").json() == []
 
 
 @pytest.mark.parametrize(
     "record", ["api-runs/run.json", "calibration/pilot/state.json", "calibration/pilot/locked.yaml"]
 )
-def test_run_record_with_a_read_error_blocks_delete(client: TestClient, tmp_path: Path, record: str):
+def test_run_record_with_a_read_error_does_not_block_soft_delete(client: TestClient, tmp_path: Path, record: str):
     dataset = upload(client, make_parquet(tmp_path)).json()
     # A folder in place of the file gives an OSError for every user, unlike file permissions.
     (tmp_path / record).mkdir(parents=True)
     response = client.delete(f"datasets/{dataset['dataset_id']}")
+    assert response.status_code == 200, response.text
+    assert client.get("datasets").json() == []
+
+
+def write_referencing_checkpoint(root: Path, dataset_id: str, selection_id: str, run_id: str) -> None:
+    """Write a run checkpoint that references the dataset, simulating a finished run."""
+    checkpoints = Checkpoints(root / "api-runs")
+    checkpoints.root.mkdir(parents=True, exist_ok=True)
+    summary = RunSummary(
+        run_id=run_id,
+        selection_id=selection_id,
+        mode="dry_run",
+        status="completed",
+        dataset_id=dataset_id,
+        total_pairs=1,
+        processing_size=1,
+        policy_version=None,
+    )
+    request = RunRequest(
+        run_id=run_id,
+        selection_id=selection_id,
+        mode="dry_run",
+        processing_size=1,
+        auto_repair=False,
+    )
+    checkpoint = RunCheckpoint(
+        request=request,
+        summary=summary,
+        dataset_id=dataset_id,
+        source=root / "datasets" / f"{dataset_id}.parquet",
+        pair_ids=["a"],
+    )
+    checkpoints.save(checkpoint)
+
+
+def test_delete_dataset_with_referencing_runs_succeeds(client: TestClient, tmp_path: Path):
+    """AC 1: The delete succeeds even when earlier runs used the dataset."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    selection = client.post("selections", json=dict(dataset_id=dataset_id, method="all", seed=1, sample_size=1)).json()
+    write_referencing_checkpoint(tmp_path, dataset_id, selection["selection_id"], "finished-run")
+
+    response = client.delete(f"datasets/{dataset_id}")
+    assert response.status_code == 200, response.text
+    assert client.get("datasets").json() == []
+
+
+def test_second_delete_returns_404(client: TestClient, tmp_path: Path):
+    """A second delete on a marked dataset returns 404, because has_dataset skips marked datasets."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    assert client.delete(f"datasets/{dataset_id}").status_code == 200
+    # The marker file exists and the snapshot is still on disk.
+    assert (tmp_path / "datasets" / f"{dataset_id}.deleted").is_file()
+    assert (tmp_path / "datasets" / f"{dataset_id}.parquet").is_file()
+    response = client.delete(f"datasets/{dataset_id}")
+    assert response.status_code == 404
+
+
+def test_list_pairs_on_deleted_dataset_returns_404(client: TestClient, tmp_path: Path):
+    """AC 3: The pairs of a deleted dataset are not found."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    assert client.delete(f"datasets/{dataset_id}").status_code == 200
+    # Soft delete keeps the file on disk.
+    assert (tmp_path / "datasets" / f"{dataset_id}.parquet").is_file()
+    response = client.get(f"datasets/{dataset_id}/pairs")
+    assert response.status_code == 404
+
+
+def test_rename_on_deleted_dataset_returns_404(client: TestClient, tmp_path: Path):
+    """AC 3: Rename of a deleted dataset is not found."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    assert client.delete(f"datasets/{dataset_id}").status_code == 200
+    assert (tmp_path / "datasets" / f"{dataset_id}.parquet").is_file()
+    response = client.patch(f"datasets/{dataset_id}", json={"name": "new-name"})
+    assert response.status_code == 404
+
+
+def test_select_pairs_on_deleted_dataset_returns_409(client: TestClient, tmp_path: Path):
+    """AC 3: A new selection on a deleted dataset is refused with a conflict."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    assert client.delete(f"datasets/{dataset_id}").status_code == 200
+    assert (tmp_path / "datasets" / f"{dataset_id}.parquet").is_file()
+    payload = dict(dataset_id=dataset_id, method="all", seed=1, sample_size=1)
+    response = client.post("selections", json=payload)
     assert response.status_code == 409
-    assert "not readable" in response.json()["detail"]
+    assert "deleted" in response.json()["detail"].lower()
+
+
+def test_reimport_after_delete_restores_dataset(client: TestClient, tmp_path: Path):
+    """AC 4: Importing the same file after delete brings the dataset back with its name."""
+    content = make_parquet(tmp_path)
+    headers = {"Content-Type": "application/octet-stream"}
+    dataset = client.post("datasets/import", params={"name": "my-dataset"}, content=content, headers=headers).json()
+    dataset_id = dataset["dataset_id"]
+    assert client.delete(f"datasets/{dataset_id}").status_code == 200
+    # Soft delete writes a marker file.
+    assert (tmp_path / "datasets" / f"{dataset_id}.deleted").is_file()
+    assert client.get("datasets").json() == []
+
+    # Reimport the same bytes: the dataset comes back with its name, without a duplicate.
+    response = client.post("datasets/import", params={"name": "my-dataset"}, content=content, headers=headers)
+    assert response.status_code == 200, response.text
+    restored = response.json()
+    assert restored["dataset_id"] == dataset_id
+    assert restored["name"] == "my-dataset"
+    assert len(client.get("datasets").json()) == 1
+    # The marker file is cleared.
+    assert not (tmp_path / "datasets" / f"{dataset_id}.deleted").exists()
+
+
+def test_cleanup_removes_unused_deleted_dataset(client: TestClient, tmp_path: Path):
+    """AC 5: Cleanup removes the files of a deleted dataset that no run uses."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    payload = dict(dataset_id=dataset_id, method="all", seed=1, sample_size=1)
+    selection = client.post("selections", json=payload).json()
+    client.patch(f"datasets/{dataset_id}", json={"name": "named"})
+    assert client.delete(f"datasets/{dataset_id}").status_code == 200
+
+    service = client.app.state.datasets
+    result = service.remove_unused()
+
+    # The files are removed, the marker last.
+    data_dir = tmp_path / "datasets"
+    assert not (data_dir / f"{dataset_id}.parquet").exists()
+    assert not (data_dir / f"{dataset_id}.name").exists()
+    assert not (data_dir / f"{selection['selection_id']}.json").exists()
+    assert not (data_dir / f"{dataset_id}.deleted").exists()
+    # The result reports what was removed.
+    assert dataset_id in result.removed
+    assert result.kept == {}
+
+
+def test_cleanup_keeps_dataset_with_referencing_run(client: TestClient, tmp_path: Path):
+    """AC 5: Cleanup keeps a deleted dataset that a run uses, and lists the reason."""
+    dataset = upload(client, make_parquet(tmp_path)).json()
+    dataset_id = dataset["dataset_id"]
+    selection = client.post("selections", json=dict(dataset_id=dataset_id, method="all", seed=1, sample_size=1)).json()
+    write_referencing_checkpoint(tmp_path, dataset_id, selection["selection_id"], "using-run")
+    assert client.delete(f"datasets/{dataset_id}").status_code == 200
+
+    service = client.app.state.datasets
+    result = service.remove_unused()
+
+    # The dataset is kept because a run uses it.
+    assert result.removed == []
+    assert dataset_id in result.kept
+    assert "using-run" in result.kept[dataset_id]
+    # The files stay on disk.
+    data_dir = tmp_path / "datasets"
+    assert (data_dir / f"{dataset_id}.parquet").is_file()
+    assert (data_dir / f"{dataset_id}.deleted").is_file()
+
+
+def test_cleanup_keeps_dataset_with_unreadable_checkpoint_and_removes_other(client: TestClient, tmp_path: Path):
+    """AC 5: An unreadable checkpoint keeps its dataset with a reason, without stopping the cleanup."""
+    # Dataset A: deleted, no runs reference it. The cleanup removes it.
+    content_a = make_parquet(tmp_path)
+    dataset_a = upload(client, content_a).json()
+    dataset_a_id = dataset_a["dataset_id"]
+    assert client.delete(f"datasets/{dataset_a_id}").status_code == 200
+
+    # Dataset B: deleted, an unreadable checkpoint may reference it. The cleanup keeps it.
+    content_b = make_parquet(tmp_path, "UPDATE pairs SET crop='wheat'")
+    dataset_b = upload(client, content_b).json()
+    dataset_b_id = dataset_b["dataset_id"]
+    assert dataset_b_id != dataset_a_id
+    assert client.delete(f"datasets/{dataset_b_id}").status_code == 200
+
+    # Write an unreadable checkpoint beside the api-runs folder.
+    corrupt = tmp_path / "api-runs" / "corrupt-run.json"
+    corrupt.parent.mkdir(parents=True, exist_ok=True)
+    corrupt.write_text("{", encoding="utf-8")
+
+    service = client.app.state.datasets
+    result = service.remove_unused()
+
+    # Dataset A is removed, dataset B is kept with a reason.
+    assert dataset_a_id in result.removed
+    assert dataset_b_id in result.kept
+    assert "not readable" in result.kept[dataset_b_id].lower()
+    data_dir = tmp_path / "datasets"
+    assert not (data_dir / f"{dataset_a_id}.parquet").exists()
+    assert (data_dir / f"{dataset_b_id}.parquet").is_file()
+    assert (data_dir / f"{dataset_b_id}.deleted").is_file()

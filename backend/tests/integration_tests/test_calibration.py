@@ -620,8 +620,8 @@ def test_console_pins_only_the_confirmed_pairs(workspace, monkeypatch):
         assert used == set(app.state.datasets.get_selection(selection_id).pair_ids)
 
 
-def test_calibration_run_from_selection_blocks_dataset_delete(workspace, monkeypatch):
-    """A calibration run pinned to a selection blocks deleting its dataset with 409."""
+def test_calibration_run_from_selection_does_not_block_soft_delete(workspace, monkeypatch):
+    """AC 1: A calibration run pinned to a selection does not block the soft delete."""
     config = workspace.root / "pilot.yaml"
     config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
     monkeypatch.setattr(app_config.pipeline, "config_path", config)
@@ -643,9 +643,8 @@ def test_calibration_run_from_selection_blocks_dataset_delete(workspace, monkeyp
         assert response.status_code == 200, response.text
 
         response = client.delete(f"/api/v1/datasets/{dataset['dataset_id']}")
-        assert response.status_code == 409
-        assert "run1" in response.json()["detail"]
-        assert "Calibration runs use it" in response.json()["detail"]
+        assert response.status_code == 200, response.text
+        assert client.get("/api/v1/datasets").json() == []
 
 
 def test_calibration_run_on_configured_file_does_not_block_dataset_delete(workspace, monkeypatch):
@@ -669,4 +668,71 @@ def test_calibration_run_on_configured_file_does_not_block_dataset_delete(worksp
             headers={"Content-Type": "application/octet-stream"},
         ).json()
         response = client.delete(f"/api/v1/datasets/{dataset['dataset_id']}")
+        assert response.status_code == 200, response.text
+
+
+def _setup_calibration_client(workspace, monkeypatch):
+    """Patch the app config and model factory for calibration tests through HTTP."""
+    config = workspace.root / "pilot.yaml"
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+    monkeypatch.setattr("src.pipeline.runtime.build_models", lambda *_: workspace.world.build_models(workspace.config))
+
+
+def test_new_calibration_on_deleted_dataset_returns_409(workspace, monkeypatch):
+    """AC 3: The first calibration step on a deleted dataset is refused with a conflict."""
+    _setup_calibration_client(workspace, monkeypatch)
+    with TestClient(app) as client:
+        dataset = client.post(
+            "/api/v1/datasets/import",
+            content=(workspace.root / "curated.parquet").read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        ).json()
+        selection = client.post(
+            "/api/v1/selections",
+            json={"dataset_id": dataset["dataset_id"], "sample_size": 20, "seed": 7, "method": "random"},
+        ).json()
+        response = client.delete(f"/api/v1/datasets/{dataset['dataset_id']}")
+        assert response.status_code == 200, response.text
+
+        url = "/api/v1/calibration/run1"
+        response = client.post(f"{url}/refine", params={"selection_id": selection["selection_id"]}, json={})
+        assert response.status_code == 409
+        assert "deleted" in response.json()["detail"].lower()
+
+
+def test_later_calibration_step_on_deleted_dataset_works(workspace, monkeypatch):
+    """AC 2: A later calibration step on a deleted dataset continues to work."""
+    _setup_calibration_client(workspace, monkeypatch)
+    with TestClient(app) as client:
+        dataset = client.post(
+            "/api/v1/datasets/import",
+            content=(workspace.root / "curated.parquet").read_bytes(),
+            headers={"Content-Type": "application/octet-stream"},
+        ).json()
+        selection = client.post(
+            "/api/v1/selections",
+            json={"dataset_id": dataset["dataset_id"], "sample_size": 20, "seed": 7, "method": "random"},
+        ).json()
+        url = "/api/v1/calibration/run1"
+        # First step: refine, paid and waiting for grades.
+        first = client.post(f"{url}/refine", params={"selection_id": selection["selection_id"]}, json={})
+        assert first.status_code == 200, first.text
+        assert first.json()["status"] == "waiting_for_grades"
+        sheet = first.json()["sheet"]
+
+        # Delete the dataset while the calibration run is in progress.
+        response = client.delete(f"/api/v1/datasets/{dataset['dataset_id']}")
+        assert response.status_code == 200, response.text
+
+        # Submit grades and run the next refine round: it still works on the deleted dataset.
+        grades = [
+            {"item_id": row["item_id"], "has_error": "sai" in row["answer_vietnamese"], "note": ""}
+            for row in sheet["items"]
+        ]
+        body = {"revision": sheet["revision"], "grades": grades}
+        assert client.put(f"{url}/grades", json=body).status_code == 200
+        response = client.post(f"{url}/refine", json={})
         assert response.status_code == 200, response.text

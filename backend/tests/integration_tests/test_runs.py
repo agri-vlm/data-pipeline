@@ -19,6 +19,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from src.app_config import PipelineConfig
 from src.calibration.calibration_runs import CalibrationRuns
+from src.datasets.router import router as datasets_router
 from src.datasets.schema import SelectionRequest
 from src.datasets.service import DatasetService
 from src.datasets.store import DatasetStore
@@ -93,6 +94,7 @@ def pipeline(tmp_path):
             )
         run_service = RunService(config, models, datasets, policy, Checkpoints(tmp_path / "api-runs"))
         app.state.runtimes = SimpleNamespace(current=SimpleNamespace(run_service=run_service))
+        app.state.datasets = datasets
         try:
             yield
         finally:
@@ -101,6 +103,7 @@ def pipeline(tmp_path):
     app = FastAPI(lifespan=lifespan)
     app.state.policy = None
     app.include_router(router, prefix="/api/v1")
+    app.include_router(datasets_router, prefix="/api/v1")
     return app, body, calls, entered, release
 
 
@@ -319,8 +322,8 @@ def test_reject_form_resume(pipeline):
 
 
 @pytest.mark.parametrize("status", ["running", "completed", "failed", "cancelled"])
-def test_run_referencing_dataset_blocks_its_deletion(tmp_path, monkeypatch, status):
-    """A run in any state that references a dataset blocks its delete with 409."""
+def test_run_referencing_dataset_does_not_block_soft_delete(tmp_path, monkeypatch, status):
+    """AC 1: A run in any state that references a dataset does not block its soft delete."""
     from src.app_config import app_config
     from src.main import app
     from src.runs.schema import RunCheckpoint, RunRequest, RunSummary
@@ -353,7 +356,7 @@ def test_run_referencing_dataset_blocks_its_deletion(tmp_path, monkeypatch, stat
         checkpoints = Checkpoints(tmp_path / "data" / "api-runs")
         checkpoints.root.mkdir(parents=True, exist_ok=True)
         summary = RunSummary(
-            run_id="blocking-run",
+            run_id="referencing-run",
             selection_id=selection["selection_id"],
             mode="dry_run",
             status=status,
@@ -363,7 +366,7 @@ def test_run_referencing_dataset_blocks_its_deletion(tmp_path, monkeypatch, stat
             policy_version=None,
         )
         request = RunRequest(
-            run_id="blocking-run",
+            run_id="referencing-run",
             selection_id=selection["selection_id"],
             mode="dry_run",
             processing_size=1,
@@ -379,8 +382,8 @@ def test_run_referencing_dataset_blocks_its_deletion(tmp_path, monkeypatch, stat
         checkpoints.save(checkpoint)
 
         response = client.delete(f"/api/v1/datasets/{dataset_id}")
-        assert response.status_code == 409
-        assert "blocking-run" in response.json()["detail"]
+        assert response.status_code == 200, response.text
+        assert client.get("/api/v1/datasets").json() == []
 
 
 def test_dataset_deleted_during_start_leaves_no_run(pipeline, tmp_path, monkeypatch):
@@ -412,3 +415,38 @@ def test_run_start_waits_for_a_delete_without_blocking_the_api(pipeline, tmp_pat
             assert executor.submit(client.get, URL).result(timeout=5).json() == []
         assert start.result(timeout=5).status_code == 200
         assert wait_for_run(client)["status"] == "completed"
+
+
+def test_new_run_on_deleted_dataset_returns_409(pipeline, tmp_path):
+    """AC 3: Starting a new run on a deleted dataset is refused with a conflict."""
+    app, body, calls, _, _ = pipeline
+    with TestClient(app) as client:
+        # The fixture already imported a dataset and saved a selection.
+        dataset_id = client.app.state.datasets.store.list_ids()[0]
+        response = client.delete(f"/api/v1/datasets/{dataset_id}")
+        assert response.status_code == 200, response.text
+
+        response = client.post(URL, json=body)
+        assert response.status_code == 409
+        assert "deleted" in response.json()["detail"].lower()
+        assert not calls
+
+
+def test_resume_run_on_deleted_dataset_works(pipeline, tmp_path):
+    """AC 2: A run that used a deleted dataset resumes and completes as before."""
+    app, body, calls, _, _ = pipeline
+    (tmp_path / "fail").touch()
+    with TestClient(app) as client:
+        assert client.post(URL, json=body).status_code == 200
+        failed = wait_for_run(client)
+        assert failed["status"] == "failed"
+
+        dataset_id = failed["dataset_id"]
+        response = client.delete(f"/api/v1/datasets/{dataset_id}")
+        assert response.status_code == 200, response.text
+
+        # Resume still works: the snapshot file stays on disk for existing runs.
+        assert client.post(URL + "/pilot/resume").status_code == 200
+        result = wait_for_run(client)
+        assert result["status"] == "completed", result
+        assert result["counts_by_status"] == {"pass": 3}

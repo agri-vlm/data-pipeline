@@ -521,6 +521,32 @@ def test_delete_published_dataset_frees_raw_source(client, tmp_path):
     assert response.status_code == 200, response.text
 
 
+def test_source_delete_not_blocked_after_dataset_soft_deleted(client, tmp_path):
+    """A soft-deleted dataset does not block source delete: has_dataset skips marked datasets."""
+    rows = (
+        b"qa_id,question,answer,question_category,image_id,crop,disease,category,severity,split_group_id,split\n"
+        b"q1,Crop?,Rice,Plant,a.png,Rice,Blast,Fungal,Mild,g1,train\n"
+    )
+    ingest(client, {"pairs.csv": rows})
+    columns = client.get(SOURCE + "/profile").json()["tables"][0]["suggestions"]
+    run = client.post(SOURCE + "/silver", json={"table": "pairs.csv", "columns": columns}).json()
+    publish = {"run_id": run["run_id"], "license": "CC BY 4.0", "rights_confirmed": True}
+    dataset = client.post(SOURCE + "/curate", json=publish).json()
+    dataset_id = dataset["dataset_id"]
+
+    # The published dataset blocks source deletion.
+    assert client.delete(SOURCE).status_code == 409
+
+    # Soft-delete the dataset: the files stay on disk but a marker hides it.
+    assert client.delete(f"/api/v1/datasets/{dataset_id}").status_code == 200
+    assert (tmp_path / "data" / "datasets" / f"{dataset_id}.parquet").is_file()
+    assert (tmp_path / "data" / "datasets" / f"{dataset_id}.deleted").is_file()
+
+    # The raw source can now be deleted, because has_dataset skips marked datasets.
+    response = client.delete(SOURCE)
+    assert response.status_code == 200, response.text
+
+
 def test_delete_source_blocked_by_cross_source_silver_join(client, tmp_path):
     ingest(client, {"data.csv": b"image_id,ref,question,answer\nleaf.png,001,Crop?,Rice\n"})
     ingest(client, {"data.csv": b"code,disease\n001,Rust\n"}, name="labels", revision="v1")

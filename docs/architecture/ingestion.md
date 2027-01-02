@@ -109,10 +109,11 @@ Visual linking then groups same-leaf photos in four steps:
 
 Phase 1 runs on the primary source without multi-source linking or manual review:
 
-- **Retrieval:** top-5 cosine neighbours from DINOv2 and SSCD (embeddings stored in Silver, sharded and resumable).
-- **Verification:** XFeat across 8 orientations; pairs with `≥ 60` matching keypoints merge automatically into one group.
-- **Conflicts:** same-leaf images with conflicting labels are quarantined.
-- **Leakage gate:** automated same-leaf leakage check must stay `≤ 1%`.
+- **Retrieval:** the top-10 cosine neighbours from DINOv2 and from SSCD.
+- **Verification:** XFeat across 8 orientations, then RANSAC. The match scores are saved in shards, so a stopped run continues.
+- **Groups:** pairs with `≥ 100` matching keypoints join one group. A group can chain over several leaves, so it only assigns splits and never removes an image.
+- **Conflicts:** directly matched images with different labels are quarantined.
+- **Leakage check:** a random sample of test images is matched against train with a different method. At most `1%` of the sample can have a train image at `≥ 150` matching keypoints. This check scores the same pair higher than the linker does, so the group threshold is lower.
 - Near-duplicate `pHash + cosine` rules are not used (if `phash` is stored on the image record, it is metadata only).
 
 ### Multi-source linking (proposed starting values)
@@ -137,20 +138,51 @@ The held-out evaluation set covers both augmented copies and re-photographs of t
 
 ## Phase 1 curation (Bronze → Curated English)
 
-Before Phase 2 translation, Phase 1 curates the primary source down to the target English QA budget (±1%):
+`python -m src.curation` curates the English pairs of one source before Phase 2 translates them. [Run the curation](../development/local-development.md#run-the-curation) gives the commands. All thresholds and model revisions are in the section `curation` of the pipeline YAML.
 
-1. **Clean and normalize (Bronze → Silver):** verify schema and IDs, drop empty rows, normalize labels through the versioned glossary, and exclude any whole source block that is out of scope (images duplicating an excluded block are kept out of test).
-2. **Score every image** on four signals (sanity-checked with 2% planted label errors):
-   - **same-leaf group** (linker above),
-   - **suspected label error** (cleanlab and KNN agreement),
-   - **image quality** (`median ± 3·MAD` within cluster, plus low-resolution flags),
-   - **typicality**.
-3. **Budget selection:** drop whole images in priority order `T1` sure error → `T2` low quality → `T3` redundant → `T4` too easy until reaching the target QA count (±1%). Retention scales as `n^0.8` with a floor of 200 images per class and a 50% removal cap per class. `T3` and `T4` never touch the test split.
-4. **English QA check:** verify automated checks (including same-leaf leakage `≤ 1%`). If a check fails, adjust selection and re-run; otherwise write Curated English: the three splits with a SHA-256 manifest, a drop/merge ledger recording each removed or merged item's step and reason, and a datasheet.
+Each published dataset gets the next version number: `phase1-en-ver1`, then `phase1-en-ver2`. Set it in `curation.version`. A trial run does not use a number.
+
+There is no target number of QA pairs. Fixed rules decide which images stay, so the size of the dataset is a result.
+
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `clean` | Drops the excluded source blocks and the empty rows, and maps label spellings to one class name |
+| 2 | `deduplicate` | Cuts black borders, measures each image and merges images with identical pixels |
+| 3 | `link`, `score` | Groups [same-leaf images](#phase-1-single-source-automated-build) and scores label errors, quality and typicality |
+| 4 | `split` | Assigns whole groups to train, val and test |
+| 5 | `select` | Removes images by the tiers below, in every split |
+| 6 | `export`, `check` | Writes three views and checks them with separate code |
+| 7 | `release` | Writes the class table, the datasheet, the SHA-256 manifest and a ZIP file without images |
+
+An image gets the first tier that applies:
+
+| Tier | Rule | Effect |
+|---|---|---|
+| `T1` | Quarantined, or both cleanlab and the neighbour vote suspect the label | Removed |
+| `T2` | Bad quality (`median ± 3·MAD` in its visual cluster), a short side under 112 pixels, or incomplete QA generation | Removed |
+| `T3` | Matches a better kept image of the same class and split directly at `≥ 150` keypoints | Removed |
+| `T4` | In the 5% of its class nearest to the class center | Kept, with the flag `too_typical` |
+
+Planted label errors (2%) measure how many errors the label check finds. The ledger records each removed or merged item with its step and reason.
+
+The checks cover groups in one split, integrity, dropped items, the ledger, redundant images, the question mix and same-leaf leakage. Each check must also find an error planted in a copy of the data.
+
+| View | Content |
+|---|---|
+| `final` | The curated dataset |
+| `audited` | Only the quarantined images are removed |
+| `orig_split` | As `audited`, with the split that the source published. It shows the effect of the new split. |
+
+Known gaps:
+
+- `release` still writes the ZIP file when a check fails. The manifest and the datasheet then say that the build must not be published.
+- The steps do not normalize crop and disease names inside the answers.
+- No person checks the labels.
+- The output has one table of images and one of QA pairs. The curated importer expects one joined table, so the join is still manual.
 
 ## Splits
 
-- Splits are **70/10/20** (`train` / `val` / `test`), assigned by whole same-leaf group and stratified by crop and disease. Given the same input and config seed, assignment is deterministic.
+- Splits are **70/10/20** (`train` / `val` / `test`), assigned by whole same-leaf group and stratified by crop and disease. Given the same input and config seed, assignment is deterministic. In Phase 1 each group counts as one unit, and a class with fewer than 5 groups goes to `train`.
 - **Initial build:** link all images first, assign 70/10/20 splits per group, and write the initial split ledger.
 - **Incremental updates:** link new images against existing groups so they inherit their group's split; any image that bridges two different splits is held in quarantine.
 - **Split ledger:** stores one row per `image_id` with its `split` (`train`, `val`, `test`), whether it is `frozen`, and whether it is `held` (not yet in any split). It persists across runs and is never rebuilt from scratch.

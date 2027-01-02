@@ -15,11 +15,30 @@ dependencies = [
 ]
 
 [dependency-groups]
+# Image models for `python -m src.curation`. Install with `uv sync --group curation`.
+curation = [
+    "cleanlab>=2.7",
+    "imagehash>=4.3",
+    "opencv-python-headless>=4.10",
+    "pandas>=2.2",
+    "pillow>=11.0",
+    "pyarrow>=18.0",
+    "scikit-learn>=1.5",
+    "timm>=1.0",
+    "torch>=2.5",
+    "transformers>=4.46",
+]
 dev = [
     "httpx>=0.29.0",
+    # The curation tests without image models need these five.
+    "imagehash>=4.3",
+    "pandas>=2.2",
+    "pillow>=11.0",
     "pre-commit>=4.0",
+    "pyarrow>=18.0",
     "pytest>=8.3",
     "ruff>=0.13",
+    "scikit-learn>=1.5",
 ]
 
 [build-system]

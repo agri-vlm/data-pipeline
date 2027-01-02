@@ -221,6 +221,7 @@ The API supports local runs with one worker. See [Resume and cancel](#resume-and
 | `ingestion/source_definition.py` | Declares a source and loads its YAML file. | Done |
 | `ingestion/source_reader.py` | Reads the tables and images of a declared source. | Done |
 | `ingestion/bronze_store.py` | Declares the record columns. Stores images by content hash and one snapshot for each source revision. | Done |
+| `curation/` | Curates the English pairs of one source from the command line: [Phase 1 curation](ingestion.md#phase-1-curation-bronze--curated-english). | Command line |
 | `ingestion/curated_pair.py` | Maps selected Curated English Parquet rows to curated pairs for translation. | Done |
 | `ingestion/service.py` | Ingests one declared source into Bronze. | Done |
 | `ingestion/source_service.py` | Registers staged files, publishes Bronze revisions and runs optional image checks. | Local API |

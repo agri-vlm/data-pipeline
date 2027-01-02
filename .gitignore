@@ -16,6 +16,9 @@ backend/data/*
 # A checkout from before the move to backend/ can still hold datasets here
 data/
 
+# A local pipeline YAML can name a private source
+backend/configs/*.local.yaml
+
 # Notebook checkpoints
 .ipynb_checkpoints/
 

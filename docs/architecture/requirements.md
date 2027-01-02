@@ -19,7 +19,7 @@ This page lists what the system provides and what it guarantees. The owner docum
 | FR-CUR-1 | Curated | Validate imported Parquet files against the curated pair contract | Implemented | [Pipeline overview](pipeline-overview.md#datasets-and-selections) |
 | FR-CUR-2 | Curated | Publish eligible Silver rows through the curated importer with licence and confirmed rights | Implemented | [Raw data ingestion](raw-data-ingestion.md) |
 | FR-CUR-3 | Curated | Confirm selections with criteria, column mapping and ordered pair IDs | Implemented | [Pipeline overview](pipeline-overview.md#datasets-and-selections) |
-| FR-CUR-4 | Curated | Group images by same-leaf content and assign splits by group | Planned | [Ingestion](ingestion.md#linking) |
+| FR-CUR-4 | Curated | Group images by same-leaf content and assign splits by group | Partial: one source, from the command line, without the split ledger | [Ingestion](ingestion.md#phase-1-curation-bronze--curated-english) |
 | FR-CUR-5 | Curated | Generate more QA pairs from a model for new images | Planned | [Ingestion](ingestion.md#more-qa-pairs) |
 | FR-CUR-6 | Curated | Rename a dataset or delete it when no run or calibration references it | Implemented | [Pipeline overview](pipeline-overview.md#datasets-and-selections) |
 | FR-CAL-1 | Calibration | Refine prompts on tuning folds with Fleiss' kappa agreement | Implemented | [Calibration](calibration.md#prompt-refinement) |

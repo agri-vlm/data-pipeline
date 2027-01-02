@@ -71,7 +71,10 @@ ACTIONS.cal_open = (form) => {
   cal.run = null;
   requestCalibration('Opening run');
 };
-ACTIONS.cal_step = () => requestCalibration(`Running ${CAL_STEPS[cal.run.step][0]}`, '/' + cal.run.step, 'POST', {});
+ACTIONS.cal_step = () => {
+  const verb = cal.run.result_pending ? 'Calculating' : 'Running';
+  requestCalibration(`${verb} ${CAL_STEPS[cal.run.step][0]}`, '/' + cal.run.step, 'POST', {});
+};
 ACTIONS.cal_move = (el) => { cal.index += Number(el.dataset.by); };
 ACTIONS.cal_note = (el) => { updateGradeDraft('note', el.value); };
 ACTIONS.cal_grade = (el) => { updateGradeDraft('has_error', el.dataset.v === 'yes'); };
@@ -175,13 +178,25 @@ function renderCalibrationRun(run) {
       : `<p>To use this policy, activate it for production. New runs start on it without a restart.</p>
          <div class="cal-line"><button class="btn primary" data-act="cal_activate_production" ${cal.busy ? 'disabled' : ''}>Activate for production</button></div>`);
   } else if (run.status === 'failed') {
-    const advice = run.step === 'refine' ? 'Update the prompts on the Prompts screen and open this run again.' : 'Read the report before you start a new run.';
+    const advice = run.step === 'refine'
+      ? 'Update the prompts on the <a href="#/prompts">Prompts screen</a> and open this run again.'
+      : 'Read the report before you start a new run.';
     body = `${status('FAILED')} ${advice}`;
   } else {
-    body = `<div class="cal-line"><button class="btn primary" data-act="cal_step" ${cal.busy ? 'disabled' : ''}>Run ${title}</button>
-      <span class="hint">This step can cause model costs.${run.step === 'final' ? ' It reserves held-out groups for this candidate.' : ''}</span></div>`;
+    const label = run.result_pending ? `Calculate ${title} result` : `Run ${title}`;
+    const hint = run.result_pending
+      ? 'This uses the saved model responses. It causes no new model costs.'
+      : `This step can cause model costs.${run.step === 'final' ? ' It reserves held-out groups for this candidate.' : ''}`;
+    body = `<div class="cal-line"><button class="btn primary" data-act="cal_step" ${cal.busy ? 'disabled' : ''}>${label}</button>
+      <span class="hint">${hint}</span></div>`;
   }
-  return card(esc(run.run_id), body, run.candidate ? `Candidate: ${esc(run.candidate)}` : '') +
+  // The round result shows the agreement against the required value. The FAILED stamp already shows on a failed run.
+  const roundResult = run.round_result
+    ? `<div class="cal-line">${run.status === 'failed' ? '' : status('PASSED')}
+        <span>Agreement: ${run.round_result.kappa !== null ? run.round_result.kappa.toFixed(3) : 'not measured'}
+        (required: ${run.round_result.agreement_floor})</span></div>`
+    : '';
+  return card(esc(run.run_id), body + roundResult, run.candidate ? `Candidate: ${esc(run.candidate)}` : '') +
     (run.report ? `<details class="card"><summary class="card-h">Calibration report</summary><pre class="card-b cal-report">${esc(run.report)}</pre></details>` : '');
 }
 

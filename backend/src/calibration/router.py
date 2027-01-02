@@ -38,7 +38,7 @@ def get_service(
             # dataset delete cannot remove the selection mid-step.
             with state.datasets.lock():
                 selection = state.datasets.get_selection(selection_id)
-                if saved is None:
+                if not saved:
                     # The first step refuses a deleted dataset. Later steps keep working on it.
                     state.datasets.require_active(selection.dataset_id)
                 translation = config.translation.model_copy(update={"source": selection.source})

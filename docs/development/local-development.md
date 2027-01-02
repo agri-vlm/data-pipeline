@@ -402,11 +402,16 @@ The blind audit needs `REVIEW_DATABASE_URL`, as in [Review translations](#review
 
 Choose **Open Calibration** on a confirmed sample. Opening Calibration directly uses the configured source for a new run.
 
+The screen checks the calibration setup when it opens. If a config section is missing, the screen shows what is missing. See [Run calibration](#run-calibration) for the setup steps. The check makes no model calls.
+
+The screen shows the confirmed sample and the active prompts above the run ID form. Check them before the first step.
+
 1. Open [Calibration](http://127.0.0.1:5173/#/calibration). Enter a new or existing run ID and select **Open run**. A calibration run ID has at most 64 characters.
 2. Select **Run Refine**. Each step can take several minutes.
 3. Grade each translation. Select **Yes** if it contains an error, or **No** if it does not. The tab keeps your draft until you submit the sheet.
-4. Select **Save grades**, then run the same step again. This completes the step using the saved model responses.
-5. Repeat for **Grid** and **Final**. Open **Calibration report** to inspect the results.
+4. Select **Save grades**. The button then says **Calculate Refine result**. Select it to finish the round. This uses the saved model responses and causes no new model costs.
+5. The screen shows the round result: **Passed** or **Failed**, the agreement and the required value. If the round failed, the message links to the [Prompts screen](#manage-prompts-and-production). Update the prompts and open the run again.
+6. Repeat for **Grid** and **Final**. Open **Calibration report** to inspect the results.
 
 If the prompts need changes before Grid starts, create and activate a new version on the [Prompts screen](#manage-prompts-and-production) without restarting the API, then run the next Refine round.
 After an interruption, reopen the same run ID. Use the console for runs with an imported sample.

@@ -54,9 +54,11 @@ The [review console](../development/local-development.md#frontend) uses the foll
 
 | Request | Result |
 |---|---|
-| `GET /{run_id}` | Read the step, status and report. A new ID starts no work. The API returns HTTP 409 while a step runs. |
+| `GET /{run_id}` | Read the step, status, report and round result. A new ID starts no work. The API returns HTTP 409 while a step runs. |
 | `POST /{run_id}/{step}` | Send `{}` as JSON to start or resume `refine`, `grid` or `final`. The request waits for the step. |
 | `PUT /{run_id}/grades` | Submit the sheet revision and one grade per item. Each grade has `item_id`, boolean `has_error` and nullable `note`. |
+
+The run state has two extra fields for the console. `result_pending` is true when all grades are saved and the next step action calculates the result from saved responses. It causes no new model calls. `round_result` holds the result of the current refine round: `passed`, `kappa`, `raw_agreement` and the `agreement_floor` it was measured against.
 
 To use an imported sample, add `?selection_id=<confirmed_id>` to the first Refine request.
 The API divides only the confirmed pairs into tuning folds and held-out groups.

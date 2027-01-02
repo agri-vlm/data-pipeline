@@ -139,15 +139,17 @@ The API stores these files in `<app.data_dir>/datasets/`:
 |---|---|
 | `<dataset_id>.parquet` | Snapshot of the imported file. The `dataset_id` is the SHA-256 of its bytes. |
 | `<dataset_id>.name` | Name of the dataset |
+| `<dataset_id>.deleted` | Marker of a deleted dataset. The other files stay on disk. |
 | `<selection_id>.json` | Confirmed selection: criteria, column mapping and ordered pair IDs. The `selection_id` is the SHA-256 of this file. |
 
 - **Name:** The `name` parameter of the import request gives the name. The console sends the file name without `.parquet`. A new import of the same content with a different name replaces it. Without a name, the summary gives `null`. `PATCH /datasets/{dataset_id}` renames a dataset without touching its snapshot.
 - **Checks:** The import rejects duplicate pair IDs, a group in more than one split, and an image with inconsistent metadata. Each read compares the file with its SHA-256.
 - **Counts:** `distribution` in the dataset summary gives the number of pairs for each crop, disease, question type and split. It includes `held` pairs. A selection never includes them.
 - **First pairs:** `sample_pairs` gives the first three pairs, in the order of their IDs. The console shows them on the card of the source.
-- **Delete:** `DELETE /datasets/{dataset_id}` removes the snapshot, name and saved selections. The delete runs under the exclusive `datasets/.lock`. The API refuses with `409` when an API run checkpoint or a calibration run references the dataset or any of its selections. An unreadable checkpoint or calibration file also blocks the delete, because it can hide a reference. The snapshot file is removed last, so an interrupted delete stays visible and retryable.
+- **Delete:** `DELETE /datasets/{dataset_id}` hides the dataset. It writes the marker under the exclusive `datasets/.lock` and keeps the files on disk. The dataset disappears from the console. Its pairs and its rename return `404`. A new run, a new selection and the first step of a new calibration run on it return `409`. The runs and calibration runs that used it keep working, because their readers open the snapshot file directly. An import of the same bytes clears the marker and brings the dataset back with its name.
+- **Cleanup:** `python -m src.datasets cleanup` in `backend/` removes the files of each deleted dataset that no run references. It runs under the exclusive lock. It keeps a dataset that an API run or a calibration run references, and lists the run names as the reason. An unreadable run record keeps every deleted dataset, because it can hide a reference. It removes the selections, the name, the snapshot and the marker last, so an interrupted cleanup leaves the dataset hidden and a rerun finishes it.
 
-Dataset writers coordinate through `datasets/.lock`. Imports, renames, selection saves, run starts and calibration requests hold a shared lock. Dataset deletion holds the exclusive lock. The lock lives in `backend/src/file_lock.py`; the delete workflow lives in `backend/src/datasets/service.py`.
+Dataset writers coordinate through `datasets/.lock`. Imports, renames, selection saves, run starts and calibration requests hold a shared lock. Dataset deletion and the cleanup hold the exclusive lock. The lock lives in `backend/src/file_lock.py`; the delete and cleanup workflows live in `backend/src/datasets/service.py`.
 
 ## API runs
 

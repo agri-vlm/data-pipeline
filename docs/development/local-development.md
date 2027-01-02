@@ -89,6 +89,24 @@ uv run python -m src.calibration final --run-id pilot-1
 - If a provider call fails, run the command again. Saved responses are not paid again.
 - A change of the settings, rules, glossary, or source data needs a new run ID.
 
+## Run the curation
+
+[Phase 1 curation](../architecture/ingestion.md#phase-1-curation-bronze--curated-english) selects the English pairs of one source. The steps `link`, `score` and `check` need a GPU for a full source.
+
+1. Install the image models: `uv sync --group curation`.
+2. Copy `configs/default.yaml` to a local file and set `curation.source` in the copy. Do not commit the name of the source.
+3. Put `train.parquet`, `val.parquet` and `test.parquet` in `raw/data/` under `curation.work_dir`, and the images in `raw/images/`.
+4. Run all steps, or name the steps to run:
+
+```bash
+uv run --group curation python -m src.curation all --config configs/curation.local.yaml
+uv run --group curation python -m src.curation split select export --config configs/curation.local.yaml
+```
+
+The checks write `release/gates_report.json`. The command stops with an error when a check fails. For a trial run, set `sample.classes` to a small number. `check --skip-leakage` runs without a GPU, but the build then counts as failed.
+
+To reuse the match scores of an earlier run, set `runtime.prior_scores_dir`. The run refuses scores from other matcher settings.
+
 ## Ingest a source
 
 Use the [console](#upload-a-raw-source) or declare a [source](../architecture/ingestion.md#sources) in YAML.

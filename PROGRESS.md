@@ -1,5 +1,16 @@
 # Progress
 
+### 2027-01-02 15:04 UTC+07:00 — Soft-delete a dataset and clean up unused files later (#75)
+
+| Commit | Change |
+|---|---|
+| `bc88d1d` feat(datasets): soft-delete a dataset | The delete writes a `<dataset_id>.deleted` marker and keeps the files on disk. New runs, selections and first calibration steps on a deleted dataset return `409`; resumes and later steps keep working. An import of the same bytes restores the dataset. |
+| `96d7a32` feat(datasets): add the cleanup command | `remove_unused` and `python -m src.datasets cleanup` remove the files of each deleted dataset that no run references, and keep the others with the reason. An unreadable run record keeps every deleted dataset. |
+| `7f90422` feat(console): describe the soft delete in the dataset dialog | The delete dialog says the dataset is hidden and old runs keep working. `summarizeSources` drops the unread dataset field. |
+| `6ac01b5` docs(datasets): describe the soft delete and the cleanup command | Updated "Datasets and selections" and the delete steps in the local development guide. |
+
+Check: `uv run pytest` passed with 790 passed, 97 skipped, 0 failed (28 failed before this work). `uv run ruff check`, `uv run ruff format --check`, `node --check` on the changed screens and `uv run pre-commit run --all-files` passed. The cleanup command ran once against a temporary data dir.
+
 ### 2027-01-02 01:50 UTC+07:00 — Trim the backend without a behavior change
 
 | Commits | Change |
@@ -97,13 +108,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, and 651/651 pytest t
 | `5c9ffc9`, `08e5c9c`, `5b37c5c`, `f5c2cc3` fix(api): close the review and probe findings | Fixed the race between a save and a run start, the answers to a broken provider, prices that are not finite, and invalid base URLs. The API reads the locked policy only at startup. |
 
 Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. A dry run of 5 pairs on the real OpenAI API passed for the connection check, the save and the translation. No judge call reached the real API.
-
-### 2026-12-31 14:22 UTC+07:00 — Edit and delete input data (#55)
-
-| Commit | Change |
-|---|---|
-| `19d3145` feat(api): add safe edit and delete for datasets and raw sources | Added `PATCH` and `DELETE /datasets/{dataset_id}`, `DELETE /ingestion/sources/{name}/{revision}`, and `notes` on raw sources. A delete returns `409` when a run, calibration, dataset or source uses the data, or when a file that can hold a reference is not readable. |
-| `6d02b52` feat(console): edit and delete input data on the sources screen | The Sources screen has Rename, Edit and Delete with a confirmation dialog, and refreshes the lists and statistics after each action. |
-| `8db8202` docs: describe edit and delete of input data | Documented the new routes, the delete rules and the delete order, and added `FR-ING-5`, `FR-ING-6` and `FR-CUR-6`. |
-
-Check: `uv run pre-commit run --all-files`, `node --check`, and 614/614 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed.

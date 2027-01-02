@@ -200,8 +200,16 @@ The **Statistics** pane follows the filters. It shows the splits, crops, disease
 The API keeps the matching pairs of each group together. The last group can exceed the sample size.
 A sample size above the eligible count selects all eligible pairs.
 
-The console names a source after its file, without the `.parquet` extension. Select **Rename** on a dataset card to change its name. Select **Delete** to remove the dataset and its saved selections. The API refuses the delete when a run or calibration run references the dataset.
-The API stores the snapshot, name, criteria, column mapping and ordered pair IDs under `<app.data_dir>/datasets/`.
+The console names a source after its file, without the `.parquet` extension. Select **Rename** on a dataset card to change its name. Select **Delete** to hide the dataset. Its files stay on disk, and the runs that used it keep working. The API refuses a new run, a new selection and a rename on a deleted dataset. An import of the same file brings the dataset back.
+The API stores the snapshot, name, criteria, column mapping and ordered pair IDs under `<app.data_dir>/datasets/`. A delete writes a `<dataset_id>.deleted` marker next to them.
+
+Remove the files of the deleted datasets that no run uses. Run the command from `backend/`:
+
+```bash
+uv run python -m src.datasets cleanup
+```
+
+The command lists each removed dataset. It keeps a dataset that a run uses and gives the reason.
 
 ### Choose the models on the console
 
@@ -314,7 +322,7 @@ An API shutdown stops the local polling of a batch run but leaves its provider b
 | `POST /datasets/import?name=` | Upload Parquet bytes as `application/octet-stream`. The optional `name` has 1 to 120 characters. A new import of the same content with a `name` renames the source. |
 | `GET /datasets` | List the sources with their names and sample counts. |
 | `PATCH /datasets/{dataset_id}` | Send `{"name": "..."}` to rename a dataset. Returns the updated summary; `404` for an unknown ID, `409` when the snapshot changed on disk. |
-| `DELETE /datasets/{dataset_id}` | Delete a dataset and its saved selections. Returns the deleted IDs; `404` for an unknown ID, `409` when a run or calibration run references the dataset. |
+| `DELETE /datasets/{dataset_id}` | Hide a dataset. The files stay on disk for the runs that use it. Returns the dataset ID and its selection IDs; `404` for an unknown or deleted ID, `409` when another process holds the dataset lock. |
 | `GET /datasets/{dataset_id}/pairs?offset=&limit=` | Read one page of the pairs in a source, in the order of their IDs. The maximum `limit` is 100. |
 | `POST /selections/preview`, `POST /selections` | Preview or confirm the same selection request. |
 | `POST /runs`, `GET /runs` | Start a run from a confirmed selection or list runs. The start request takes `delivery: "live"` (default) or `"batch"`. |

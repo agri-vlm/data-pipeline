@@ -1,5 +1,17 @@
 # Progress
 
+### 2027-01-02 13:34 UTC+07:00 — Order the calibration screens for a new operator (#74)
+
+| Commit | Change |
+|---|---|
+| `300e4ba` feat(console): order the data screens by the work sequence | The sidebar lists the data screens as Sources, Glossary, Prompts, Calibration, Trial run, Batches. |
+| `1dcb2c1` feat(calibration): add the pending result and round result to the run state | Added `result_pending` and `round_result` to `CalibrationRun`. The console can tell a result calculation from a new paid round. |
+| `e5bc881` feat(console): check the setup and show the sample above the run form on open | The screen probes the API on open and shows a missing `calibration` config section. The sample and active prompts appear above the run ID form. |
+| `03a30f3` feat(console): label the result calculation and show the round result | After all grades are saved, the button says Calculate Refine result with a no-cost hint. The screen shows the round result and links to the Prompts screen on failure. |
+| `e3966ff` docs: describe the calibration console setup check and round result | Updated `local-development.md` and `calibration.md` for the new console behavior and the new run state fields. |
+
+Check: `uv run pytest` passed (770 passed, 97 skipped). `uv run ruff check` and `uv run ruff format --check` passed. `node --check` passed on all changed JS files.
+
 ### 2027-01-01 19:04 UTC+07:00 — List the checks in the requirements
 
 | Commit | Change |
@@ -93,13 +105,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest t
 | `8db8202` docs: describe edit and delete of input data | Documented the new routes, the delete rules and the delete order, and added `FR-ING-5`, `FR-ING-6` and `FR-CUR-6`. |
 
 Check: `uv run pre-commit run --all-files`, `node --check`, and 614/614 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed.
-
-### 2026-12-31 13:30 UTC+07:00 — Source viewer table mode (#58)
-
-| Commit | Change |
-|---|---|
-| TBD feat(console): add reader/table view toggle to source viewer | Added a view mode toggle in the SourceViewer header. Reader mode keeps the vertical layout. Table mode shows pairs as a table with columns for #, pair_id, question, answer, crop, disease, question_type and split. The current page is cached so switching modes does not re-call the API. The viewer is 1400px wide in both modes. |
-| TBD test(console): cover source viewer mode switching | Extended the Chromium E2E test to verify switching between reader and table modes and pagination in both modes. |
-| TBD docs(console): document the source viewer view toggle | Updated the local development guide to describe the Reader and Table view modes in the source window. |
-
-Check: `node --check` passed for `frontend/screens/sources.js`, Python syntax check passed for the E2E test.

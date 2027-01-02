@@ -11,7 +11,7 @@ const S = {};         // per-screen UI state, kept across navigation
 // A count may be a function so the sidebar follows the data as it changes.
 const NAV = [
   { items: [['dashboard', 'Dashboard', 'ph-squares-four'], ['activity', 'Activity', 'ph-clock-counter-clockwise'], ['settings', 'Settings', 'ph-gear-six']] },
-  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length + pipeline.rawSources.length], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['prompts', 'Prompts', 'ph-file-text'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch'], ['glossary', 'Glossary', 'ph-book-open-text']] },
+  { title: 'Data', items: [['sources', 'Sources', 'ph-database', () => pipeline.datasets.length + pipeline.rawSources.length], ['glossary', 'Glossary', 'ph-book-open-text'], ['prompts', 'Prompts', 'ph-file-text'], ['calibration', 'Calibration', 'ph-sliders-horizontal'], ['dryrun', 'Trial run', 'ph-flask'], ['report', 'Batches', 'ph-rocket-launch']] },
   { title: 'Review', items: [['queue', 'Queue', 'ph-tray', () => queueCount()], ['relabel', 'Relabel', 'ph-tag', () => relabelPending()], ['group', 'Groups', 'ph-stack'], ['audit', 'Blind audit', 'ph-eye-slash']] }
 ];
 // Review screens opened from the queue keep "Queue" highlighted.

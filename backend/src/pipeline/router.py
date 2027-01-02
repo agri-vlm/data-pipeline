@@ -13,6 +13,21 @@ def read_config(request: Request) -> PipelineStatus:
     runtime = request.app.state.runtimes.current
     config = runtime.config
     ready = runtime.translation is not None and runtime.validation is not None
+    dry_run_reason = None
+    if not ready:
+        missing = [
+            name
+            for name, section in (
+                ("glossary", config.glossary),
+                ("translation", config.translation),
+                ("validation", config.validation),
+                ("translation_rules", config.translation_rules),
+            )
+            if section is None
+        ]
+        if config.translation is not None and "translation" not in runtime.models:
+            missing.append("models.translation")
+        dry_run_reason = f"The config needs: {', '.join(missing)}." if missing else None
     roles = ["translation"]
     if config.validation:
         roles.extend(config.validation.judge_roles)
@@ -30,6 +45,7 @@ def read_config(request: Request) -> PipelineStatus:
             ),
             production=ready and runtime.active_policy_version is not None,
             batch_delivery=batch_delivery,
+            dry_run_reason=dry_run_reason,
         ),
     )
 

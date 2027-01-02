@@ -669,6 +669,27 @@ def test_a_leftover_models_json_and_api_keys_json_change_nothing(pipeline, provi
     assert (settings / "api-keys.json").exists()
 
 
+def test_dry_run_reason_names_the_missing_config_sections(pipeline, provider, tmp_path, monkeypatch):
+    """The config response names the sections that block dry run, so the console can say what to fix."""
+    with TestClient(app) as client:
+        caps = client.get(PIPELINE_CONFIG_URL).json()["capabilities"]
+        assert caps["dry_run"] is True
+        assert caps["dry_run_reason"] is None
+
+    # Remove the validation section and the translation rules. Dry run needs both.
+    config = base_config()
+    config.pop("validation")
+    config.pop("translation_rules")
+    write_pipeline(tmp_path, monkeypatch, config)
+
+    with TestClient(app) as client:
+        caps = client.get(PIPELINE_CONFIG_URL).json()["capabilities"]
+        assert caps["dry_run"] is False
+        assert caps["dry_run_reason"] is not None
+        assert "validation" in caps["dry_run_reason"]
+        assert "translation_rules" in caps["dry_run_reason"]
+
+
 PRICED_CANDIDATES = {
     "alpha": (YAML_MODEL, 5.0, 10.0),
     "beta": (JUDGE_MODEL, 2.0, 4.0),

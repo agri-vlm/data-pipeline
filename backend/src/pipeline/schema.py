@@ -8,6 +8,8 @@ class Capabilities(BaseModel):
     calibration: bool
     production: bool
     batch_delivery: bool
+    # Names the config sections that block dry_run, so the console can say what to fix.
+    dry_run_reason: str | None = None
 
 
 class PipelineStatus(BaseModel):

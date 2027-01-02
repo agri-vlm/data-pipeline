@@ -591,7 +591,7 @@ ACTIONS.dataset_delete = el => {
   const name = sourceName(dataset.dataset_id);
   sourceDialog.open({
     heading: 'Delete dataset',
-    body: `Delete ${esc(name)}? This also deletes its saved selections. You cannot undo this action.`,
+    body: `Delete ${esc(name)}? This hides the dataset. Its files stay on disk, and the runs that used it keep working. The cleanup command removes the files later.`,
     submitLabel: 'Delete',
     danger: true,
     focusCancel: true,

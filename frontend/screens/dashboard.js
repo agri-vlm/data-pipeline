@@ -65,7 +65,7 @@ function summarizeSources() {
     const runs = pipeline.runs.filter(run => run.dataset_id === id);
     return {
       id, colour: i < SOURCE_SLOTS ? `--src-${i + 1}` : '--faint', batches: runs.length,
-      samples: sum(runs.map(run => run.validated)), dataset: pipeline.datasets.find(d => d.dataset_id === id)
+      samples: sum(runs.map(run => run.validated))
     };
   });
 }

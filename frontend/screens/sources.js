@@ -254,7 +254,7 @@ class Pipeline {
 const pipeline = new Pipeline();
 
 // One card per imported file, with its first questions. The selected card supplies the filters and the statistics. The last card adds a file.
-function renderSourceCards(mode) {
+function renderSourceCards() {
   const cards = pipeline.datasets.map(d => {
     const split = SPLITS.filter(([key]) => d.splits[key]).map(([key, label, colour]) =>
       `<span title="${fmt(d.splits[key])} ${label}" style="flex:${d.splits[key]};background:var(${colour})"></span>`).join('');
@@ -263,7 +263,6 @@ function renderSourceCards(mode) {
       d.sample_pairs.map((pair, i) => `<span class="sq-q"><b>${i + 1}</b><span>${esc(pair.question_english)}<small>${esc(sentence(`${pair.crop}, ${pair.disease}`))}</small></span></span>`).join(''),
       `${fmt(d.total_pairs)} samples<span class="bar thin" aria-hidden="true">${split}</span>`,
       `type="button" data-act="sample_source" data-id="${esc(d.dataset_id)}" aria-pressed="${d.dataset_id === pipeline.options?.dataset_id}"`);
-    if (mode) return card;
     return `<div class="source-card-wrap">${card}<div class="source-card-actions">
       <button type="button" class="btn sm" data-act="dataset_rename" data-id="dataset-rename-${esc(d.dataset_id)}" data-key="${esc(d.dataset_id)}" aria-label="Rename ${esc(name)}">Rename</button>
       <button type="button" class="btn sm danger" data-act="dataset_delete" data-id="dataset-delete-${esc(d.dataset_id)}" data-key="${esc(d.dataset_id)}" aria-label="Delete ${esc(name)}">Delete</button>
@@ -727,7 +726,7 @@ function createSelectionScreen(title, mode) {
         <section class="curated-sources-section" id="curated-sources">
           ${!mode ? '<h2 tabindex="-1">Curated datasets</h2>' : ''}
           <fieldset class="pipeline-form" ${pipeline.pending ? 'disabled' : ''}>
-            ${renderSourceCards(mode)}
+            ${renderSourceCards()}
             ${dataset ? renderFilters(dataset) : ''}
             <div id="sample-result">${renderSample()}${mode && pipeline.selection ? renderLaunch(mode) : ''}</div>
           </fieldset>

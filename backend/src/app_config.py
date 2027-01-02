@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.audits.schema import AuditSettings
 from src.calibration.schema import CalibrationSettings
+from src.curation.settings import CurationSettings
 from src.inference.metered_model import ModelPrice
 from src.inference.model_factory import ProviderConfig, RoleModelConfig
 from src.reviews.schema import ReviewPriorities
@@ -92,6 +93,7 @@ class PipelineConfig(BaseModel):
     provider_batches: ProviderBatchesSettings = Field(default_factory=ProviderBatchesSettings)
     calibration: CalibrationSettings | None = None
     audit: AuditSettings | None = None
+    curation: CurationSettings | None = None
 
     @field_validator("models", "model_options", mode="before")
     @classmethod
@@ -129,4 +131,6 @@ def load_pipeline_config(config_path: Path | None = None) -> PipelineConfig:
         updates["translation"] = translation.model_copy(update={"source": directory / translation.source})
     if (validation := pipeline.validation) and validation.images_root is not None:
         updates["validation"] = validation.model_copy(update={"images_root": directory / validation.images_root})
+    if curation := pipeline.curation:
+        updates["curation"] = curation.resolve_paths(directory)
     return pipeline.model_copy(update=updates)

@@ -85,6 +85,84 @@ translation:
     the answer into the question or vice versa. For repairs, follow feedback only
     where consistent with the English source and supplied glossary terms.
 
+# Phase 1 curation: python -m src.curation. A change of a value below changes the dataset, except in `runtime`.
+curation:
+  version: phase1-en-v3.2
+  seed: 42
+  # raw/data/{train,val,test}.parquet and raw/images/ under this folder hold the source.
+  work_dir: ../data/curation
+  # This repository is public. Name the source only in a local copy of this file.
+  source: null
+  # source:
+  #   name: your-source
+  #   revision: your-revision
+  #   kept_block: value of dataset_source to curate
+  #   excluded_blocks: [values of dataset_source to drop]
+  # Zero classes means the full source. Set a small number for a trial run.
+  sample: {classes: 0, images_per_class: 60}
+  label_maps:
+    crop: {peas: pea, pepper bell: pepper, eggplant brinjal: eggplant}
+    disease: {senescence or dry: senescence}
+    category: {natural_senescence: senescence}
+  deduplication:
+    border_max_value: 12  # Cut a border strip only when every pixel is at or below this value.
+    max_crop_share: 0.4  # Flag an image that loses more than this share of its area.
+    min_crop_side: 32
+    max_pairs_per_image: 8
+  models:
+    dino: facebook/dinov2-base
+    dino_revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    second_encoder: timm/convnext_base.fb_in22k
+    second_encoder_revision: 9afd4146adabf1b6e861d0f1ac2e7baa7c8dd1b7
+    sscd_url: https://dl.fbaipublicfiles.com/sscd-copy-detection/sscd_disc_mixup.torchscript.pt
+    sscd_sha256: 9f26bd4c848cc19b73d2ae92eea6e04886f61a7b764ceb7a13aeee62e6a6db56
+    xfeat_revision: e92685f57f8318b18725c5c8c0bd28c7fe188d9a
+  linking:
+    dino_k: 10
+    sscd_k: 10
+    sscd_size: 288
+    keypoints: 4096
+    side: 512
+    # Grouping is less strict than the leakage check, because that check scores the same pair higher.
+    group_min_inliers: 100
+    same_leaf_min_inliers: 150
+    calibration_images: 200
+    images_per_shard: 2000
+  label_check:
+    folds: 5
+    neighbours: 10
+    reported_neighbours: [5, 20]
+    min_groups: 5
+    probe_epochs: 40
+    planted_error_share: 0.02
+  quality:
+    flag_mad: 3.0
+    hard_mad: 3.5
+    reported_mads: [2.5, 3.0, 3.5]
+    visual_clusters: 20
+    min_side: 112
+    incomplete_max_pairs: 2
+  split:
+    min_groups: 5  # A class with fewer same-leaf groups goes to train.
+  selection:
+    redundant_min_inliers: 150
+    typical_percentile: 0.95
+    class_loss_warning: 0.5
+  checks:
+    leakage_ceiling: 0.01
+    leakage_sample: 500
+    leakage_k: 20
+    question_mix_max_shift: 2.0  # Percentage points
+  runtime:
+    workers: null  # Use all CPU cores.
+    batch_size: 128
+    match_batch_size: 32
+    query_batch_size: 16
+    cached_images: 6000
+    release_dir: null  # Use release/ under work_dir.
+    checkpoint_dir: null  # Use out/same_leaf_shards/ under work_dir.
+    prior_scores_dir: null  # Folder of an earlier same_leaf_pairs.parquet and report_same_leaf.json
+
 # Question table for translators: the keys are what the code needs, the values are the column names in the files.
 question_table:
   source_columns:

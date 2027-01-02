@@ -22,7 +22,7 @@ from src.calibration.metrics import calculate_judge_metrics
 from src.calibration.planted_errors import plant_errors
 from src.calibration.report import render_report
 from src.calibration.run_directory import RunDirectory
-from src.calibration.schema import CalibrationError, CalibrationRun, CalibrationStep, GradeSubmission
+from src.calibration.schema import CalibrationError, CalibrationRun, CalibrationStep, GradeSubmission, RefineRoundResult
 from src.calibration.selection import check_final, choose_candidate
 from src.prompts.store import hash_prompt
 from src.runs.policy import hash_json
@@ -70,6 +70,8 @@ class CalibrationService:
                 # Withhold the candidate and report while the person grades translations.
                 run.status, run.sheet, run.candidate = "waiting_for_grades", grades, None
                 return run
+            # All grades are saved. The next step action calculates the result from saved responses.
+            run.result_pending = True
         run.report = render_report(self._directory.run_id, state, self._settings.has_repeated_models())
         return run
 
@@ -99,7 +101,14 @@ class CalibrationService:
                 continue
             if current["result"] is None:
                 return self._directory.path / f"refine-round-{number}.csv"
-            if current["result"]["passed"]:
+            result = current["result"]
+            run.round_result = RefineRoundResult(
+                passed=result["passed"],
+                kappa=result.get("kappa"),
+                raw_agreement=result.get("raw_agreement"),
+                agreement_floor=self._settings.thresholds.agreement_floor,
+            )
+            if result["passed"]:
                 run.step = "grid"
             else:
                 run.status = "failed"

@@ -581,6 +581,48 @@ def test_console_runs_all_steps_with_blind_grading_and_resume(workspace, monkeyp
         assert client.post(f"{url}/grid", json={}).status_code == 409
 
 
+def test_console_shows_the_pending_result_and_the_round_result(workspace, monkeypatch):
+    """After the grades are saved, the run offers the result calculation, then shows the round result."""
+    config = workspace.root / "pilot.yaml"
+    config.write_text(yaml.safe_dump(workspace.config.model_dump(mode="json", exclude_none=True, exclude={"app"})))
+    monkeypatch.setattr(app_config.pipeline, "config_path", config)
+    monkeypatch.setattr(app_config.pipeline, "data_dir", workspace.root)
+    monkeypatch.setattr(app_config.openai, "api_key", SecretStr("test-key"))
+    monkeypatch.setattr("src.pipeline.runtime.build_models", lambda *_: workspace.world.build_models(workspace.config))
+    url = "/api/v1/calibration/run1"
+    with TestClient(app) as client:
+        run = client.get(url).json()
+        assert run["result_pending"] is False
+        assert run["round_result"] is None
+
+        response = client.post(f"{url}/refine", json={})
+        assert response.status_code == 200, response.text
+        run = response.json()
+        assert run["status"] == "waiting_for_grades"
+        assert run["result_pending"] is False
+
+        sheet = run["sheet"]
+        grades = [
+            {"item_id": row["item_id"], "has_error": "sai" in row["answer_vietnamese"], "note": None}
+            for row in sheet["items"]
+        ]
+        body = {"revision": sheet["revision"], "grades": grades}
+        run = client.put(f"{url}/grades", json=body).json()
+        assert run["status"] == "ready"
+        assert run["result_pending"] is True
+        assert run["round_result"] is None
+
+        response = client.post(f"{url}/refine", json={})
+        assert response.status_code == 200, response.text
+        run = response.json()
+        assert run["result_pending"] is False
+        assert run["round_result"] is not None
+        assert run["round_result"]["passed"] is True
+        assert run["round_result"]["kappa"] == 1.0
+        assert run["round_result"]["agreement_floor"] == 0.8
+        assert run["step"] == "grid"
+
+
 def test_console_without_calibration_settings():
     with TestClient(app) as client:
         url = "/api/v1/calibration/run1"

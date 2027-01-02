@@ -175,6 +175,17 @@ class GradeSubmission(BaseModel):
     grades: list[Grade] = Field(min_length=1)
 
 
+class RefineRoundResult(BaseModel):
+    """The result of one refinement round, with the threshold it was measured against."""
+
+    model_config = ConfigDict(frozen=True)
+
+    passed: bool
+    kappa: float | None = None
+    raw_agreement: float | None = None
+    agreement_floor: float
+
+
 class CalibrationRun(BaseModel):
     run_id: str
     selection_id: str | None = None
@@ -184,3 +195,6 @@ class CalibrationRun(BaseModel):
     report: str | None = None
     candidate: str | None = None
     policy_version: str | None = None
+    # True when all grades are saved and the next step action calculates the result from saved responses.
+    result_pending: bool = False
+    round_result: RefineRoundResult | None = None

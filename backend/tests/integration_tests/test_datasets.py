@@ -423,15 +423,15 @@ def test_cleanup_keeps_dataset_with_referencing_run(client: TestClient, tmp_path
     assert (data_dir / f"{dataset_id}.deleted").is_file()
 
 
-def test_cleanup_keeps_dataset_with_unreadable_checkpoint_and_removes_other(client: TestClient, tmp_path: Path):
-    """AC 5: An unreadable checkpoint keeps its dataset with a reason, without stopping the cleanup."""
-    # Dataset A: deleted, no runs reference it. The cleanup removes it.
+def test_cleanup_keeps_every_dataset_when_a_checkpoint_is_unreadable(client: TestClient, tmp_path: Path):
+    """AC 5: An unreadable checkpoint can refer to any dataset, so the cleanup keeps them all and reports why."""
+    # Dataset A: deleted, no readable run refers to it.
     content_a = make_parquet(tmp_path)
     dataset_a = upload(client, content_a).json()
     dataset_a_id = dataset_a["dataset_id"]
     assert client.delete(f"datasets/{dataset_a_id}").status_code == 200
 
-    # Dataset B: deleted, an unreadable checkpoint may reference it. The cleanup keeps it.
+    # Dataset B: deleted, no readable run refers to it.
     content_b = make_parquet(tmp_path, "UPDATE pairs SET crop='wheat'")
     dataset_b = upload(client, content_b).json()
     dataset_b_id = dataset_b["dataset_id"]
@@ -446,11 +446,10 @@ def test_cleanup_keeps_dataset_with_unreadable_checkpoint_and_removes_other(clie
     service = client.app.state.datasets
     result = service.remove_unused()
 
-    # Dataset A is removed, dataset B is kept with a reason.
-    assert dataset_a_id in result.removed
-    assert dataset_b_id in result.kept
-    assert "not readable" in result.kept[dataset_b_id].lower()
+    # The cleanup does not fail. It keeps both datasets and names the unreadable file.
+    assert result.removed == []
     data_dir = tmp_path / "datasets"
-    assert not (data_dir / f"{dataset_a_id}.parquet").exists()
-    assert (data_dir / f"{dataset_b_id}.parquet").is_file()
-    assert (data_dir / f"{dataset_b_id}.deleted").is_file()
+    for dataset_id in (dataset_a_id, dataset_b_id):
+        assert "not readable" in result.kept[dataset_id].lower()
+        assert (data_dir / f"{dataset_id}.parquet").is_file()
+        assert (data_dir / f"{dataset_id}.deleted").is_file()

@@ -1,6 +1,7 @@
 """Inspect curated datasets and select eligible leaf groups."""
 
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from itertools import zip_longest
 from random import Random
 
@@ -17,6 +18,14 @@ from src.datasets.schema import (
 from src.datasets.store import DatasetConflict, DatasetNotFound, DatasetStore, Selection
 from src.ingestion.curated_pair import CuratedPair, load_pairs
 from src.runs.checkpoints import Checkpoints
+
+
+@dataclass(frozen=True)
+class CleanupResult:
+    """The removed dataset IDs, and the kept IDs with the reason for each."""
+
+    removed: list[str]
+    kept: dict[str, str]
 
 
 class DatasetService:
@@ -58,6 +67,44 @@ class DatasetService:
         """Refuse new work on a deleted dataset. The runs that use it keep working."""
         if self.store.is_deleted(dataset_id):
             raise DatasetConflict(f"The dataset {dataset_id} was deleted.")
+
+    def remove_unused(self) -> CleanupResult:
+        """Remove the files of each deleted dataset that no run references. Keep the others with a reason."""
+        removed: list[str] = []
+        kept: dict[str, str] = {}
+        try:
+            with self.store.lock(exclusive=True):
+                dataset_ids = self.store.list_deleted_ids()
+                try:
+                    references = self._find_references(dataset_ids)
+                except ValueError as error:
+                    # An unreadable record can reference any dataset, so keep them all.
+                    kept = {dataset_id: str(error) for dataset_id in dataset_ids}
+                    return CleanupResult(removed=removed, kept=kept)
+                for dataset_id in dataset_ids:
+                    if dataset_id in references:
+                        kept[dataset_id] = f"Runs use it: {', '.join(references[dataset_id])}."
+                        continue
+                    # The marker goes last, so a crash leaves the dataset hidden and a rerun finishes it.
+                    self.store.delete(dataset_id, sorted(self.store.list_selection_ids(dataset_id)))
+                    self.store.clear_deleted(dataset_id)
+                    removed.append(dataset_id)
+        except BlockingIOError as error:
+            raise DatasetConflict("Datasets are busy. Try again.") from error
+        return CleanupResult(removed=removed, kept=kept)
+
+    def _find_references(self, dataset_ids: list[str]) -> dict[str, list[str]]:
+        """Map each dataset to the names of the runs that reference it. An unreadable record raises ValueError."""
+        references = {}
+        for dataset_id in dataset_ids:
+            selection_ids = set(self.store.list_selection_ids(dataset_id))
+            runs = [run_id for run_id, _ in self._checkpoints.find_referencing_runs(dataset_id, selection_ids)]
+            runs.extend(
+                self._calibration_runs.find_referencing_runs(selection_ids, self.store.dataset_path(dataset_id))
+            )
+            if runs:
+                references[dataset_id] = runs
+        return references
 
     def _summarize(self, dataset_id: str, pairs: list[CuratedPair]) -> DatasetSummary:
         eligible = [pair for pair in pairs if pair.split != "held"]

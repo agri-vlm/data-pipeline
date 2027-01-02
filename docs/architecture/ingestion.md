@@ -140,6 +140,8 @@ The held-out evaluation set covers both augmented copies and re-photographs of t
 
 `python -m src.curation` curates the English pairs of one source before Phase 2 translates them. [Run the curation](../development/local-development.md#run-the-curation) gives the commands. All thresholds and model revisions are in the section `curation` of the pipeline YAML.
 
+Each published dataset gets the next version number: `phase1-en-ver1`, then `phase1-en-ver2`. Set it in `curation.version`. A trial run does not use a number.
+
 There is no target number of QA pairs. Fixed rules decide which images stay, so the size of the dataset is a result.
 
 | Step | Command | What it does |

@@ -1,13 +1,13 @@
 # Progress
 
-### 2027-01-02 15:40 UTC+07:00 — Add the Phase 1 curation (v3.2)
+### 2027-01-02 15:40 UTC+07:00 — Add the Phase 1 curation (ver 1)
 
 | Commit | Change |
 |---|---|
 | `cf59669` feat(curation): add the phase 1 curation steps | Added `backend/src/curation/` with the seven steps and their checks, the section `curation` of the pipeline YAML, and the dependency group `curation`. |
-| This commit: docs: describe the phase 1 curation | Replaced the planned budget rules in `ingestion.md` with the rules of the v3.2 build, and set `FR-CUR-4` to Partial. |
+| This commit: docs: describe the phase 1 curation | Replaced the planned budget rules in `ingestion.md` with the rules of dataset ver 1, and set `FR-CUR-4` to Partial. |
 
-Check: `uv run pre-commit run --all-files` and 799 backend tests passed; 97 PostgreSQL and browser tests skipped. From the saved match scores of the v3.2 build, the steps group, split, select and export gave the same rows in all three views. The old and the new code gave the same tables on a synthetic source with stand-in image models. Not tested: a full run with the real image models on a GPU.
+Check: `uv run pre-commit run --all-files` and 799 backend tests passed; 97 PostgreSQL and browser tests skipped. From the saved match scores of dataset ver 1, the steps group, split, select and export gave the same rows in all three views. The old and the new code gave the same tables on a synthetic source with stand-in image models. Not tested: a full run with the real image models on a GPU.
 
 ### 2027-01-02 01:50 UTC+07:00 — Trim the backend without a behavior change
 

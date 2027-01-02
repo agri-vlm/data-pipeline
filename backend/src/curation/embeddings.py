@@ -134,7 +134,7 @@ def find_neighbours(embeddings: np.ndarray, count: int, chunk: int = 4096) -> tu
         scores = gallery[start : start + chunk] @ gallery.T
         rows = torch.arange(len(scores), device=device)
         scores[rows, rows + start] = -2  # An image is not its own neighbour.
-        # The extra neighbour keeps the order of ties equal to the v3.2 build.
+        # The extra neighbour keeps the order of ties equal to the published ver 1.
         values, found = torch.topk(scores, count + 1, dim=1)
         indices[start : start + chunk] = found[:, :count].cpu().numpy()
         similarities[start : start + chunk] = values[:, :count].cpu().numpy()

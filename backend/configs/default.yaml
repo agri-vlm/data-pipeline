@@ -87,7 +87,7 @@ translation:
 
 # Phase 1 curation: python -m src.curation. A change of a value below changes the dataset, except in `runtime`.
 curation:
-  version: phase1-en-v3.2
+  version: phase1-en-ver1  # One number for each published dataset
   seed: 42
   # raw/data/{train,val,test}.parquet and raw/images/ under this folder hold the source.
   work_dir: ../data/curation

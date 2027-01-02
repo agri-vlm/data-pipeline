@@ -4,9 +4,14 @@ SCREENS.newbatch.parent = ['report', 'Batches'];
 // People learn that a mode is not available before they select a sample.
 function renderModeNotice(mode) {
   if (!mode || !pipeline.config || pipeline.config.capabilities[mode]) return '';
-  return `<p>${mode === 'production' && pipeline.config.capabilities.dry_run ?
-    'Production needs a calibrated policy. Complete <a href="#/calibration">Calibration</a>, then restart the API with the locked configuration. Until then, use <a href="#/dryrun">Trial run</a>.' :
-    'This run mode is not available. Check the pipeline configuration.'}</p>`;
+  const caps = pipeline.config.capabilities;
+  if (mode === 'production' && caps.dry_run) {
+    return '<p>Production needs a calibrated policy. Complete <a href="#/calibration">Calibration</a>, then restart the API with the locked configuration. Until then, use <a href="#/dryrun">Trial run</a>.</p>';
+  }
+  if (mode === 'dry_run' && caps.dry_run_reason) {
+    return `<p>Trial run is not available. ${esc(caps.dry_run_reason)} See the setup steps in docs/development/local-development.md.</p>`;
+  }
+  return '<p>This run mode is not available. Check the pipeline configuration.</p>';
 }
 
 // The estimate uses the newest run with the selected delivery that has a cost and at least one verdict.

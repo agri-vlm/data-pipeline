@@ -28,46 +28,36 @@ class DatasetService:
     def import_dataset(self, data: bytes, name: str | None = None) -> DatasetSummary:
         with self.store.lock():
             dataset_id, pairs = self.store.import_snapshot(data)
+            # The same bytes bring a deleted dataset and its name back.
+            self.store.clear_deleted(dataset_id)
             if name:
                 self.store.save_name(dataset_id, name)
             return self._summarize(dataset_id, pairs)
 
     def rename_dataset(self, dataset_id: str, name: str) -> DatasetSummary:
         with self.store.lock():
+            if not self.store.has_dataset(dataset_id):
+                raise DatasetNotFound("Snapshot or selection not found")
             pairs = self.store.load_dataset(dataset_id)
             self.store.save_name(dataset_id, name)
             return self._summarize(dataset_id, pairs)
 
     def delete_dataset(self, dataset_id: str) -> DeletedDataset:
-        """Delete a dataset and its selections when no run or calibration uses them."""
+        """Hide a dataset. Its files stay on disk for the runs that use them."""
         try:
             with self.store.lock(exclusive=True):
                 if not self.store.has_dataset(dataset_id):
                     raise DatasetNotFound("Snapshot or selection not found")
                 selection_ids = sorted(self.store.list_selection_ids(dataset_id))
-                self._check_references(dataset_id, set(selection_ids))
-                self.store.delete(dataset_id, selection_ids)
+                self.store.mark_deleted(dataset_id)
         except BlockingIOError as error:
             raise DatasetConflict("Datasets are busy. Try again.") from error
         return DeletedDataset(dataset_id=dataset_id, selection_ids=selection_ids)
 
-    def _check_references(self, dataset_id: str, selection_ids: set[str]) -> None:
-        """Runs and calibrations are files, so no foreign key blocks the delete."""
-        try:
-            runs = self._checkpoints.find_referencing_runs(dataset_id, selection_ids)
-            calibration_runs = self._calibration_runs.find_referencing_runs(
-                selection_ids, self.store.dataset_path(dataset_id)
-            )
-        except ValueError as error:
-            raise DatasetConflict(f"Cannot delete this dataset. {error}") from error
-        parts = []
-        if runs:
-            labels = [f"{run_id} (has batch gate reports)" if has_reports else run_id for run_id, has_reports in runs]
-            parts.append(f"Runs use it: {', '.join(labels)}.")
-        if calibration_runs:
-            parts.append(f"Calibration runs use it: {', '.join(calibration_runs)}.")
-        if parts:
-            raise DatasetConflict(" ".join(["Cannot delete this dataset.", *parts]))
+    def require_active(self, dataset_id: str) -> None:
+        """Refuse new work on a deleted dataset. The runs that use it keep working."""
+        if self.store.is_deleted(dataset_id):
+            raise DatasetConflict(f"The dataset {dataset_id} was deleted.")
 
     def _summarize(self, dataset_id: str, pairs: list[CuratedPair]) -> DatasetSummary:
         eligible = [pair for pair in pairs if pair.split != "held"]
@@ -100,6 +90,8 @@ class DatasetService:
         return summaries
 
     def list_pairs(self, dataset_id: str, offset: int, limit: int) -> list[DatasetPair]:
+        if not self.store.has_dataset(dataset_id):
+            raise DatasetNotFound("Snapshot or selection not found")
         return self._describe_pairs(self.store.load_page(dataset_id, offset, limit))
 
     @staticmethod
@@ -111,6 +103,7 @@ class DatasetService:
 
     def select_pairs(self, request: SelectionRequest, *, save: bool) -> SelectionSummary:
         with self.store.lock():
+            self.require_active(request.dataset_id)
             groups = defaultdict(list)
             for pair in self.store.load_dataset(request.dataset_id):
                 if pair.split == "held" or (request.splits and pair.split not in request.splits):

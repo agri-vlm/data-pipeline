@@ -44,12 +44,33 @@ class DatasetStore:
         return hold_lock(self.root / ".lock", exclusive=exclusive)
 
     def has_dataset(self, dataset_id: str) -> bool:
-        return bool(SHA256_HEX.fullmatch(dataset_id)) and (self.root / f"{dataset_id}.parquet").is_file()
+        """An active dataset has its snapshot on disk and no delete marker."""
+        return (
+            bool(SHA256_HEX.fullmatch(dataset_id))
+            and (self.root / f"{dataset_id}.parquet").is_file()
+            and not self.is_deleted(dataset_id)
+        )
 
     def dataset_path(self, dataset_id: str) -> Path:
         if not SHA256_HEX.fullmatch(dataset_id):
             raise DatasetNotFound("Invalid identifier")
         return self.root / f"{dataset_id}.parquet"
+
+    # A marker file hides a deleted dataset. Its files stay on disk for the runs that use them.
+    def is_deleted(self, dataset_id: str) -> bool:
+        return self._marker_path(dataset_id).is_file()
+
+    def mark_deleted(self, dataset_id: str) -> None:
+        self._marker_path(dataset_id).touch()
+
+    def clear_deleted(self, dataset_id: str) -> None:
+        self._marker_path(dataset_id).unlink(missing_ok=True)
+
+    def list_deleted_ids(self) -> list[str]:
+        return sorted(path.stem for path in self.root.glob("*.deleted") if SHA256_HEX.fullmatch(path.stem))
+
+    def _marker_path(self, dataset_id: str) -> Path:
+        return self.root / f"{dataset_id}.deleted"
 
     def import_snapshot(self, data: bytes) -> tuple[str, list[CuratedPair]]:
         dataset_id = sha256(data).hexdigest()
@@ -104,7 +125,11 @@ class DatasetStore:
             return None
 
     def list_ids(self) -> list[str]:
-        return sorted(path.stem for path in self.root.glob("*.parquet") if SHA256_HEX.fullmatch(path.stem))
+        return sorted(
+            path.stem
+            for path in self.root.glob("*.parquet")
+            if SHA256_HEX.fullmatch(path.stem) and not self.is_deleted(path.stem)
+        )
 
     def list_selection_ids(self, dataset_id: str) -> list[str]:
         """Return the saved selections that belong to this dataset, tolerating corrupt files."""

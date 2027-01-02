@@ -104,7 +104,7 @@ class RunService:
             if self._reviews and response.counts_by_status.get("pending"):
                 await asyncio.to_thread(self._reviews.apply_counts, [response])
             # The dataset lock can wait for a delete, so it must not block the event loop.
-            await asyncio.to_thread(self._save_with_selection, checkpoint)
+            await asyncio.to_thread(self._save_with_selection, checkpoint, new_run=request is not None)
             if checkpoint.request.delivery == "batch":
                 # Built before the task exists, so a cancel before the first request still finds the saved batches.
                 self._batches[checkpoint.request.run_id] = self._open_batches(checkpoint.request)
@@ -117,13 +117,16 @@ class RunService:
         finally:
             self._starting.discard(run_id)
 
-    def _save_with_selection(self, checkpoint: RunCheckpoint) -> None:
+    def _save_with_selection(self, checkpoint: RunCheckpoint, *, new_run: bool) -> None:
         """Save the checkpoint only while its dataset exists, so a delete always sees the reference."""
         with self._datasets.lock():
             try:
                 self._datasets.get_selection(checkpoint.request.selection_id)
             except (ValueError, DatasetConflict) as error:
                 raise RunConflict("The selection changed or was deleted before the run started.") from error
+            if new_run:
+                # A new run refuses a deleted dataset. A resume keeps working on it.
+                self._datasets.require_active(checkpoint.dataset_id)
             self._checkpoints.save(checkpoint)
 
     async def _check_batch_models(self) -> None:

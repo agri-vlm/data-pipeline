@@ -4,7 +4,7 @@ const CAL_STEPS = {
   grid: ['Grid', 'Compare the candidates with the baseline.'],
   final: ['Final', 'Test the selected candidate on held-out pairs.']
 };
-const cal = { draft: null, id: '', selection: '', run: null, busy: '', error: '', index: 0 };
+const cal = { draft: null, id: '', selection: '', run: null, busy: '', error: '', configError: '', index: 0 };
 try { cal.id = sessionStorage.getItem('calibration.run') || ''; } catch (_) { /* Storage can be disabled. */ }
 
 // Only the answers are local. A different run or a changed sheet never inherits them.
@@ -34,6 +34,7 @@ async function requestCalibration(action, path = '', method = 'GET', body) {
       throw new Error(Array.isArray(detail) ? detail.map((item) => item.msg).join(' ') : detail || response.statusText);
     }
     cal.run = result;
+    cal.configError = '';
     // The run now keeps its sample. Another run must not receive it.
     if (result.selection_id) cal.selection = '';
     try {
@@ -56,7 +57,7 @@ async function requestCalibration(action, path = '', method = 'GET', body) {
 
 ACTIONS.cal_clear = () => {
   cal.draft = null;
-  cal.selection = cal.id = cal.error = '';
+  cal.selection = cal.id = cal.error = cal.configError = '';
   cal.run = null;
   try {
     sessionStorage.removeItem('calibration.selection');
@@ -90,6 +91,22 @@ function loadPromptsOverview() {
       if (route() === 'calibration') render();
     })
     .catch(() => {});
+}
+
+// Probe the API on screen open. A missing calibration section returns 503 on every route.
+// The probe reads a run ID that does not exist, so it starts no work and makes no model calls.
+function checkCalibrationConfig() {
+  fetch(`${SERVER}${API}/calibration/config-check`, { cache: 'no-store' })
+    .then(async (response) => {
+      if (response.status !== 503) return;
+      const result = await response.json().catch(() => null);
+      const detail = result?.detail;
+      if (typeof detail === 'string' && detail.startsWith('The config needs the sections:')) {
+        cal.configError = detail;
+        if (route() === 'calibration') render();
+      }
+    })
+    .catch(() => { /* The API may be unreachable. Opening a run shows the connection error. */ });
 }
 
 ACTIONS.cal_activate_production = () => {
@@ -171,28 +188,29 @@ function renderCalibrationRun(run) {
 SCREENS.calibration = {
   title: 'Calibration',
   render() {
-    const { run, busy, error } = cal;
+    const { run, busy, error, configError } = cal;
     const steps = Object.entries(CAL_STEPS).map(([id, [label, description]], index) =>
       `<li ${run?.step === id ? 'aria-current="step"' : ''}><b>Step ${index + 1}: ${label}</b><span class="hint">${description}</span></li>`).join('');
     return `${head('Calibration', 'Refine prompts, select a model combination and lock the tested policy.')}
+      ${configError ? `<div role="alert" class="msg">${esc(configError)} See the setup steps under "Run calibration" in docs/development/local-development.md.</div>` : ''}
+      ${cal.selection || run?.selection_id ? `<div class="cal-line">
+        <span>Confirmed sample: ${esc((cal.selection || run.selection_id).slice(0, 12))}</span>
+        <button class="btn sm" data-act="cal_clear" ${busy ? 'disabled' : ''}>Switch run</button>
+      </div>` : '<span class="hint">A new run uses the configured Parquet file. <a href="#/sources">Select a sample</a></span>'}
+      ${renderActivePrompts()}
       <form class="cal-line" data-submit="cal_open">
         <label for="cal-id">Run ID</label>
         <input class="input" id="cal-id" name="run" data-input="cal_id" value="${esc(cal.draft ?? cal.id)}" required maxlength="64" pattern="[a-zA-Z0-9_\\-]+" placeholder="pilot-1" ${busy ? 'disabled' : ''}>
         <button class="btn" ${busy ? 'disabled' : ''}>Open run</button>
         <span class="hint">Use a new ID to start a trial.</span>
       </form>
-      ${cal.selection || run?.selection_id ? `<div class="cal-line">
-        <span>Confirmed sample: ${esc((cal.selection || run.selection_id).slice(0, 12))}</span>
-        <button class="btn sm" data-act="cal_clear" ${busy ? 'disabled' : ''}>Switch run</button>
-      </div>` : '<span class="hint">A new run uses the configured Parquet file. <a href="#/sources">Select a sample</a></span>'}
       <ol class="cal-steps">${steps}</ol>
-      ${renderActivePrompts()}
       ${busy ? `<div role="status" class="cal-line">${stIcon('run')} ${esc(busy)}</div>` : ''}
       ${error ? `<div role="alert" class="msg">${esc(error)}</div>` : ''}
       ${run ? renderCalibrationRun(run) : ''}`;
   },
   mount(page, first) {
-    if (first) loadPromptsOverview();
+    if (first) { loadPromptsOverview(); checkCalibrationConfig(); }
     if (!first || cal.busy) return;
     let selection;
     try { selection = sessionStorage.getItem('calibration.selection'); } catch (_) { /* Use the configured source. */ }

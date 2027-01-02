@@ -307,7 +307,7 @@ An API shutdown stops the local polling of a batch run but leaves its provider b
 
 | Route under `/api/v1` | Purpose |
 |---|---|
-| `GET /pipeline/config` | Check the API version, active policy and available workflows, including `capabilities.batch_delivery`. |
+| `GET /pipeline/config` | Check the API version, active policy and available workflows, including `capabilities.batch_delivery`. When `capabilities.dry_run` is false, `capabilities.dry_run_reason` names the missing config sections. |
 | `GET /pipeline/models` | Ask the provider if each configured model is available. The check uses no tokens. |
 | `GET /settings/models` | Read the names in `model_options`, and the choice and YAML model of each role. |
 | `PUT /settings/models` | Replace all choices with `{"choices": {"translation": "gpt-6-luna"}}`. A role that is `null` or absent uses its YAML model. Returns `409` while a run is active and `422` for an invalid choice. |

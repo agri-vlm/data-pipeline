@@ -1,5 +1,16 @@
 # Progress
 
+### 2027-01-02 13:42 UTC+07:00 — Dataset card actions and run mode reasons (#74)
+
+| Commit | Change |
+|---|---|
+| `de85757` feat(console): show rename and delete on every dataset card | Removed the mode guard in `renderSourceCards`. Trial run and New batch cards now have Rename and Delete, as on Sources. |
+| `450e532` feat(pipeline): name the missing config sections in the capabilities | Added `dry_run_reason` to `Capabilities`. The config response names the sections that block dry run. |
+| `609404e` feat(console): name the missing part when a run mode is unavailable | `renderModeNotice` shows the missing config sections and links to the setup steps. The production message is unchanged. |
+| `a6e5931` docs: describe the dry run reason in the pipeline config | Updated the `GET /pipeline/config` row in `local-development.md`. |
+
+Check: `uv run pytest` passed (771 passed, 97 skipped). `uv run ruff check` and `uv run ruff format --check` passed. `node --check` passed on all changed JS files.
+
 ### 2027-01-02 13:34 UTC+07:00 — Order the calibration screens for a new operator (#74)
 
 | Commit | Change |
@@ -95,13 +106,3 @@ Check: `uv run pre-commit run --all-files`, `node --check`, and 651/651 pytest t
 | `5c9ffc9`, `08e5c9c`, `5b37c5c`, `f5c2cc3` fix(api): close the review and probe findings | Fixed the race between a save and a run start, the answers to a broken provider, prices that are not finite, and invalid base URLs. The API reads the locked policy only at startup. |
 
 Check: `uv run pre-commit run --all-files`, `node --check`, and 713/713 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed. A dry run of 5 pairs on the real OpenAI API passed for the connection check, the save and the translation. No judge call reached the real API.
-
-### 2026-12-31 14:22 UTC+07:00 — Edit and delete input data (#55)
-
-| Commit | Change |
-|---|---|
-| `19d3145` feat(api): add safe edit and delete for datasets and raw sources | Added `PATCH` and `DELETE /datasets/{dataset_id}`, `DELETE /ingestion/sources/{name}/{revision}`, and `notes` on raw sources. A delete returns `409` when a run, calibration, dataset or source uses the data, or when a file that can hold a reference is not readable. |
-| `6d02b52` feat(console): edit and delete input data on the sources screen | The Sources screen has Rename, Edit and Delete with a confirmation dialog, and refreshes the lists and statistics after each action. |
-| `8db8202` docs: describe edit and delete of input data | Documented the new routes, the delete rules and the delete order, and added `FR-ING-5`, `FR-ING-6` and `FR-CUR-6`. |
-
-Check: `uv run pre-commit run --all-files`, `node --check`, and 614/614 pytest tests (including PostgreSQL and Playwright, 0 skipped) passed.
